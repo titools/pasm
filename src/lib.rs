@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 pub mod diag;
+pub mod dot;
 pub mod encode;
 pub mod expr;
 pub mod include;

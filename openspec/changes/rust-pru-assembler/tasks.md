@@ -127,7 +127,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       (relative to own address), multi-word `ZERO`/`SLP`/`MOV`, the `0xFFFFFFFF` filler;
       verify every "Verified example" word in `porting-notes/pasmop.md` and
       `pasm-codegen.md` as exact `u32` assertions
-- [ ] 3.11 `dot`: the 20 commands, `Unrecognized dot command`, `.proc`/`.ret` line replacement,
+- [x] 3.11 `dot`: the 20 commands, `Unrecognized dot command`, `.proc`/`.ret` line replacement,
       `.origin` signed reset, `.setcallreg`, `.codeword`; verify one test per command with
       state effects and diagnostics from recorded entries
 - [ ] 3.12 `assemble`: the two passes, label creation in pass 1, per-pass state reset, dot
