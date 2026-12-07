@@ -43,11 +43,11 @@ Expected values come from running the oracle. Build it once from upstream `maste
 `macbuild`, outside the repository. Every oracle run uses a timeout and never an input with an
 unterminated `/*` comment.
 
-- [ ] 2.1 Create `tests/fixtures/corpus/` with `manifest.toml` (`serde` + `toml` as
+- [x] 2.1 Create `tests/fixtures/corpus/` with `manifest.toml` (`serde` + `toml` as
       dev-dependencies, `deny_unknown_fields`) read by the integration test target
       `tests/conformance/`; verify an unknown manifest key is a parse error and
       `cargo package --list` contains only the allow-listed files
-- [ ] 2.2 Write the recorder `examples/record.rs`: for each manifest entry, run the oracle in
+- [x] 2.2 Write the recorder `examples/record.rs`: for each manifest entry, run the oracle in
       an empty temp directory and store stdout, stderr, exit code and the list of produced
       files; verify on one hand-checked entry that the stored bytes equal what a manual run
       produces, and that `cargo test --examples` compiles it while `cargo test` never runs it

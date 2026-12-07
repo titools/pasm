@@ -1,0 +1,12 @@
+# The conformance corpus: one `[[entry]]` per recorded run.
+#
+# Every entry directory under tests/fixtures/corpus/<name>/ holds the source
+# files and the recorded `expected/` tree produced by the oracle via
+# `examples/record.rs` (see task 2.2).
+#
+# Fields (strict: unknown keys are a parse error):
+#   name              directory name
+#   args              the exact command line, InFile relative to the entry dir
+#   sources           source files copied into the fresh run directory
+#   no_stdout_compare true for `-z` entries: stdout is not compared
+entry = []
