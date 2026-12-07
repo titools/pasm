@@ -46,6 +46,15 @@ struct Entry {
         reason = "the runner reads this field; the recorder only parses it"
     )]
     no_stdout_compare: bool,
+    /// Documented divergences: the recorder still records the oracle's output
+    /// into `expected/` (for the record); the hand-written gate lives in
+    /// `expected-port/` and is read by the runner only.
+    #[serde(default)]
+    #[expect(
+        dead_code,
+        reason = "the runner reads this field; the recorder only parses it"
+    )]
+    port_expected: bool,
 }
 
 #[derive(Debug, Deserialize)]

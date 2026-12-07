@@ -138,11 +138,11 @@ Every normalization the harness applies before comparing SHALL be one of the acc
 differences in `PARITY-CONTRACT.md`, and each SHALL be implemented in one reviewed place
 with a comment stating why it is safe.
 
-#### Scenario: Only the usage path, the banner and the generated-by line are normalized
+#### Scenario: Only the usage path and the banner are normalized
 
 - **WHEN** stdout, stderr and the artifacts of the two implementations are compared
-- **THEN** the only normalizations are the program name in the usage line, the banner
-  block, and the generated-by line of `_bin.h` and `.bi`; no other byte is altered
+- **THEN** the only normalizations are the program name in the usage line and the banner
+  block; no other byte is altered
 
 #### Scenario: No undocumented normalization
 
