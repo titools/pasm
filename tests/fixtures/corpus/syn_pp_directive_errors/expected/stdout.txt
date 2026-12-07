@@ -1,0 +1,9 @@
+
+
+PRU Assembler Version 0.87
+Copyright (C) 2005-2013 by Texas Instruments Inc.
+
+m.p:10: Note: custom note text
+
+Pass 1 : 8 Error(s), 2 Warning(s)
+

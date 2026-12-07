@@ -1,0 +1,2 @@
+inc.hp:2: Error: #endif mismatch in file
+m.p:3: Error: #endif mismatch in file

@@ -1,0 +1,25 @@
+
+Do not use -x with -X or -V
+
+Usage: pasm.mac [-V#EBbcmLldfz] [-Idir] [-Dname=value] [-Cname] InFile [OutFileBase]
+
+    V# - Specify core version (V0,V1,V2,V3). (Default is V1)
+    E  - Assemble for big endian core
+    B  - Create big endian binary output (*.bib)
+    b  - Create little endian binary output (*.bin)
+    c  - Create 'C array' binary output (*_bin.h)
+    m  - Create 'image' binary output (*.img)
+    L  - Create annotated source file style listing (*.txt)
+    l  - Create raw listing file (*.lst)
+    d  - Create pView debug file (*.dbg)
+    f  - Create 'FreeBasic array' binary output (*.bi)
+    z  - Enable debug messages
+    I  - Add the directory dir to search path for 
+         #include <filename> type of directives (where 
+         angled brackets are used instead of quotes).
+
+    D  - Set equate 'name' to 1 using '-Dname', or to any
+         value using '-Dname=value'
+    C  - Name the C array in 'C array' binary output
+         to 'name' using '-Cname'
+

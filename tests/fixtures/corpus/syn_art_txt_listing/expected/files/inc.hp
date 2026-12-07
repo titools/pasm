@@ -1,0 +1,3 @@
+; comment in include
+sub1: add r1, r2, r3
+nop0 r1, r2, r3

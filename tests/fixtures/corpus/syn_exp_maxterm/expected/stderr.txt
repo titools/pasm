@@ -1,0 +1,4 @@
+m.p:2: Error: Max term count exceeded
+m.p:2: Error: Error in processing .codeword value
+m.p:3: Error: Max term count exceeded
+m.p:3: Error: Error in processing .codeword value

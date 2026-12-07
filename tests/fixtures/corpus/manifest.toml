@@ -174,3 +174,401 @@ sources = [
   "PRU_semaphore.p",
 ]
 
+
+# Synthetic entries (task 2.4). One entry per behavior class.
+[[entry]]
+name = "syn_pp_include_quoted"
+args = ["-V3", "-b", "-d", "m.p"]
+sources = ["m.p", "dir1/a.hp", "dir1/b.hp"]
+
+[[entry]]
+name = "syn_pp_include_angle"
+args = ["-V3", "-b", "-Iincdir", "m.p"]
+sources = ["m.p", "incdir/n1.hp", "incdir/deep.hp"]
+
+[[entry]]
+name = "syn_pp_include_quoted_ignores_I"
+args = ["-V3", "-b", "-Iincdir", "m.p"]
+sources = ["m.p", "incdir/ang.hp"]
+
+[[entry]]
+name = "syn_pp_include_angle_missing"
+args = ["-V3", "-b", "-Iincdir", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_pp_include_drive_letter"
+args = ["-V3", "-b", "-I.", "m.p"]
+sources = ["m.p", "ab.p"]
+
+[[entry]]
+name = "syn_pp_include_open_files_warning"
+args = ["-V3", "-b", "m.p"]
+sources = [
+  "m.p",
+  "c01.hp", "c02.hp", "c03.hp", "c04.hp", "c05.hp",
+  "c06.hp", "c07.hp", "c08.hp", "c09.hp", "c10.hp",
+]
+
+[[entry]]
+name = "syn_pp_define_basic"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_pp_define_redef_error"
+args = ["-V3", "-b", "-DA=9", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_pp_conditional_nest"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_pp_conditional_syntax"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_pp_conditional_depth"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_pp_conditional_cross_file"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p", "inc.hp"]
+
+[[entry]]
+name = "syn_pp_directive_errors"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_pp_comments_continuation"
+args = ["-V3", "-b", "-l", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_operators"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_number_formats"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_number_errors"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_div_zero"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_mod_zero"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_paren_div_zero"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_unknown_label"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_reg_addr"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_exp_maxterm"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_labels_dotted"
+args = ["-V3", "-b", "-l", "-d", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_labels_long"
+args = ["-V3", "-b", "-l", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_labels_duplicate"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_macro_params_defaults"
+args = ["-V3", "-b", "-l", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_macro_nested_invocation"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_macro_recursion_error"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_macro_expansion_error"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_macro_mparam_errors"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_macro_def_errors"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_struct_define_assign"
+args = ["-V3", "-b", "-l", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_struct_scopes"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_struct_errors"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_misc_ops"
+args = ["-V1", "-b", "-l", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_main_mismatch"
+args = ["-V1", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_origin_gap"
+args = ["-V3", "-b", "-m", "-d", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_origin_errors"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_setcallreg_happy"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_setcallreg_errors"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_codeword_listing"
+args = ["-V3", "-b", "-l", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_dot_unrecognized"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v3_alu"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v3_moves"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v3_io"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v3_branch"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_operand_forms"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_invalid_syntax"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_imm_range"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_branch_oor"
+args = ["-V3", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v0_legacy"
+args = ["-V0", "-b", "-l", "-m", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v0_illegal_x"
+args = ["-x", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v1_scan"
+args = ["-V1", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_x_alias"
+args = ["-X", "-b", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_art_all_flags"
+args = ["-V3", "-b", "-B", "-c", "-m", "-d", "-f", "-l", "-L", "m.p", "out"]
+sources = ["m.p", "inc.hp"]
+
+[[entry]]
+name = "syn_art_default_c"
+args = ["-V3", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_art_default_base"
+args = ["-V3", "-b", "dev.v2.p"]
+sources = ["dev.v2.p"]
+
+[[entry]]
+name = "syn_art_explicit_base"
+args = ["-V3", "-b", "m.p", "out2"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_art_outfile_dotdot"
+args = ["-V3", "-b", "m.p", ".."]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_art_outfile_dot"
+args = ["-V3", "-b", "m.p", "."]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_art_txt_listing"
+args = ["-V3", "-L", "m.p"]
+sources = ["m.p", "inc.hp"]
+
+[[entry]]
+name = "syn_cli_unknown_flag_q"
+args = ["-q", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_cli_no_args"
+args = []
+sources = []
+
+[[entry]]
+name = "syn_cli_third_positional"
+args = ["m.p", "o1", "o2"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_cli_d_happy"
+args = ["-V3", "-b", "-DA", "-DB=7", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_cli_d_name_too_long"
+args = ["-DAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "m.p"]
+sources = []
+
+[[entry]]
+name = "syn_cli_d_value_too_long"
+args = ["-DA=1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111", "m.p"]
+sources = []
+
+[[entry]]
+name = "syn_cli_c_name"
+args = ["-V3", "-c", "-Cmycode", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_cli_i_space"
+args = ["-V3", "-b", "-I", "incdir"]
+sources = []
+
+[[entry]]
+name = "syn_cli_i_trailing_slash"
+args = ["-V3", "-b", "-Iincdir///", "m.p"]
+sources = ["m.p", "incdir/x.hp"]
+
+[[entry]]
+name = "syn_cli_v_conflict"
+args = ["-V1", "-x", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_cli_v_bad"
+args = ["-V9", "m.p"]
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_cli_zero_word"
+args = ["-V3", "only.p"]
+sources = ["only.p"]
+
+[[entry]]
+name = "syn_z_basic"
+args = ["-V3", "-b", "-z", "m.p"]
+no_stdout_compare = true
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_z_macro"
+args = ["-V3", "-b", "-z", "m.p"]
+no_stdout_compare = true
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_z_struct"
+args = ["-V3", "-b", "-z", "m.p"]
+no_stdout_compare = true
+sources = ["m.p"]
+
+[[entry]]
+name = "syn_isa_v0_lfc_stc"
+args = ["-V0", "-b", "m.p"]
+sources = ["m.p"]

@@ -1,0 +1,6 @@
+m.p:1: Warning: .main name 'nope' doesn't match 'm.p'
+m.p:3: Error: Trailing characters on name
+m.p:4: Error: Open Quotes
+m.p:4: Error: Non-terminated string
+m.p:4: Error: Unbalanced quotes on name
+m.p:5: Warning: Using default code origin of 8

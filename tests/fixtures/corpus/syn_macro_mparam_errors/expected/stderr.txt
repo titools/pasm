@@ -1,0 +1,6 @@
+m.p:3: Error: Optional macro arguments must be listed last
+m.p:3: Error: Optional macro arguments must be listed last
+m.p:6: Error: Expected no more than 1 arguments on 'mm'
+m.p:8: Error: Duplicate macro argument name 'a'
+m.p:9: Error: Syntax error in parameter 1
+m.p:10: Error: Syntax error in macro argument 'b=' around character 3

@@ -1,0 +1,2 @@
+m.p:2: Error: .origin illegal with specified core version
+m.p:3: Error: Instruction illegal with specified core version

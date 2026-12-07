@@ -1,0 +1,6 @@
+m.p:2: Warning: Using default code origin of 8
+m.p:3: Error: .origin value is less than current offset
+m.p:4: Warning: Resetting .origin value after use
+m.p:6: Error: .origin value is less than current offset
+m.p:9: Error: Multiple .entrypoint declarations
+m.p:10: Error: Multiple .entrypoint declarations

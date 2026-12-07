@@ -1,0 +1,6 @@
+m.p:3: Error: .setcallreg redefinition
+m.p:4: Error: .setcallreg redefinition
+m.p:5: Error: .setcallreg redefinition
+m.p:6: Error: .setcallreg redefinition
+m.p:7: Warning: Using default code origin of 8
+m.p:8: Error: .setcallreg redefinition

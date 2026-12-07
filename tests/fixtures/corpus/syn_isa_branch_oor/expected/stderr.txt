@@ -1,0 +1,3 @@
+m.p:4: Warning: Resetting .origin value after use
+m.p:3: Error: Operand 1 relative jump out of range
+Error: Offset changed between pass 1 and pass 2

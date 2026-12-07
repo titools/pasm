@@ -1,0 +1,26 @@
+
+
+PRU Assembler Version 0.87
+Copyright (C) 2005-2013 by Texas Instruments Inc.
+
+Base source directory: '.'
+New source file: 'm.p'
+Output base filename: 'm'
+DOTCMD : Scope '_ROOT_' declared
+Base source directory: '.'
+New source file: 'm.p'
+m.p(    1) : DEFINE : 'ZS' = '3'
+m.p(    2) : IFDEF  : 'ZS' (Result=1)
+m.p(    3) : DOTCMD : Structure 'zs' declared
+m.p(    4) : DOTCMD : Element 'a' declared, offset=0, size=4
+m.p(    6) : DOTCMD : Assignment 'z' declared
+m.p(    8) : ENDIF  :
+Base source directory: '.'
+New source file: 'm.p'
+m.p(    7) : EXP    : ' 4 ' = 4
+m.p(    9) : EXP    : '3' = 3
+
+Pass 2 : 0 Error(s), 1 Warning(s)
+
+Writing Code Image of 10 word(s)
+

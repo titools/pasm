@@ -58,11 +58,11 @@ unterminated `/*` comment.
       `old_PRU_multiply` fail on the oracle itself (`LOOP` as a label, assembler limits) and
       are kept as recorded error-path entries, which is the oracle's behaviour and exactly
       what parity requires
-- [ ] 2.4 Record one synthetic entry per behaviour class in `porting-notes/`, each with all
+- [x] 2.4 Record one synthetic entry per behaviour class in `porting-notes/`, each with all
       eight output flags and each core version where it applies, plus `-z` variants of three
       entries (artifacts must be unchanged; stdout is not compared); verify a checklist file in
       `tests/fixtures/corpus/` maps every note section to at least one entry id
-- [ ] 2.5 Record error-path entries: unknown flag, `-h`, every `#` command error, macro and
+- [x] 2.5 Record error-path entries: unknown flag, `-h`, every `#` command error, macro and
       struct errors, out-of-range branch, unknown mnemonic, 25-error abort, zero-word program;
       verify each entry's recorded exit code is 1 and its stderr is non-empty
 - [ ] 2.6 Record one entry per documented divergence from task 1.5, carrying both the oracle's

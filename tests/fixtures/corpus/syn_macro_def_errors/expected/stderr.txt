@@ -1,0 +1,4 @@
+m.p:3: Error: Macro definitions may not be nested
+m.p:6: Error: .endm can not be used outside of macro
+m.p:7: Error: .mparam can not be used outside of macro
+m.p:9: Error: Missing .endm on macro

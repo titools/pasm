@@ -1,0 +1,5 @@
+m.p(    3) : 0x0008 = Label      : a.b:
+m.p(    3) : 0x0008 = 0x10e2e2e1 :     mov      r1, r2
+m.p(    4) : 0x0009 = Label      : .start:
+m.p(    5) : 0x0009 = 0x7f0000ff :     qba      a.b
+m.p(    6) : 0x000a = 0x7f0000ff :     qba      .start

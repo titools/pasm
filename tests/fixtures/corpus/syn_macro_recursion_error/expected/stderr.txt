@@ -1,0 +1,2 @@
+m.p:5: Error: Illegal recursive use of macro 'm'
+m.p:5: Error: (While expanding line 2 in macro 'm': ``m'')

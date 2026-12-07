@@ -1,0 +1,3 @@
+// nested quoted include resolves against ./dir1
+#include "b.hp"
+add r1, r2, r3

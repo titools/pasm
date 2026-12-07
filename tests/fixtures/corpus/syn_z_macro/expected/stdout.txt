@@ -1,0 +1,20 @@
+
+
+PRU Assembler Version 0.87
+Copyright (C) 2005-2013 by Texas Instruments Inc.
+
+Base source directory: '.'
+New source file: 'm.p'
+Output base filename: 'm'
+DOTCMD : Scope '_ROOT_' declared
+Base source directory: '.'
+New source file: 'm.p'
+m.p(    1) : DOTCMD : Macro 'zt' declared
+m.p(    2) : DOTCMD : Macro Parameter 'v=2' declared
+Base source directory: '.'
+New source file: 'm.p'
+
+Pass 2 : 0 Error(s), 0 Warning(s)
+
+Writing Code Image of 10 word(s)
+

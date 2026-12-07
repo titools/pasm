@@ -1,0 +1,4 @@
+m.p:3: Error: Operand 3 immediate value out of range (0-255)
+m.p:4: Error: Operand 3 immediate value out of range (0-255)
+m.p:5: Error: Operand 2 immediate value out of range (0-65535)
+m.p:6: Error: Operand 1 immediate value out of range (0-1)

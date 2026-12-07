@@ -1,0 +1,9 @@
+m.p:2: Error: Can not add element - missing .struct
+m.p:3: Error: Structure .struct/.ends mismatch
+m.p:5: Error: Illegal use of reserved word 'b0'
+m.p:7: Error: Duplicate element name
+m.p:8: Error: Cannot assign while defining a structure
+m.p:10: Error: Structure 'nope' not defined
+m.p:15: Error: Range error, parameter 3 should be 'R11.w0'
+m.p:21: Error: Register alignment error on element 3
+m.p:23: Error: Cannot assign outside of a scope

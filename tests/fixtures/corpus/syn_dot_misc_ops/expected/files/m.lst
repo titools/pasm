@@ -1,0 +1,5 @@
+m.p(    3) : 0x0008 = Label      : .start:
+m.p(    4) : 0x0008 = 0x79000000 :     qba      .start
+m.p(    5) : 0x0009 = 0x209e0000 :     jmp      r30.w0
+m.p(    6) : 0x000a = Label      : fwd1:
+m.p(    6) : 0x000a = 0x00e3e2e1 :     add      r1, r2, r3

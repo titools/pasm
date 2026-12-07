@@ -1,0 +1,3 @@
+m.p:2: Error: 'A' is already an equate
+m.p:3: Error: 'A' is already an equate
+m.p:4: Warning: Using default code origin of 8

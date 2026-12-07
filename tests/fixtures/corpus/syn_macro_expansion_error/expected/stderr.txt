@@ -1,0 +1,2 @@
+m.p:7: Error: Invalid opcode
+m.p:7: Error: (While expanding line 3 in macro 'bad': ``BADOP R1'')

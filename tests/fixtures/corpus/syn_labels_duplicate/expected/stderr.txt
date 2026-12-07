@@ -1,0 +1,5 @@
+m.p:1: Warning: Using default code origin of 8
+m.p:2: Error: 'lbl1' is already a label
+m.p:4: Error: Syntax error in Cmd/Opcode
+m.p:5: Error: Illegal use of reserved word 'add'
+m.p:6: Error: Illegal use of reserved word 't0'

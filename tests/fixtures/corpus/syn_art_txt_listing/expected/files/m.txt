@@ -1,0 +1,19 @@
+Source File 1 : 'm.p' (4 Instructions Generated)
+
+    1 :                   : // annotated listing: comments, multi-word line, include
+    2 :                   : // leading comment
+    3 :                   : .origin 8
+    4 : 0x0008 0x241234c1 : top: mov r1, 0x12345678
+      : 0x0009 0x24567881 : 
+    5 :                   : #include "inc.hp"
+    6 : 0x000c 0x7f0000fc : qba top
+    7 :                   : // trailing comment
+    8 :                   : 
+
+Source File 2 : 'inc.hp' (2 Instructions Generated)
+
+    1 :                   : ; comment in include
+    2 : 0x000a 0x00e3e2e1 : sub1: add r1, r2, r3
+    3 : 0x000b 0xa0e3e2e1 : nop0 r1, r2, r3
+    4 :                   : 
+

@@ -37,6 +37,15 @@ struct Entry {
     name: String,
     args: Vec<String>,
     sources: Vec<String>,
+    /// `-z` entries: the runner does not compare stdout. The recorder ignores
+    /// it (it records stdout anyway), but the field must parse here too so the
+    /// manifest stays one format for both tools.
+    #[serde(default)]
+    #[expect(
+        dead_code,
+        reason = "the runner reads this field; the recorder only parses it"
+    )]
+    no_stdout_compare: bool,
 }
 
 #[derive(Debug, Deserialize)]

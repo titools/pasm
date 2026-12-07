@@ -1,0 +1,3 @@
+m.p:15: Error: Operand 1 'w' invalid register or register mode
+m.p:15: Error: Illegal SIZE/OFFSET operand 'w'
+m.p:15: Error: Error in struct parsing parameter 2

@@ -1,0 +1,2 @@
+m.p:5: Warning: Using default code origin of 8
+m.p:11: Warning: Undef attempt on undfined 'A'

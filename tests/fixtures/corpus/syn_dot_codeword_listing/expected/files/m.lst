@@ -1,0 +1,4 @@
+m.p(    2) : 0x0008 = 0x00000007 :     .codeword 7
+m.p(    3) : 0x0009 = 0xffffffff :     .codeword -1  // *** ERROR ***
+m.p(    4) : 0x000a = 0x00000000 :     .codeword 0x100000000
+m.p(    5) : 0x000b = 0x00000009 :     .codeword 4*2+1

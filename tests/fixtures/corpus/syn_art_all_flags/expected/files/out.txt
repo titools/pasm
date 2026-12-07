@@ -1,0 +1,17 @@
+Source File 1 : 'm.p' (5 Instructions Generated)
+
+    1 :                   : .entrypoint 8
+    2 :                   : .origin 8
+    3 : 0x0008 0x241234c1 : init: mov r1, 0x12345678
+      : 0x0009 0x24567881 : 
+    4 : 0x000a 0x241234e2 : ldi r2, 0x1234
+    5 :                   : #include "inc.hp"
+    6 : 0x000d 0x7f0000fb : qba init
+    7 :                   : 
+
+Source File 2 : 'inc.hp' (2 Instructions Generated)
+
+    1 : 0x000b 0x00e3e2e1 : handler: add r1, r2, r3
+    2 : 0x000c 0x209e0000 : ret
+    3 :                   : 
+

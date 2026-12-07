@@ -1,0 +1,4 @@
+m.p:2: Error: Unrecognized dot command
+m.p:3: Error: Unrecognized dot command
+m.p:4: Error: Unrecognized dot command
+m.p:5: Warning: Using default code origin of 8

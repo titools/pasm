@@ -1,0 +1,4 @@
+m.p:3: Error: Expected 3 operands
+m.p:4: Error: Syntax error in parameter 2
+m.p:5: Error: Invalid opcode
+m.p:6: Error: Invalid opcode

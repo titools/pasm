@@ -1,0 +1,3 @@
+m.p:4: Error: Mod by zero
+m.p:4: Error: Error in processing .codeword value
+Error: Offset changed between pass 1 and pass 2

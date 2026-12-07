@@ -1,0 +1,8 @@
+m.p(    3) : 0x0008 = Label      : init:
+m.p(    3) : 0x0008 = 0x241234c1 :     mov      r1, 0x12345678
+m.p(    3) : 0x0009 = 0x24567881 :     mov      r1, 0x12345678
+m.p(    4) : 0x000a = 0x241234e2 :     ldi      r2, 0x1234
+inc.hp(    1) : 0x000b = Label      : handler:
+inc.hp(    1) : 0x000b = 0x00e3e2e1 :     add      r1, r2, r3
+inc.hp(    2) : 0x000c = 0x209e0000 :     ret      
+m.p(    6) : 0x000d = 0x7f0000fb :     qba      init

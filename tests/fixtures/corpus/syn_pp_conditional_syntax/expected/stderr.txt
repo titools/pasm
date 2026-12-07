@@ -1,0 +1,5 @@
+m.p:1: Error: #endif without corresponding #if
+m.p:2: Error: Unexpected additional characters on line
+m.p:3: Error: Unexpected additional characters on line
+m.p:7: Error: Unexpected additional characters on line
+m.p:8: Warning: Using default code origin of 8
