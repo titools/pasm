@@ -1,6 +1,10 @@
 //! `pasm` — a Rust reimplementation of TI pasm 0.87, the assembler for the PRU
 //! (Programmable Real-time Unit) cores of TI Sitara processors.
 //!
-//! This is a placeholder: the name is reserved on crates.io and the assembler is
-//! not implemented yet. There is no public API.
+//! The crate is a work in progress; the public assembler API lands with task
+//! 3.14 (see `openspec/changes/rust-pru-assembler/tasks.md`).
 #![forbid(unsafe_code)]
+
+pub mod diag;
+
+pub use diag::{Diagnostic, Diagnostics, Level, Location};

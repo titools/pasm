@@ -12,9 +12,10 @@ It holds only what a reviewer of the port needs.
 Each C item and the Rust item that replaces it. The C source is indexed by the notes in
 [`porting-notes/`](openspec/changes/rust-pru-assembler/porting-notes/).
 
-| C item | Rust item | Notes                                            |
-| ------ | --------- | ------------------------------------------------ |
-| —      | —         | Filled as each module is ported (tasks 3.1–3.16) |
+| C item                                                    | Rust item                                           | Notes                                                                                               |
+| --------------------------------------------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `Report()` (pasm.c 1057–1117), report levels and counters | `src/diag.rs`: `Level`, `Diagnostic`, `Diagnostics` | Per-pass dropping happens at render time; the oracle drops before printing — same observable result |
+| —                                                         | —                                                   | Remaining rows filled as each module is ported (tasks 3.2–3.16)                                     |
 
 ## Test correspondence
 

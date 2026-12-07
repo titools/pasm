@@ -1,0 +1,336 @@
+//! Structured diagnostics: the port of pasm's `Report()`.
+//!
+//! Every diagnostic carries its report level and, when known, the source
+//! location. Whether a diagnostic is *printed* depends on the pass it happened
+//! in (`porting-notes/pasm-driver.md`, "Diagnostics: Report()"):
+//!
+//! | pass   | `Warn2`  | `Info`, `Warn1` | `Error`, `Fatal` |
+//! | ------ | -------- | --------------- | ---------------- |
+//! | 0 or 1 | dropped  | printed         | printed          |
+//! | 2      | printed  | dropped         | printed          |
+//!
+//! Streams: `Fatal`, `Error`, `Warn1`, `Warn2` go to stderr; `Info` goes to
+//! stdout. A located diagnostic is exactly one line `file.p:12: Error: msg`;
+//! an unlocated one is `Error: msg\n\n` — the blank line is part of the
+//! message framing. Counters only ever increase.
+
+#![forbid(unsafe_code)]
+
+use std::fmt::Write as _;
+
+/// pasm's report levels (`pasm.h` 447–451). `Info` is the `Note:` prefix and
+/// goes to stdout; everything else goes to stderr. The set is fixed by the
+/// oracle, which is why it is deliberately exhaustive: a new level is a
+/// behaviour change, not a compatible extension.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the level set is fixed by the oracle and must stay closed"
+)]
+pub enum Level {
+    /// `Note: `, stdout, no counter.
+    Info,
+    /// `Warning: `, stderr, counted, printed in pass 1 only.
+    Warn1,
+    /// `Warning: `, stderr, counted, printed in pass 2 only.
+    Warn2,
+    /// `Error: `, stderr, counted.
+    Error,
+    /// `Fatal Error: `, stderr, counted, and sets the abort flag.
+    Fatal,
+}
+
+impl Level {
+    /// The prefix `Report()` writes after the optional location.
+    fn prefix(self) -> &'static str {
+        match self {
+            Self::Info => "Note: ",
+            Self::Warn1 | Self::Warn2 => "Warning: ",
+            Self::Error => "Error: ",
+            Self::Fatal => "Fatal Error: ",
+        }
+    }
+
+    /// Which stream the level goes to.
+    pub fn to_stderr(self) -> bool {
+        !matches!(self, Self::Info)
+    }
+
+    /// Does `Report()` print this level in `pass`?
+    fn printed_in(self, pass: u8) -> bool {
+        match self {
+            Self::Warn2 => pass == 2,
+            Self::Info | Self::Warn1 => pass <= 1,
+            Self::Error | Self::Fatal => true,
+        }
+    }
+
+    /// Effect on the cumulative counters.
+    fn counts(self) -> Option<Counter> {
+        match self {
+            Self::Info => None,
+            Self::Warn1 | Self::Warn2 => Some(Counter::Warnings),
+            Self::Error | Self::Fatal => Some(Counter::Errors),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Counter {
+    Errors,
+    Warnings,
+}
+
+/// Where a diagnostic happened. `file` is the basename as the oracle reports
+/// it; pasm prints `[CommandLine]:0:` for `-D` failures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    /// The basename as the oracle reports it.
+    pub file: String,
+    /// The 1-based physical line (`CurrentLine`).
+    pub line: u32,
+}
+
+/// One diagnostic, as `Report()` received it.
+#[derive(Debug, Clone)]
+pub struct Diagnostic {
+    /// The report level.
+    pub level: Level,
+    /// `Some` for source-level diagnostics; `None` prints the framing with the
+    /// trailing blank line.
+    pub location: Option<Location>,
+    /// The formatted message text.
+    pub message: String,
+    /// The pass the diagnostic happened in; 0 for driver-level diagnostics
+    /// raised before the passes start.
+    pub pass: u8,
+}
+
+impl Diagnostic {
+    /// The exact bytes `Report()` would print.
+    pub fn rendered(&self) -> String {
+        let mut out = String::new();
+        if let Some(loc) = &self.location {
+            let _ = write!(out, "{}:{}: ", loc.file, loc.line);
+        }
+        out.push_str(self.level.prefix());
+        out.push_str(&self.message);
+        out.push('\n');
+        if self.location.is_none() {
+            out.push('\n');
+        }
+        out
+    }
+}
+
+/// The accumulator behind the passes: keeps every diagnostic and the cumulative
+/// `Errors` / `Warnings` counters. `fatal` is not a counter — it is the flag
+/// the engine reads to stop.
+#[derive(Debug, Default)]
+pub struct Diagnostics {
+    items: Vec<Diagnostic>,
+    errors: u32,
+    warnings: u32,
+    fatal: bool,
+}
+
+impl Diagnostics {
+    /// A fresh accumulator with zero counters.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `Report(ps, level, fmt)`: records the diagnostic and updates the
+    /// cumulative counters. Per-pass dropping happens at render time, not here.
+    pub fn report(&mut self, pass: u8, level: Level, location: Option<Location>, message: String) {
+        match level.counts() {
+            Some(Counter::Errors) => self.errors += 1,
+            Some(Counter::Warnings) => self.warnings += 1,
+            None => {}
+        }
+        if level == Level::Fatal {
+            self.fatal = true;
+        }
+        self.items.push(Diagnostic {
+            level,
+            location,
+            message,
+            pass,
+        });
+    }
+
+    /// The `"Aborting..."` condition: a fatal error, or 25+ errors.
+    pub fn must_abort(&self) -> bool {
+        self.fatal || self.errors >= 25
+    }
+
+    /// Cumulative error count (both passes).
+    pub fn errors(&self) -> u32 {
+        self.errors
+    }
+
+    /// Cumulative warning count (both passes).
+    pub fn warnings(&self) -> u32 {
+        self.warnings
+    }
+
+    /// Did any error happen so far?
+    pub fn has_errors(&self) -> bool {
+        self.errors > 0
+    }
+
+    /// The diagnostics that `Report()` prints for `pass`, in order, as the
+    /// exact stdout and stderr byte streams.
+    pub fn rendered_for_pass(&self, pass: u8) -> (Vec<u8>, Vec<u8>) {
+        let mut stdout = Vec::new();
+        let mut stderr = Vec::new();
+        for item in &self.items {
+            if item.pass != pass || !item.level.printed_in(pass) {
+                continue;
+            }
+            let bytes = item.rendered().into_bytes();
+            if item.level.to_stderr() {
+                stderr.extend_from_slice(&bytes);
+            } else {
+                stdout.extend_from_slice(&bytes);
+            }
+        }
+        (stdout, stderr)
+    }
+
+    /// One `Pass N : E Error(s), W Warning(s)` line with the cumulative
+    /// counters, framed exactly as the driver prints it.
+    pub fn pass_summary(&self, pass: u8) -> Vec<u8> {
+        format!(
+            "\nPass {pass} : {} Error(s), {} Warning(s)\n\n",
+            self.errors, self.warnings
+        )
+        .into_bytes()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn located(file: &str, line: u32, level: Level, message: &str) -> Diagnostic {
+        Diagnostic {
+            level,
+            location: Some(Location {
+                file: file.to_owned(),
+                line,
+            }),
+            message: message.to_owned(),
+            pass: 1,
+        }
+    }
+
+    #[test]
+    fn located_diagnostic_is_one_line() {
+        let d = located(
+            "prog.p",
+            12,
+            Level::Error,
+            "Illegal use of reserved word 'LOOP'",
+        );
+        assert_eq!(
+            d.rendered(),
+            "prog.p:12: Error: Illegal use of reserved word 'LOOP'\n"
+        );
+    }
+
+    #[test]
+    fn unlocated_diagnostic_carries_the_blank_line() {
+        let d = Diagnostic {
+            level: Level::Error,
+            location: None,
+            message: "Unable to open output file: x.img".to_owned(),
+            pass: 0,
+        };
+        assert_eq!(d.rendered(), "Error: Unable to open output file: x.img\n\n");
+    }
+
+    #[test]
+    fn level_prefixes_match_the_oracle() {
+        for (level, prefix) in [
+            (Level::Info, "Note: "),
+            (Level::Warn1, "Warning: "),
+            (Level::Warn2, "Warning: "),
+            (Level::Error, "Error: "),
+            (Level::Fatal, "Fatal Error: "),
+        ] {
+            let d = Diagnostic {
+                level,
+                location: None,
+                message: "m".to_owned(),
+                pass: 1,
+            };
+            let rendered = d.rendered();
+            assert!(rendered.starts_with(prefix), "{prefix:?} -> {rendered:?}");
+        }
+    }
+
+    #[test]
+    fn counters_are_cumulative_and_fatal_sets_the_flag() {
+        let mut d = Diagnostics::new();
+        d.report(1, Level::Warn1, None, "w".to_owned());
+        d.report(1, Level::Error, None, "e".to_owned());
+        d.report(2, Level::Fatal, None, "f".to_owned());
+        assert_eq!(d.errors(), 2);
+        assert_eq!(d.warnings(), 1);
+        assert!(d.fatal);
+        assert!(d.must_abort());
+    }
+
+    #[test]
+    fn twenty_five_errors_trigger_the_abort() {
+        let mut d = Diagnostics::new();
+        for _ in 0..24 {
+            d.report(1, Level::Error, None, "e".to_owned());
+        }
+        assert!(!d.must_abort());
+        d.report(1, Level::Error, None, "e".to_owned());
+        assert!(d.must_abort());
+    }
+
+    #[test]
+    fn info_goes_to_stdout_and_warn_to_stderr() {
+        let mut d = Diagnostics::new();
+        d.report(1, Level::Info, None, "note text".to_owned());
+        d.report(1, Level::Warn1, None, "warn text".to_owned());
+        let (stdout, stderr) = d.rendered_for_pass(1);
+        assert_eq!(String::from_utf8(stdout).unwrap(), "Note: note text\n\n");
+        assert_eq!(String::from_utf8(stderr).unwrap(), "Warning: warn text\n\n");
+    }
+
+    #[test]
+    fn pass_filtering_follows_the_oracle_table() {
+        let mut d = Diagnostics::new();
+        d.report(1, Level::Warn1, None, "w1".to_owned());
+        d.report(2, Level::Warn1, None, "w1-in-2".to_owned());
+        d.report(1, Level::Warn2, None, "w2-in-1".to_owned());
+        d.report(2, Level::Warn2, None, "w2".to_owned());
+
+        // Pass 1: Info/Warn1 printed, Warn2 dropped.
+        let (out1, err1) = d.rendered_for_pass(1);
+        assert_eq!(String::from_utf8(out1).unwrap(), "");
+        assert_eq!(String::from_utf8(err1).unwrap(), "Warning: w1\n\n");
+        // Pass 2: Warn2 printed, Info/Warn1 dropped.
+        let (_out2, err2) = d.rendered_for_pass(2);
+        assert_eq!(String::from_utf8(err2).unwrap(), "Warning: w2\n\n");
+    }
+
+    #[test]
+    fn summary_line_matches_the_oracle_framing() {
+        let mut d = Diagnostics::new();
+        d.report(1, Level::Error, None, "e".to_owned());
+        assert_eq!(
+            String::from_utf8(d.pass_summary(1)).unwrap(),
+            "\nPass 1 : 1 Error(s), 0 Warning(s)\n\n"
+        );
+        assert_eq!(
+            String::from_utf8(d.pass_summary(2)).unwrap(),
+            "\nPass 2 : 1 Error(s), 0 Warning(s)\n\n"
+        );
+    }
+}
