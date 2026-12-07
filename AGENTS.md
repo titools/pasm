@@ -30,7 +30,7 @@ Planning is finished and the owner's decisions are recorded; implementation has 
   `openspec validate rust-pru-assembler --strict`.
 - The crate exists as a **`0.0.0` placeholder** that reserves the name on crates.io; the
   assembler itself is not implemented. All tasks in
-  [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md) are open; begin with task 1.1.
+  [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md) are open; begin with task 1.2.
 - `openspec/specs/` is empty by design; it is populated when the change is archived.
 
 ## Repository layout

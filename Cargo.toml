@@ -6,3 +6,24 @@ rust-version = "1.88"
 description = "Assembler for the TI PRU (Programmable Real-time Unit), a Rust reimplementation of pasm 0.87"
 license = "MIT"
 include = ["src/", "README.md", "LICENSE"]
+
+[features]
+default = ["cli"]
+cli = ["dep:clap", "dep:tracing-subscriber"]
+
+[dependencies]
+tracing = { version = "0.1.44", default-features = false, features = ["std"] }
+clap = { version = "4.6.10", optional = true, default-features = false, features = [
+    "std",
+    "derive",
+    "error-context",
+] }
+tracing-subscriber = { version = "0.3.23", optional = true, default-features = false, features = [
+    "fmt",
+    "ansi",
+] }
+
+[[bin]]
+name = "pasm"
+path = "src/main.rs"
+required-features = ["cli"]

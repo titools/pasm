@@ -11,7 +11,7 @@ workspace building and the corpus green.
 
 ## 1. Inventory and seam
 
-- [ ] 1.1 The crate exists as a `0.0.0` placeholder. Finish it: edition 2024, `rust-version`
+- [x] 1.1 The crate exists as a `0.0.0` placeholder. Finish it: edition 2024, `rust-version`
       1.88, `#![forbid(unsafe_code)]`, a **lib target** (`pub fn assemble(...)`) and a **bin
       target** (`src/main.rs` thin wrapper); `clap` and `tracing-subscriber` as optional
       dependencies behind a default-on `cli` feature that the `[[bin]]` requires and the library
