@@ -5,6 +5,7 @@
 //! 3.14 (see `openspec/changes/rust-pru-assembler/tasks.md`).
 #![forbid(unsafe_code)]
 
+pub mod assemble;
 pub mod diag;
 pub mod dot;
 pub mod encode;

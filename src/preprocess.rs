@@ -141,20 +141,22 @@ impl Preprocessor {
         self.cc.len()
     }
 
-    #[cfg(test)]
-    fn in_false_block_for_tests(&self) -> bool {
-        self.in_false_block()
-    }
-
     /// Is the innermost conditional level false? Plain lines are skipped when
-    /// it is.
-    fn in_false_block(&self) -> bool {
+    /// it is — the engine consults this between directives.
+    #[must_use]
+    pub fn in_false_block(&self) -> bool {
         self.cc.last().is_some_and(|l| !l.true_flag)
     }
 
     /// Equate lookup: linear, case-sensitive.
     fn find(&self, name: &str) -> Option<&Equate> {
         self.equates.iter().find(|e| e.name == name)
+    }
+
+    /// Is this name a `#define`d equate? (`CheckEquate`, `pasm.c` 1233.)
+    #[must_use]
+    pub fn has(&self, name: &str) -> bool {
+        self.find(name).is_some()
     }
 
     fn find_mut(&mut self, name: &str) -> Option<&mut Equate> {
@@ -1203,7 +1205,7 @@ mod tests {
             &no_struct,
             &no_macro,
         );
-        assert!(pp.in_false_block_for_tests());
+        assert!(pp.in_false_block());
         pp.dispatch(
             b"#endif",
             "",

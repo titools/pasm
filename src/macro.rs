@@ -69,27 +69,28 @@ pub struct Macros {
     id_counter: u32,
 }
 
-/// What the body-line pump handed over. The pump stands in for `GetSourceLine`
-/// (`pasmpp.c` 289–413): equates expanded, comments stripped, `#` directives
-/// processed — the engine's line-reading loop owns the details.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A macro being defined: its index in the table. The engine feeds the body
+/// lines between [`Macros::macro_start`] and `BodyOutcome::End`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacroHandle(usize);
+
+/// A macro invocation in flight: [`Macros::expansion_start`] created it,
+/// the engine walks the rewritten lines to the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExpansionHandle(usize);
+
+/// What one body line did (`MacroEnter`'s loop-body classification).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the pump outcome set is fixed by the oracle and must stay closed"
+    reason = "the outcome set is fixed by the oracle and must stay closed"
 )]
-pub enum LineSource {
-    /// A body line and the location to report it against.
-    Line(Vec<u8>, Location),
-    /// The line was consumed or reported; read the next one.
-    Skip,
-    /// End of input. The location is where reading stopped — the oracle
-    /// reports `Missing .endm on macro` against the last `ps` state.
-    Eof(Location),
+pub enum BodyOutcome {
+    /// The line was consumed or stored — read the next one.
+    Continue,
+    /// `.endm`: the definition is complete.
+    End,
 }
-
-/// The body-line pump `macro_enter` reads through: the same `GetSourceLine`
-/// loop the driver uses, supplied by the engine.
-pub type LinePump<'a> = &'a mut dyn FnMut(&mut Diagnostics) -> LineSource;
 
 /// Reports `message` at `location`.
 fn report_error(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) {
@@ -181,38 +182,28 @@ impl Macros {
         true
     }
 
-    /// `.macro Name` (`MacroEnter` 125–201): validate the name, then read
-    /// body lines through `next_line` until `.endm`. Every other dot command
-    /// in a body is silently dropped, as in the C. The record is pushed with
-    /// `InUse` set before the body is read, so an aborted definition leaves
-    /// an unusable record behind — discarded at end of pass.
+    /// `MacroEnter`'s head — `MacroCreate` plus the record push with `InUse`
+    /// set (429–465, 447). The engine feeds the body through
+    /// [`Macros::macro_body_line`] until it returns [`BodyOutcome::End`];
+    /// an aborted definition leaves the record `InUse` and unusable,
+    /// discarded at end of pass.
     ///
     /// # Errors
-    /// The V0 gate, a `CheckName` collision, a name of 128+ bytes, EOF before
-    /// `.endm`, or the per-line body limits — each reported through `diags`;
-    /// `Err` propagates the failure to the dot-command layer.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one-to-one with MacroEnter's body loop"
-    )]
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors MacroEnter's inputs: name, flags, pump and the globals"
-    )]
+    /// The V0 gate, a `CheckName` collision or a name of 128+ bytes — all
+    /// reported through `diags`.
     #[expect(
         clippy::result_unit_err,
         reason = "the failure signal mirrors the C's -1 return; diagnostics carry the detail"
     )]
-    pub fn macro_enter(
+    pub fn macro_start(
         &mut self,
         name: &str,
         flags: NameFlags,
         invocation_location: &Location,
-        next_line: LinePump<'_>,
         pass: u8,
         core: u8,
         diags: &mut Diagnostics,
-    ) -> Result<(), ()> {
+    ) -> Result<MacroHandle, ()> {
         if core == 0 {
             report_error(
                 diags,
@@ -252,88 +243,89 @@ impl Macros {
             label_names: Vec::new(),
             source_name: invocation_location.file.clone(),
         });
-        let index = self.list.len() - 1;
+        Ok(MacroHandle(self.list.len() - 1))
+    }
 
-        loop {
-            // Abort on a total disaster, silently — the driver prints the
-            // `Aborting...` line.
-            if diags.must_abort() {
-                return Err(());
-            }
+    /// One body line — `MacroEnter`'s loop body (145–200). The engine hands
+    /// over one already-preprocessed line; this classifies it: a label, a
+    /// `.mparam` operand list, a rejected nested `.macro`, a silently
+    /// dropped dot command, or a stored code line.
+    pub fn macro_body_line(
+        &mut self,
+        handle: MacroHandle,
+        src: &[u8],
+        location: &Location,
+        pass: u8,
+        diags: &mut Diagnostics,
+    ) -> BodyOutcome {
+        let index = handle.0;
+        let Some(sl) = parse_source_line(src, pass, location, diags) else {
+            return BodyOutcome::Continue;
+        };
 
-            let (src, location) = match next_line(diags) {
-                LineSource::Line(text, location) => (text, location),
-                LineSource::Skip => continue,
-                LineSource::Eof(location) => {
-                    report_error(diags, pass, &location, "Missing .endm on macro".to_owned());
-                    return Err(());
-                }
-            };
-
-            let Some(sl) = parse_source_line(&src, pass, &location, diags) else {
-                continue;
-            };
-
-            // Check for a label. At the 32-label cap the label is dropped but
-            // the rest of the line is still processed.
-            if sl.flags & SRC_FLG_LABEL != 0 {
-                if self.list[index].label_names.len() == MACRO_MAX_LABELS {
-                    report_error(
-                        diags,
-                        pass,
-                        &location,
-                        "Macro contains too many labels".to_owned(),
-                    );
-                } else {
-                    let label = String::from_utf8_lossy(&sl.label).into_owned();
-                    self.list[index].label_names.push(label);
-                }
-            }
-
-            // Check for a macro-related dot command (case-insensitive). Every
-            // other dot command takes this `if` branch and falls out of all
-            // three arms: the line is dropped without a diagnostic.
-            if sl.terms != 0 && sl.flags & SRC_FLG_DOTCMD1 != 0 {
-                let command = sl.term[0].to_ascii_lowercase();
-                if command == b".mparam" {
-                    if sl.terms == 1 {
-                        report_error(
-                            diags,
-                            pass,
-                            &location,
-                            "Expected at least 1 parameter on .mparam".to_owned(),
-                        );
-                        continue;
-                    }
-                    for term in &sl.term[1..sl.terms] {
-                        self.macro_add_arg(index, term, pass, &location, diags);
-                    }
-                } else if command == b".macro" {
-                    report_error(
-                        diags,
-                        pass,
-                        &location,
-                        "Macro definitions may not be nested".to_owned(),
-                    );
-                } else if command == b".endm" {
-                    self.list[index].in_use = false;
-                    return Ok(());
-                }
+        // Check for a label. At the 32-label cap the label is dropped but
+        // the rest of the line is still processed.
+        if sl.flags & SRC_FLG_LABEL != 0 {
+            if self.list[index].label_names.len() == MACRO_MAX_LABELS {
+                report_error(
+                    diags,
+                    pass,
+                    location,
+                    "Macro contains too many labels".to_owned(),
+                );
             } else {
-                // Store the line verbatim with its defining line number.
-                if self.list[index].code.len() == MACRO_MAX_LINES {
-                    report_error(
-                        diags,
-                        pass,
-                        &location,
-                        "Macro line count exceeded".to_owned(),
-                    );
-                    continue;
-                }
-                self.list[index].code.push(src);
-                self.list[index].line_numbers.push(location.line);
+                let label = String::from_utf8_lossy(&sl.label).into_owned();
+                self.list[index].label_names.push(label);
             }
         }
+
+        // Check for a macro-related dot command (case-insensitive). Every
+        // other dot command takes this `if` branch and falls out of all
+        // three arms: the line is dropped without a diagnostic.
+        if sl.terms != 0 && sl.flags & SRC_FLG_DOTCMD1 != 0 {
+            let command = sl.term[0].to_ascii_lowercase();
+            if command == b".mparam" {
+                if sl.terms == 1 {
+                    report_error(
+                        diags,
+                        pass,
+                        location,
+                        "Expected at least 1 parameter on .mparam".to_owned(),
+                    );
+                    return BodyOutcome::Continue;
+                }
+                for term in &sl.term[1..sl.terms] {
+                    self.macro_add_arg(index, term, pass, location, diags);
+                }
+                return BodyOutcome::Continue;
+            } else if command == b".macro" {
+                report_error(
+                    diags,
+                    pass,
+                    location,
+                    "Macro definitions may not be nested".to_owned(),
+                );
+                return BodyOutcome::Continue;
+            } else if command == b".endm" {
+                self.list[index].in_use = false;
+                return BodyOutcome::End;
+            }
+            // Any other dot command: dropped, no diagnostic, no store.
+            return BodyOutcome::Continue;
+        }
+        // Store the line verbatim with its defining line number.
+        if self.list[index].code.len() == MACRO_MAX_LINES {
+            report_error(
+                diags,
+                pass,
+                location,
+                "Macro line count exceeded".to_owned(),
+            );
+            return BodyOutcome::Continue;
+        }
+        self.list[index].code.push(src.to_vec());
+        self.list[index].line_numbers.push(location.line);
+        BodyOutcome::Continue
     }
 
     /// `MacroAddArg` (475–553): parse one `.mparam` operand — `name` or
@@ -497,34 +489,32 @@ impl Macros {
         );
     }
 
-    /// `ProcessMacro` (215–339): expand one invocation. Expanded lines go
-    /// back through `process_line` — the engine's `ProcessSourceLine`, which
-    /// may invoke further macros re-entrantly (it receives the table for
-    /// exactly that) — reporting its own errors at the invocation site and
-    /// returning false to abort the invocation.
+    /// `ProcessMacro`'s head (215–254): find the macro, reject recursion
+    /// (direct and indirect), check the argument counts, then `Expands++`
+    /// and `InUse = 1`. The engine drives the expansion from here.
     ///
-    /// Returns false when the invocation failed; a nested caller then adds one
-    /// more `(While expanding …)` per level.
+    /// # Errors
+    /// Not found (silently — the dispatch checked), recursion, or an
+    /// argument-count failure — all reported through `diags`.
     #[expect(
-        clippy::too_many_lines,
-        reason = "one-to-one with ProcessMacro's rewriting scanner"
+        clippy::result_unit_err,
+        reason = "the failure signal mirrors the C's 0 return; diagnostics carry the detail"
     )]
-    pub fn process_macro(
+    pub fn expansion_start(
         &mut self,
         terms: &[Vec<u8>],
         pass: u8,
         location: &Location,
         diags: &mut Diagnostics,
-        process_line: &mut dyn FnMut(&[u8], &mut Macros, &mut Diagnostics) -> bool,
-    ) -> bool {
+    ) -> Result<ExpansionHandle, ()> {
         let term_cnt = terms.len();
         let name = String::from_utf8_lossy(&terms[0]).into_owned();
         let Some(index) = self.list.iter().rposition(|m| m.name == name) else {
-            return false;
+            return Err(());
         };
 
-        // Recursion: direct and indirect (a nested invocation keeps the outer
-        // record's `InUse` set).
+        // Recursion: a nested invocation keeps the outer record's `InUse`
+        // set.
         if self.list[index].in_use {
             report_error(
                 diags,
@@ -532,7 +522,7 @@ impl Macros {
                 location,
                 format!("Illegal recursive use of macro '{name}'"),
             );
-            return false;
+            return Err(());
         }
         if self.list[index].required >= term_cnt {
             report_error(
@@ -544,7 +534,7 @@ impl Macros {
                     self.list[index].required
                 ),
             );
-            return false;
+            return Err(());
         }
         if self.list[index].arguments < term_cnt.saturating_sub(1) {
             report_error(
@@ -556,112 +546,147 @@ impl Macros {
                     self.list[index].arguments
                 ),
             );
-            return false;
+            return Err(());
         }
 
         self.list[index].expands += 1;
         self.list[index].in_use = true;
+        Ok(ExpansionHandle(index))
+    }
 
-        for cidx in 0..self.list[index].code.len() {
-            let code_line = self.list[index].code[cidx].clone();
-            let mut src: Vec<u8> = Vec::with_capacity(MACRO_LINE_MAX);
-            let mut namebuf: Vec<u8> = Vec::new();
-            let mut sidx = 0usize;
+    /// The number of rewritten lines the engine must process.
+    #[must_use]
+    pub fn expansion_len(&self, handle: ExpansionHandle) -> usize {
+        self.list[handle.0].code.len()
+    }
 
-            loop {
-                // Reads one past the NUL, like the C's `Code[cidx][sidx++]`.
-                let c = code_line.get(sidx).copied().unwrap_or(0);
-                sidx += 1;
+    /// `ProcessMacro`'s rewriting scanner (248–316) for body line `cidx`:
+    /// whole-token substitution of parameters and mangled labels. `None`
+    /// means the expansion failed (`D11`/`D12`, already reported) — the
+    /// engine aborts the invocation.
+    pub fn expansion_line(
+        &mut self,
+        handle: ExpansionHandle,
+        cidx: usize,
+        terms: &[Vec<u8>],
+        pass: u8,
+        location: &Location,
+        diags: &mut Diagnostics,
+    ) -> Option<String> {
+        let index = handle.0;
+        let term_cnt = terms.len();
+        let code_line = self.list[index].code[cidx].clone();
+        let mut src: Vec<u8> = Vec::with_capacity(MACRO_LINE_MAX);
+        let mut namebuf: Vec<u8> = Vec::new();
+        let mut sidx = 0usize;
 
-                if namebuf.is_empty() {
-                    if crate::srcline::label_char(c, true) {
-                        namebuf.push(c);
-                        continue;
-                    }
-                } else if crate::srcline::label_char(c, false) {
-                    // Check for name too long.
-                    if namebuf.len() == MACRO_NAME_LEN - 1 {
-                        report_error(
-                            diags,
-                            pass,
-                            location,
-                            "Term too long in macro assembly text".to_owned(),
-                        );
-                        self.list[index].in_use = false;
-                        return false;
-                    }
+        loop {
+            // Reads one past the NUL, like the C's `Code[cidx][sidx++]`.
+            let c = code_line.get(sidx).copied().unwrap_or(0);
+            sidx += 1;
+
+            if namebuf.is_empty() {
+                if crate::srcline::label_char(c, true) {
                     namebuf.push(c);
                     continue;
-                } else {
-                    // This name is done: parameters first, then labels, then
-                    // the original text.
-                    let substitution = if let Some(i) = self.list[index]
-                        .arg_names
-                        .iter()
-                        .position(|arg| arg.as_bytes() == namebuf)
-                    {
-                        if i + 1 >= term_cnt {
-                            self.list[index].arg_defaults[i].as_bytes().to_vec()
-                        } else {
-                            terms[i + 1].clone()
-                        }
-                    } else if let Some(label) = self.list[index]
-                        .label_names
-                        .iter()
-                        .find(|l| l.as_bytes() == namebuf)
-                    {
-                        format!(
-                            "_{}_{}_{}_",
-                            label, self.list[index].id, self.list[index].expands
-                        )
-                        .into_bytes()
-                    } else {
-                        namebuf.clone()
-                    };
-                    src.extend_from_slice(&substitution);
-                    namebuf.clear();
                 }
-
-                // Check for text too long. The C compares `== 255`; a single
-                // substitution jumping past that is the "Not reproduced"
-                // overflow — the contract fixes both as `Macro expansion too
-                // long`.
-                if src.len() >= MACRO_LINE_MAX - 1 {
-                    report_error(diags, pass, location, "Macro expansion too long".to_owned());
+            } else if crate::srcline::label_char(c, false) {
+                // Check for name too long.
+                if namebuf.len() == MACRO_NAME_LEN - 1 {
+                    report_error(
+                        diags,
+                        pass,
+                        location,
+                        "Term too long in macro assembly text".to_owned(),
+                    );
                     self.list[index].in_use = false;
-                    return false;
+                    return None;
                 }
-                src.push(c);
-                if c == 0 {
-                    break;
-                }
+                namebuf.push(c);
+                continue;
+            } else {
+                // This name is done: parameters first, then labels, then
+                // the original text.
+                let substitution = if let Some(i) = self.list[index]
+                    .arg_names
+                    .iter()
+                    .position(|arg| arg.as_bytes() == namebuf)
+                {
+                    if i + 1 >= term_cnt {
+                        self.list[index].arg_defaults[i].as_bytes().to_vec()
+                    } else {
+                        terms[i + 1].clone()
+                    }
+                } else if let Some(label) = self.list[index]
+                    .label_names
+                    .iter()
+                    .find(|l| l.as_bytes() == namebuf)
+                {
+                    format!(
+                        "_{}_{}_{}_",
+                        label, self.list[index].id, self.list[index].expands
+                    )
+                    .into_bytes()
+                } else {
+                    namebuf.clone()
+                };
+                src.extend_from_slice(&substitution);
+                namebuf.clear();
             }
 
-            let expanded_len = src.iter().position(|&b| b == 0).unwrap_or(src.len());
-            if expanded_len > 0 && !process_line(&src[..expanded_len], self, diags) {
-                let body_line = self.list[index].line_numbers[cidx];
-                let message = format!(
-                    "(While expanding line {body_line} in macro '{}': ``{}'')",
-                    self.list[index].name,
-                    String::from_utf8_lossy(&src[..expanded_len])
-                );
-                if location.file == self.list[index].source_name {
-                    report_error(diags, pass, location, message);
-                } else {
-                    // Defined in another file: only this message carries the
-                    // defining `file:line`.
-                    let defining = Location {
-                        file: self.list[index].source_name.clone(),
-                        line: body_line,
-                    };
-                    report_error(diags, pass, &defining, message);
-                }
+            // Check for text too long. The C compares `== 255`; a single
+            // substitution jumping past that is the "Not reproduced"
+            // overflow — the contract fixes both as `Macro expansion too
+            // long`.
+            if src.len() >= MACRO_LINE_MAX - 1 {
+                report_error(diags, pass, location, "Macro expansion too long".to_owned());
                 self.list[index].in_use = false;
-                return false;
+                return None;
+            }
+            src.push(c);
+            if c == 0 {
+                break;
             }
         }
+
+        let expanded_len = src.iter().position(|&b| b == 0).unwrap_or(src.len());
+        Some(String::from_utf8_lossy(&src[..expanded_len]).into_owned())
+    }
+
+    /// The `(While expanding …)` tail (320–334): the engine's line
+    /// processing failed; report against the body line, cross-file aware.
+    pub fn expansion_failed(
+        &mut self,
+        handle: ExpansionHandle,
+        cidx: usize,
+        expanded: &str,
+        pass: u8,
+        location: &Location,
+        diags: &mut Diagnostics,
+    ) {
+        let index = handle.0;
+        let body_line = self.list[index].line_numbers[cidx];
+        let message = format!(
+            "(While expanding line {body_line} in macro '{}': ``{expanded}'')",
+            self.list[index].name
+        );
+        if location.file == self.list[index].source_name {
+            report_error(diags, pass, location, message);
+        } else {
+            // Defined in another file: only this message carries the
+            // defining `file:line`.
+            let defining = Location {
+                file: self.list[index].source_name.clone(),
+                line: body_line,
+            };
+            report_error(diags, pass, &defining, message);
+        }
         self.list[index].in_use = false;
-        true
+    }
+
+    /// `ProcessMacro`'s success tail (337): `InUse = 0`.
+    pub fn expansion_end(&mut self, handle: ExpansionHandle) {
+        self.list[handle.0].in_use = false;
     }
 }
 
@@ -676,33 +701,6 @@ mod tests {
         }
     }
 
-    fn flags() -> NameFlags {
-        NameFlags::default()
-    }
-
-    /// Drives `macro_enter` with a fixed body; `.endm` is appended
-    /// automatically. `line` is the line every body line reports against.
-    fn define(macros: &mut Macros, name: &str, body: &[&str], line: u32) -> Result<(), ()> {
-        let mut lines: Vec<Vec<u8>> = body.iter().map(|l| l.as_bytes().to_vec()).collect();
-        lines.push(b".endm".to_vec());
-        let mut pump = move |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(line))
-            } else {
-                LineSource::Line(lines.remove(0), loc_with(line))
-            }
-        };
-        macros.macro_enter(
-            name,
-            flags(),
-            &loc_with(line),
-            &mut pump,
-            1,
-            1,
-            &mut Diagnostics::new(),
-        )
-    }
-
     fn loc_with(line: u32) -> Location {
         Location {
             file: "t.p".to_owned(),
@@ -710,31 +708,67 @@ mod tests {
         }
     }
 
-    /// Expands one invocation, collecting the lines the engine would process.
-    fn expand(macros: &mut Macros, terms: &[&str], fail_at: Option<&str>) -> (bool, Vec<String>) {
-        let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
-        let mut seen = Vec::new();
+    fn flags() -> NameFlags {
+        NameFlags::default()
+    }
+
+    /// Defines a macro: `macro_start`, the body lines, `.endm`. Panics on
+    /// failure — every caller asserts the definition succeeds.
+    fn define(macros: &mut Macros, name: &str, body: &[&str], line: u32) {
+        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start(name, flags(), &loc_with(line), 1, 1, &mut diags)
+            .expect("macro_start");
+        for text in body {
+            let outcome =
+                macros.macro_body_line(handle, text.as_bytes(), &loc_with(line), 1, &mut diags);
+            assert_eq!(outcome, BodyOutcome::Continue, "{text}");
+        }
+        let outcome = macros.macro_body_line(handle, b".endm", &loc_with(line), 1, &mut diags);
+        assert_eq!(outcome, BodyOutcome::End);
+    }
+
+    /// Expands one invocation; every rewritten line is handed to the
+    /// collector, optionally failing at `fail_at`.
+    fn expand(
+        macros: &mut Macros,
+        terms: &[&str],
+        fail_at: Option<&str>,
+    ) -> (bool, Vec<String>, Vec<String>) {
+        let owned: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
         let location = loc();
         let mut diags = Diagnostics::new();
-        let ok = macros.process_macro(&terms, 1, &location, &mut diags, &mut |line, _, _| {
-            let text = String::from_utf8_lossy(line).into_owned();
-            if Some(text.as_str()) == fail_at {
-                false
-            } else {
-                seen.push(text);
-                true
+        let Ok(handle) = macros.expansion_start(&owned, 1, &location, &mut diags) else {
+            let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+            return (false, Vec::new(), messages);
+        };
+        let mut seen = Vec::new();
+        for cidx in 0..macros.expansion_len(handle) {
+            let Some(expanded) =
+                macros.expansion_line(handle, cidx, &owned, 1, &location, &mut diags)
+            else {
+                let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+                return (false, seen, messages);
+            };
+            if Some(expanded.as_str()) == fail_at {
+                macros.expansion_failed(handle, cidx, &expanded, 1, &location, &mut diags);
+                let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+                return (false, seen, messages);
             }
-        });
-        (ok, seen)
+            seen.push(expanded);
+        }
+        macros.expansion_end(handle);
+        let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+        (true, seen, messages)
     }
 
     #[test]
     fn a_body_is_stored_verbatim_until_endm() {
         let mut macros = Macros::new();
-        define(&mut macros, "M", &["ADD R1, R2", "NOP"], 3).expect("defines");
+        define(&mut macros, "M", &["ADD R1, R2", "NOP"], 3);
         assert!(macros.check_macro("M"));
         assert!(!macros.check_macro("m"));
-        let (ok, seen) = expand(&mut macros, &["M"], None);
+        let (ok, seen, _messages) = expand(&mut macros, &["M"], None);
         assert!(ok);
         assert_eq!(seen, vec!["ADD R1, R2", "NOP"]);
     }
@@ -742,14 +776,18 @@ mod tests {
     #[test]
     fn parameters_substitute_whole_tokens_only() {
         let mut macros = Macros::new();
-        define(
-            &mut macros,
-            "M",
-            &[".mparam b", "ADD R1.b, b, \"b\"", "JUMP 1b", "LDI b1, #1"],
-            1,
-        )
-        .expect("defines");
-        let (ok, seen) = expand(&mut macros, &["M", "R7"], None);
+        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        for text in [".mparam b", "ADD R1.b, b, \"b\"", "JUMP 1b", "LDI b1, #1"] {
+            let outcome =
+                macros.macro_body_line(handle, text.as_bytes(), &loc_with(2), 1, &mut diags);
+            assert_eq!(outcome, BodyOutcome::Continue, "{text}");
+        }
+        let outcome = macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
+        assert_eq!(outcome, BodyOutcome::End);
+        let (ok, seen, _messages) = expand(&mut macros, &["M", "R7"], None);
         assert!(ok);
         // `b` matches, `b1` does not, `B` is case-sensitive, `1b` starts with
         // a digit; the inserted text is not rescanned.
@@ -762,32 +800,22 @@ mod tests {
     #[test]
     fn the_default_argument_is_used_when_the_term_is_missing() {
         let mut macros = Macros::new();
-        // `.mparam a, b=5`: `a` supplied, `b` falls back to its default.
-        let mut lines = vec![
-            LineSource::Line(b".mparam a, b=5".to_vec(), loc_with(2)),
-            LineSource::Line(b"LDI a, #5".to_vec(), loc_with(3)),
-            LineSource::Line(b"LDI b, #6".to_vec(), loc_with(4)),
-            LineSource::Line(b".endm".to_vec(), loc_with(5)),
-        ];
-        let mut pump = |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(5))
-            } else {
-                lines.remove(0)
-            }
-        };
-        macros
-            .macro_enter(
-                "M",
-                flags(),
-                &loc_with(1),
-                &mut pump,
-                1,
-                1,
-                &mut Diagnostics::new(),
-            )
-            .expect("defines");
-        let (ok, seen) = expand(&mut macros, &["M", "R1"], None);
+        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        for text in [
+            &b".mparam a, b=5".to_vec(),
+            &b"LDI a, #5".to_vec(),
+            &b"LDI b, #6".to_vec(),
+        ] {
+            let outcome = macros.macro_body_line(handle, text, &loc_with(2), 1, &mut diags);
+            assert_eq!(outcome, BodyOutcome::Continue);
+        }
+        let outcome = macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
+        assert_eq!(outcome, BodyOutcome::End);
+        // `a` supplied, `b` falls back to its default.
+        let (ok, seen, _messages) = expand(&mut macros, &["M", "R1"], None);
         assert!(ok);
         assert_eq!(seen, vec!["LDI R1, #5", "LDI 5, #6"]);
     }
@@ -795,91 +823,66 @@ mod tests {
     #[test]
     fn body_labels_mangle_with_id_and_expansion_count() {
         let mut macros = Macros::new();
-        define(&mut macros, "M", &["loop:", "JUMP loop", "x:"], 1).expect("defines");
-        let (ok, seen) = expand(&mut macros, &["M"], None);
+        define(&mut macros, "M", &["loop:", "JUMP loop", "x:"], 1);
+        let (ok, seen, _messages) = expand(&mut macros, &["M"], None);
         assert!(ok);
         // Id 0, first expansion.
         assert_eq!(seen, vec!["_loop_0_1_:", "JUMP _loop_0_1_", "_x_0_1_:"]);
         // Second expansion bumps the count.
-        let (ok, seen) = expand(&mut macros, &["M"], None);
+        let (ok, seen, _messages) = expand(&mut macros, &["M"], None);
         assert!(ok);
         assert_eq!(seen, vec!["_loop_0_2_:", "JUMP _loop_0_2_", "_x_0_2_:"]);
     }
 
     #[test]
-    fn direct_recursion_is_rejected() {
+    fn direct_recursion_is_detected_at_expansion_start() {
         let mut macros = Macros::new();
-        define(&mut macros, "M", &["M"], 1).expect("defines");
-        // The body line invokes M again, re-entering through the engine's
-        // line processor exactly as the C does: `InUse` rejects it, the
-        // invocation fails, and the `(While expanding …)` wrapper is added.
-        let loc = loc();
+        define(&mut macros, "M", &["M"], 1);
+        // The engine would re-enter on the expanded `M` line; the head
+        // rejects the re-entry with the recursion message.
+        let owned: Vec<Vec<u8>> = vec![b"M".to_vec()];
         let mut diags = Diagnostics::new();
-        let terms = vec![b"M".to_vec()];
-        let ok = macros.process_macro(&terms, 1, &loc, &mut diags, &mut |line, macros, diags| {
-            if line == b"M" {
-                let terms = vec![b"M".to_vec()];
-                macros.process_macro(&terms, 1, &loc, diags, &mut |_, _, _| true)
-            } else {
-                true
-            }
-        });
-        assert!(!ok);
+        let Ok(handle) = macros.expansion_start(&owned, 1, &loc(), &mut diags) else {
+            panic!("first entry must pass");
+        };
+        let second = macros.expansion_start(&owned, 1, &loc(), &mut diags);
+        assert!(second.is_err());
         assert_eq!(
             diags.items()[0].message,
             "Illegal recursive use of macro 'M'"
         );
-        assert_eq!(
-            diags.items()[1].message,
-            "(While expanding line 1 in macro 'M': ``M'')"
-        );
+        macros.expansion_end(handle);
     }
 
     #[test]
     fn argument_count_errors_match_the_oracle() {
         let mut macros = Macros::new();
-        // `.mparam a, b=5, c` — one error, then Arguments=2, Required=1... but
-        // the optional-before-required error leaves `c` unadded, so the
-        // record has exactly `a` (required) and `b` (optional).
-        let mut lines = vec![
-            LineSource::Line(b".mparam a, b=5, c".to_vec(), loc_with(2)),
-            LineSource::Line(b"NOP".to_vec(), loc_with(3)),
-            LineSource::Line(b".endm".to_vec(), loc_with(4)),
-        ];
-        let mut pump = |_diags: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(4))
-            } else {
-                let item = lines.remove(0);
-                if let LineSource::Line(_, loc) = &item {
-                    // Rebuild the location each call; ownership needs a clone.
-                    let _ = loc.clone();
-                }
-                item
-            }
-        };
-        macros
-            .macro_enter(
-                "M",
-                flags(),
-                &loc_with(1),
-                &mut pump,
-                1,
-                1,
-                &mut Diagnostics::new(),
-            )
-            .expect("defines");
-        let loc = loc();
         let mut diags = Diagnostics::new();
-        let terms: Vec<Vec<u8>> = vec![b"M".to_vec()];
-        macros.process_macro(&terms, 1, &loc, &mut diags, &mut |_, _, _| true);
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        // `.mparam a, b=5, c` — the optional-before-required error leaves
+        // `c` unadded, so the record has exactly `a` (required) and `b`
+        // (optional).
+        for text in [&b".mparam a, b=5, c".to_vec(), &b"NOP".to_vec()] {
+            macros.macro_body_line(handle, text, &loc_with(2), 1, &mut diags);
+        }
+        macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
+        let messages: Vec<_> = diags.items().iter().map(|d| d.message.clone()).collect();
+        assert_eq!(
+            messages,
+            vec!["Optional macro arguments must be listed last"]
+        );
+        let one: Vec<Vec<u8>> = vec![b"M".to_vec()];
+        let mut diags = Diagnostics::new();
+        macros.expansion_start(&one, 1, &loc(), &mut diags).err();
         assert_eq!(
             diags.items()[0].message,
             "Expected at least 1 arguments on 'M'"
         );
+        let three: Vec<Vec<u8>> = vec![b"M".to_vec(), b"1".to_vec(), b"2".to_vec(), b"3".to_vec()];
         let mut diags = Diagnostics::new();
-        let terms: Vec<Vec<u8>> = vec![b"M".to_vec(), b"1".to_vec(), b"2".to_vec(), b"3".to_vec()];
-        macros.process_macro(&terms, 1, &loc, &mut diags, &mut |_, _, _| true);
+        macros.expansion_start(&three, 1, &loc(), &mut diags).err();
         assert_eq!(
             diags.items()[0].message,
             "Expected no more than 2 arguments on 'M'"
@@ -889,31 +892,32 @@ mod tests {
     #[test]
     fn a_failing_body_line_aborts_the_invocation() {
         let mut macros = Macros::new();
-        define(&mut macros, "M", &["NOP", "BADOP R1", "NOP"], 1).expect("defines");
-        let (ok, seen) = expand(&mut macros, &["M"], Some("BADOP R1"));
+        define(&mut macros, "M", &["NOP", "BADOP R1", "NOP"], 1);
+        let (ok, seen, _) = expand(&mut macros, &["M"], Some("BADOP R1"));
         assert!(!ok);
         // The line after the failure is not expanded.
         assert_eq!(seen, vec!["NOP"]);
     }
 
     #[test]
+    fn the_while_expanding_line_names_the_body_line() {
+        let mut macros = Macros::new();
+        define(&mut macros, "M", &["NOP", "BADOP R1"], 5);
+        let (_, _seen, messages) = expand(&mut macros, &["M"], Some("BADOP R1"));
+        assert_eq!(
+            messages,
+            vec!["(While expanding line 5 in macro 'M': ``BADOP R1'')".to_owned()]
+        );
+    }
+
+    #[test]
     fn mparam_syntax_and_order_errors_are_reported() {
         let mut macros = Macros::new();
-        let mut lines = vec![
-            LineSource::Line(b".mparam a, b=5, c".to_vec(), loc_with(2)),
-            LineSource::Line(b".endm".to_vec(), loc_with(3)),
-        ];
-        let mut pump = |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(3))
-            } else {
-                lines.remove(0)
-            }
-        };
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc_with(1), &mut pump, 1, 1, &mut diags)
-            .expect("defines");
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        macros.macro_body_line(handle, b".mparam a, b=5, c", &loc_with(2), 1, &mut diags);
         let messages: Vec<_> = diags.items().iter().map(|d| d.message.clone()).collect();
         assert_eq!(
             messages,
@@ -924,21 +928,11 @@ mod tests {
     #[test]
     fn mparam_syntax_error_positions_are_1_based() {
         let mut macros = Macros::new();
-        let mut lines = vec![
-            LineSource::Line(b".mparam a=1=2".to_vec(), loc_with(2)),
-            LineSource::Line(b".endm".to_vec(), loc_with(3)),
-        ];
-        let mut pump = |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(3))
-            } else {
-                lines.remove(0)
-            }
-        };
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc_with(1), &mut pump, 1, 1, &mut diags)
-            .expect("defines");
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        macros.macro_body_line(handle, b".mparam a=1=2", &loc_with(2), 1, &mut diags);
         assert_eq!(
             diags.items()[0].message,
             "Syntax error in macro argument 'a=1=2' around character 4"
@@ -948,21 +942,11 @@ mod tests {
     #[test]
     fn an_empty_mparam_line_reports() {
         let mut macros = Macros::new();
-        let mut lines = vec![
-            LineSource::Line(b".mparam".to_vec(), loc_with(2)),
-            LineSource::Line(b".endm".to_vec(), loc_with(3)),
-        ];
-        let mut pump = |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(3))
-            } else {
-                lines.remove(0)
-            }
-        };
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc_with(1), &mut pump, 1, 1, &mut diags)
-            .expect("defines");
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        macros.macro_body_line(handle, b".mparam", &loc_with(2), 1, &mut diags);
         assert_eq!(
             diags.items()[0].message,
             "Expected at least 1 parameter on .mparam"
@@ -970,31 +954,26 @@ mod tests {
     }
 
     #[test]
-    fn eof_without_endm_reports_missing_endm() {
+    fn an_aborted_definition_leaves_the_record_in_use() {
+        // EOF before `.endm`: the engine reports `Missing .endm on macro`
+        // and never clears `InUse` — the record is unusable until cleanup.
         let mut macros = Macros::new();
-        let mut lines = vec![LineSource::Line(b"NOP".to_vec(), loc_with(2))];
-        let mut pump = |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(3))
-            } else {
-                lines.remove(0)
-            }
-        };
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc_with(1), &mut pump, 1, 1, &mut diags)
-            .expect_err("fails");
-        assert_eq!(diags.items()[0].message, "Missing .endm on macro");
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        let _ = handle;
+        // A second start with the same name collides through CheckName.
+        let second = macros.macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags);
+        assert!(second.is_err());
+        assert_eq!(diags.items()[0].message, "'M' is already a macro");
     }
 
     #[test]
     fn v0_rejects_the_directive() {
         let mut macros = Macros::new();
-        let mut pump = |_: &mut Diagnostics| LineSource::Eof(loc());
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc(), &mut pump, 1, 0, &mut diags)
-            .expect_err("fails");
+        let _ = macros.macro_start("M", flags(), &loc(), 1, 0, &mut diags);
         assert_eq!(
             diags.items()[0].message,
             ".macro illegal with specified core version"
@@ -1004,33 +983,22 @@ mod tests {
     #[test]
     fn nested_macro_and_other_dot_commands_are_dropped() {
         let mut macros = Macros::new();
-        let mut lines = vec![
-            LineSource::Line(b".origin 0".to_vec(), loc_with(2)),
-            LineSource::Line(b".macro N".to_vec(), loc_with(3)),
-            LineSource::Line(b"NOP".to_vec(), loc_with(4)),
-            LineSource::Line(b".endm".to_vec(), loc_with(5)),
-            LineSource::Line(b"NOP".to_vec(), loc_with(6)),
-            LineSource::Line(b".endm".to_vec(), loc_with(7)),
-        ];
-        let mut pump = |_diags: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(7))
-            } else {
-                // The nested `.macro` reports but its `.endm` closes the
-                // OUTER macro; the inner body lands in the outer record.
-                lines.remove(0)
-            }
-        };
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc_with(1), &mut pump, 1, 1, &mut diags)
-            .expect("defines");
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        for text in [".origin 0", ".macro N", "NOP"] {
+            let outcome =
+                macros.macro_body_line(handle, text.as_bytes(), &loc_with(2), 1, &mut diags);
+            assert_eq!(outcome, BodyOutcome::Continue, "{text}");
+        }
         let messages: Vec<_> = diags.items().iter().map(|d| d.message.clone()).collect();
         assert_eq!(messages, vec!["Macro definitions may not be nested"]);
-        // Stored: `.origin 0` dropped, `.macro N` reported and dropped, the
-        // inner NOP kept — and the inner `.endm` closed M, so the final NOP
-        // is never read (it reaches the file level outside this module).
-        let (ok, seen) = expand(&mut macros, &["M"], None);
+        // The nested `.macro` is reported and dropped; the inner body lands
+        // in the outer macro; the inner `.endm` closes the OUTER one.
+        let outcome = macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
+        assert_eq!(outcome, BodyOutcome::End);
+        let (ok, seen, _messages) = expand(&mut macros, &["M"], None);
         assert!(ok);
         assert_eq!(seen, vec!["NOP"]);
         assert!(!macros.check_macro("N"));
@@ -1039,12 +1007,12 @@ mod tests {
     #[test]
     fn cleanup_resets_the_table_and_the_id_counter() {
         let mut macros = Macros::new();
-        define(&mut macros, "M", &["NOP"], 1).expect("defines");
+        define(&mut macros, "M", &["NOP"], 1);
         macros.cleanup();
         assert!(!macros.check_macro("M"));
         // The next macro gets Id 0 again: mangling restarts.
-        define(&mut macros, "N", &["l:", "JUMP l"], 1).expect("defines");
-        let (ok, seen) = expand(&mut macros, &["N"], None);
+        define(&mut macros, "N", &["l:", "JUMP l"], 1);
+        let (ok, seen, _messages) = expand(&mut macros, &["N"], None);
         assert!(ok);
         assert_eq!(seen, vec!["_l_0_1_:", "JUMP _l_0_1_"]);
     }
@@ -1052,38 +1020,30 @@ mod tests {
     #[test]
     fn a_redefinition_collides_through_checkname() {
         let mut macros = Macros::new();
-        define(&mut macros, "M", &["NOP"], 1).expect("defines");
-        let mut pump = |_: &mut Diagnostics| LineSource::Eof(loc());
+        define(&mut macros, "M", &["NOP"], 1);
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc(), &mut pump, 1, 1, &mut diags)
-            .expect_err("fails");
+        let _ = macros.macro_start("M", flags(), &loc(), 1, 1, &mut diags);
         assert_eq!(diags.items()[0].message, "'M' is already a macro");
     }
 
     #[test]
-    fn a_128_byte_word_never_reaches_the_body() {
+    fn a_term_of_128_bytes_reports_too_long() {
         // The oracle: a body line whose only term is 128 bytes dies at
         // definition time (`Cmd/Opcode too long`, reported by
         // `ParseSourceLine`) and is skipped — the macro stays empty.
         let mut macros = Macros::new();
         let long = "n".repeat(128);
-        let mut lines: Vec<Vec<u8>> = vec![long.into_bytes(), b".endm".to_vec()];
-        let mut pump = move |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(3))
-            } else {
-                LineSource::Line(lines.remove(0), loc_with(2))
-            }
-        };
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc_with(1), &mut pump, 1, 1, &mut diags)
-            .expect("defines");
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        let outcome = macros.macro_body_line(handle, long.as_bytes(), &loc_with(2), 1, &mut diags);
+        assert_eq!(outcome, BodyOutcome::Continue);
         assert_eq!(diags.items()[0].message, "Cmd/Opcode too long");
+        macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
         // The macro exists, but its body is empty: the invocation is a no-op.
         assert!(macros.check_macro("M"));
-        let (ok, seen) = expand(&mut macros, &["M"], None);
+        let (ok, seen, _messages) = expand(&mut macros, &["M"], None);
         assert!(ok);
         assert!(seen.is_empty(), "{seen:?}");
     }
@@ -1094,17 +1054,26 @@ mod tests {
         // (`Parameter %d too long` caps terms at 127), so the unit reaches
         // into the stored body directly, the way a hand-written record could.
         let mut macros = Macros::new();
-        define(&mut macros, "M", &["ADD n"], 1).expect("defines");
+        define(&mut macros, "M", &["ADD n"], 1);
         let long = "n".repeat(128);
-        let last = macros.list.last_mut().expect("macro present");
-        last.code[0] = format!("ADD {long}").into_bytes();
-        let (ok, seen) = expand(&mut macros, &["M"], None);
-        assert!(!ok);
-        assert!(seen.is_empty(), "{seen:?}");
-        let loc = loc();
+        let handle = {
+            // Reach the record through a fresh definition-free path: the
+            // private field is visible to this child module.
+            let index = macros
+                .list
+                .iter()
+                .rposition(|m| m.name == "M")
+                .expect("present");
+            macros.list[index].code[0] = format!("ADD {long}").into_bytes();
+            ExpansionHandle(index)
+        };
+        let owned: Vec<Vec<u8>> = vec![b"M".to_vec()];
         let mut diags = Diagnostics::new();
-        let terms = vec![b"M".to_vec()];
-        macros.process_macro(&terms, 1, &loc, &mut diags, &mut |_, _, _| true);
+        assert!(
+            macros
+                .expansion_line(handle, 0, &owned, 1, &loc(), &mut diags)
+                .is_none()
+        );
         assert_eq!(
             diags.items()[0].message,
             "Term too long in macro assembly text"
@@ -1113,31 +1082,28 @@ mod tests {
 
     #[test]
     fn an_expansion_of_255_bytes_is_too_long() {
-        let mut macros = Macros::new();
         // 60 'n' bytes of text; each `a` contributes 100 'x' bytes, so the
         // second substitution pushes the expanded line past 254.
         let base = format!("{} a a", "n".repeat(60));
-        let mut lines = vec![
-            LineSource::Line(b".mparam a".to_vec(), loc_with(2)),
-            LineSource::Line(base.into_bytes(), loc_with(1)),
-            LineSource::Line(b".endm".to_vec(), loc_with(3)),
-        ];
-        let mut pump = |_: &mut Diagnostics| {
-            if lines.is_empty() {
-                LineSource::Eof(loc_with(3))
-            } else {
-                lines.remove(0)
-            }
-        };
+        let mut macros = Macros::new();
         let mut diags = Diagnostics::new();
-        macros
-            .macro_enter("M", flags(), &loc_with(1), &mut pump, 1, 1, &mut diags)
-            .expect("defines");
-        let loc = loc();
-        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("starts");
+        macros.macro_body_line(handle, b".mparam a", &loc_with(2), 1, &mut diags);
+        macros.macro_body_line(handle, base.as_bytes(), &loc_with(1), 1, &mut diags);
+        macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
         let arg = "x".repeat(100);
-        let terms: Vec<Vec<u8>> = vec![b"M".to_vec(), arg.into_bytes()];
-        macros.process_macro(&terms, 1, &loc, &mut diags, &mut |_, _, _| true);
+        let owned: Vec<Vec<u8>> = vec![b"M".to_vec(), arg.into_bytes()];
+        let mut diags = Diagnostics::new();
+        let Ok(handle) = macros.expansion_start(&owned, 1, &loc(), &mut diags) else {
+            panic!("start failed");
+        };
+        assert!(
+            macros
+                .expansion_line(handle, 0, &owned, 1, &loc(), &mut diags)
+                .is_none()
+        );
         assert_eq!(diags.items()[0].message, "Macro expansion too long");
     }
 }

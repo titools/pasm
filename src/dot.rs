@@ -19,10 +19,6 @@ use crate::isa::DOT_CMDS;
 use crate::isa::Field;
 use crate::isa::check_token_type;
 use crate::isa::get_register;
-use crate::r#macro::LinePump;
-use crate::r#macro::Macros;
-use crate::structs::NameFlags;
-use crate::structs::Structs;
 
 /// The per-command environment: the globals `DotCommand` reads.
 #[expect(
@@ -87,6 +83,73 @@ pub enum DotResult {
     Done,
     /// The command failed (the C's −1); the caller aborts the line.
     Failed,
+    /// A delegate for the engine to run: the struct/scope/macro tables and
+    /// the `.macro` body reader are engine state, so the ladder hands the
+    /// request back. The engine runs it (its own `CheckName` probes and
+    /// diagnostics) and maps success to `Done`, failure to `Failed`.
+    Request(DotRequest),
+}
+
+/// One delegate command the engine executes on the ladder's behalf. The
+/// names are owned so the request outlives the term slice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the delegate set is fixed by the oracle and must stay closed"
+)]
+pub enum DotRequest {
+    /// `.struct NAME` → `StructNew`.
+    StructNew {
+        /// The template name.
+        name: String,
+    },
+    /// `.ends` → `StructEnd`.
+    StructEnd,
+    /// `.u32`/`.u16`/`.u8` → `StructAddElement`.
+    StructAddElement {
+        /// The element name.
+        name: String,
+        /// 4, 2 or 1.
+        size: u32,
+        /// `CheckTokenType(name) != UNRESERVED`.
+        is_reserved: bool,
+    },
+    /// `.assign T, Rs, Re, I` → `StructAssign`.
+    StructAssign {
+        /// The template name.
+        template: String,
+        /// The start register.
+        rs: String,
+        /// The end register or `*`.
+        re: String,
+        /// The instance name.
+        instance: String,
+    },
+    /// `.enter NAME` → `ScopeEnter`.
+    ScopeEnter {
+        /// The scope name.
+        name: String,
+    },
+    /// `.leave NAME` → `ScopeLeave`.
+    ScopeLeave {
+        /// The scope name.
+        name: String,
+    },
+    /// `.using NAME` → `ScopeUsing`.
+    ScopeUsing {
+        /// The scope name.
+        name: String,
+    },
+    /// `.macro NAME` → `MacroEnter`: the engine reads the body itself.
+    MacroDefine {
+        /// The macro name.
+        name: String,
+    },
+    /// `.codeword EXPR` → one `GenOp` word.
+    CodeWord {
+        /// The expression value.
+        value: u32,
+    },
 }
 
 /// Reports `message` at `location`.
@@ -111,24 +174,15 @@ fn term(terms: &[Vec<u8>], i: usize) -> String {
 /// Every failing check reports through `diags` and returns
 /// [`DotResult::Failed`]; the delegates report their own messages.
 #[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors the C's DotCommand inputs plus the engine handles"
-)]
-#[expect(
     clippy::too_many_lines,
     reason = "one-to-one with the C's if/else ladder"
 )]
 pub fn dot_command(
     state: &mut DotState,
     env: &DotEnv<'_>,
-    structs: &mut Structs,
-    macros: &mut Macros,
     terms: &[Vec<u8>],
-    name_flags: &dyn Fn(&str) -> NameFlags,
-    next_line: LinePump<'_>,
     location: &Location,
     diags: &mut Diagnostics,
-    emit: &mut dyn FnMut(u32),
 ) -> DotResult {
     let term_cnt = terms.len();
     let pass = env.pass;
@@ -346,21 +400,16 @@ pub fn dot_command(
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            let name = term(terms, 1);
-            match structs.struct_new(&name, name_flags(&name), pass, loc, diags) {
-                Ok(()) => DotResult::Done,
-                Err(_) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::StructNew {
+                name: term(terms, 1),
+            })
         }
         7 => {
             // `.ends` → StructEnd
             if term_cnt != 1 {
                 return fail(diags, pass, loc, "Expected no operands".to_owned());
             }
-            match structs.struct_end(pass, loc, diags) {
-                Ok(()) => DotResult::Done,
-                Err(_) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::StructEnd)
         }
         8..=10 => {
             // `.u32` / `.u16` / `.u8` → StructAddElement
@@ -374,30 +423,23 @@ pub fn dot_command(
             };
             let name = term(terms, 1);
             let is_reserved = !check_token_type(&name).is_unreserved();
-            match structs.add_element(&name, size, is_reserved, pass, loc, diags) {
-                Ok(()) => DotResult::Done,
-                Err(_) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::StructAddElement {
+                name,
+                size,
+                is_reserved,
+            })
         }
         11 => {
             // `.assign T, Rs, Re, I` → StructAssign
             if term_cnt != 5 {
                 return fail(diags, pass, loc, "Expected 4 operands".to_owned());
             }
-            let instance = term(terms, 4);
-            match structs.assign(
-                &term(terms, 1),
-                &term(terms, 2),
-                &term(terms, 3),
-                &instance,
-                name_flags(&instance),
-                pass,
-                loc,
-                diags,
-            ) {
-                Ok(()) => DotResult::Done,
-                Err(_) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::StructAssign {
+                template: term(terms, 1),
+                rs: term(terms, 2),
+                re: term(terms, 3),
+                instance: term(terms, 4),
+            })
         }
         12 => {
             // `.setcallreg REG.Wx`
@@ -449,50 +491,37 @@ pub fn dot_command(
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            let name = term(terms, 1);
-            match structs.enter(&name, name_flags(&name), pass, loc, diags) {
-                Ok(()) => DotResult::Done,
-                Err(_) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::ScopeEnter {
+                name: term(terms, 1),
+            })
         }
         14 => {
             // `.leave NAME` → ScopeLeave
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            match structs.leave(&term(terms, 1), pass, loc, diags) {
-                Ok(()) => DotResult::Done,
-                Err(_) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::ScopeLeave {
+                name: term(terms, 1),
+            })
         }
         15 => {
             // `.using NAME` → ScopeUsing
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            match structs.using(&term(terms, 1), pass, loc, diags) {
-                Ok(()) => DotResult::Done,
-                Err(_) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::ScopeUsing {
+                name: term(terms, 1),
+            })
         }
         16 => {
-            // `.macro NAME` → MacroEnter
+            // `.macro NAME` → MacroEnter: the engine reads the body (its
+            // reader and preprocessor) and registers the macro.
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            let name = term(terms, 1);
-            match macros.macro_enter(
-                &name,
-                name_flags(&name),
-                loc,
-                next_line,
-                pass,
-                env.core,
-                diags,
-            ) {
-                Ok(()) => DotResult::Done,
-                Err(()) => DotResult::Failed,
-            }
+            DotResult::Request(DotRequest::MacroDefine {
+                name: term(terms, 1),
+            })
         }
         17 | 18 => {
             // `.mparam` / `.endm` — only a macro body consumes these; the
@@ -524,8 +553,7 @@ pub fn dot_command(
                     "Error in processing .codeword value".to_owned(),
                 );
             };
-            emit(val);
-            DotResult::Done
+            DotResult::Request(DotRequest::CodeWord { value: val })
         }
     }
 }
@@ -549,22 +577,29 @@ fn main_no_match(
 
 /// `DotInitialize` (`pasmdot.c` 426–429): the struct tables for one pass.
 /// The per-pass endianness and core ride with the caller's construction.
-pub fn dot_initialize(endianness: Endianness, core: u8) -> Structs {
+pub fn dot_initialize(endianness: Endianness, core: u8) -> crate::structs::Structs {
     // `StructInit()` creates the `_ROOT_` scope.
-    Structs::new(endianness, core)
+    crate::structs::Structs::new(endianness, core)
 }
 
 /// `DotCleanup` (`pasmdot.c` 440–444): free the struct and macro tables.
 /// `MacroCleanup` also resets `MacroId`, so pass 2 re-numbers identically.
-pub fn dot_cleanup(structs: &mut Structs, macros: &mut Macros, endianness: Endianness, core: u8) {
+pub fn dot_cleanup(
+    structs: &mut crate::structs::Structs,
+    macros: &mut crate::r#macro::Macros,
+    endianness: Endianness,
+    core: u8,
+) {
     macros.cleanup();
-    *structs = Structs::new(endianness, core);
+    *structs = crate::structs::Structs::new(endianness, core);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::r#macro::LineSource;
+    use crate::r#macro::Macros;
+    use crate::structs::NameFlags;
+    use crate::structs::Structs;
 
     fn loc() -> Location {
         Location {
@@ -573,32 +608,16 @@ mod tests {
         }
     }
 
-    fn flags(_: &str) -> NameFlags {
-        NameFlags::default()
-    }
-
-    fn pump_eof() -> impl FnMut(&mut Diagnostics) -> LineSource {
-        |_| LineSource::Eof(loc())
-    }
-
-    /// Runs one dot command and returns (result, messages).
+    /// Runs one command and executes any delegate request against the given
+    /// tables — a miniature of the engine's request handling, enough to
+    /// observe state effects and delegate diagnostics.
     fn run(
         state: &mut DotState,
+        structs: &mut Structs,
         terms: &[&str],
         source_name: &str,
         core: u8,
         pass: u8,
-    ) -> (DotResult, Vec<String>) {
-        run_with(state, terms, source_name, core, pass, &mut |_| {})
-    }
-
-    fn run_with(
-        state: &mut DotState,
-        terms: &[&str],
-        source_name: &str,
-        core: u8,
-        pass: u8,
-        emit: &mut dyn FnMut(u32),
     ) -> (DotResult, Vec<String>) {
         let env = DotEnv {
             core,
@@ -607,39 +626,90 @@ mod tests {
             lookup: &|_| Ok(0),
             source_name,
         };
-        let mut structs = Structs::new(Endianness::Little, core);
-        let mut macros = Macros::new();
         let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
         let location = loc();
         let mut diags = Diagnostics::new();
-        let result = dot_command(
-            state,
-            &env,
-            &mut structs,
-            &mut macros,
-            &terms,
-            &flags,
-            &mut pump_eof(),
-            &location,
-            &mut diags,
-            emit,
-        );
+        let result = dot_command(state, &env, &terms, &location, &mut diags);
+        let result = match result {
+            DotResult::Request(req) => exec_request(req, state, structs, core, pass, &mut diags),
+            other => other,
+        };
         let messages: Vec<String> = diags.items().iter().map(|d| d.message.clone()).collect();
         (result, messages)
+    }
+
+    /// The engine-side delegate runner (the struct/scope family only; the
+    /// macro body reader is the real engine's job).
+    fn exec_request(
+        req: DotRequest,
+        _state: &mut DotState,
+        structs: &mut Structs,
+        core: u8,
+        pass: u8,
+        diags: &mut Diagnostics,
+    ) -> DotResult {
+        let location = loc();
+        let ok = match req {
+            DotRequest::StructNew { name } => structs
+                .struct_new(&name, NameFlags::default(), pass, &location, diags)
+                .is_ok(),
+            DotRequest::StructEnd => structs.struct_end(pass, &location, diags).is_ok(),
+            DotRequest::StructAddElement {
+                name,
+                size,
+                is_reserved,
+            } => structs
+                .add_element(&name, size, is_reserved, pass, &location, diags)
+                .is_ok(),
+            DotRequest::StructAssign {
+                template,
+                rs,
+                re,
+                instance,
+            } => structs
+                .assign(
+                    &template,
+                    &rs,
+                    &re,
+                    &instance,
+                    NameFlags::default(),
+                    pass,
+                    &location,
+                    diags,
+                )
+                .is_ok(),
+            DotRequest::ScopeEnter { name } => structs
+                .enter(&name, NameFlags::default(), pass, &location, diags)
+                .is_ok(),
+            DotRequest::ScopeLeave { name } => structs.leave(&name, pass, &location, diags).is_ok(),
+            DotRequest::ScopeUsing { name } => structs.using(&name, pass, &location, diags).is_ok(),
+            // The macro body reader lives in the engine; these tests only
+            // check that the ladder produced the request.
+            DotRequest::MacroDefine { .. } | DotRequest::CodeWord { .. } => return DotResult::Done,
+        };
+        let _ = core;
+        if ok {
+            DotResult::Done
+        } else {
+            DotResult::Failed
+        }
     }
 
     #[test]
     fn main_matches_the_basename_up_to_its_extension() {
         let mut state = DotState::default();
+        let mut structs = Structs::new(Endianness::Little, 1);
         // All four accepted spellings.
         for operand in ["foo", "foo.p", "\"foo.p\"", "FOO"] {
-            let (result, messages) = run(&mut state, &[".main", operand], "foo.p", 1, 1);
+            let (result, messages) =
+                run(&mut state, &mut structs, &[".main", operand], "foo.p", 1, 1);
             assert_eq!(result, DotResult::Done, "{operand}");
             assert_eq!(messages, Vec::<String>::new(), "{operand}");
         }
         // The basename's extension is where the match must end.
         for operand in ["foo.c", "foobar", "foo."] {
-            let (result, messages) = run(&mut state, &[".main", operand], "foo.p", 1, 1);
+            let (result, messages) =
+                run(&mut state, &mut structs, &[".main", operand], "foo.p", 1, 1);
             assert_eq!(result, DotResult::Done, "{operand}");
             assert_eq!(
                 messages,
@@ -647,45 +717,55 @@ mod tests {
             );
         }
         // Quote handling: unclosed quotes and trailing text are errors.
-        let (_, messages) = run(&mut state, &[".main", "\"foo"], "foo.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".main", "\"foo"], "foo.p", 1, 1);
         assert_eq!(messages, vec!["Unbalanced quotes on name".to_owned()]);
-        let (_, messages) = run(&mut state, &[".main", "\"foo.p\" x"], "foo.p", 1, 1);
+        let (_, messages) = run(
+            &mut state,
+            &mut structs,
+            &[".main", "\"foo.p\" x"],
+            "foo.p",
+            1,
+            1,
+        );
         assert_eq!(messages, vec!["Trailing characters on name".to_owned()]);
         // Count check.
-        let (_, messages) = run(&mut state, &[".main"], "foo.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".main"], "foo.p", 1, 1);
         assert_eq!(messages, vec!["Expected 1 operand".to_owned()]);
     }
 
     #[test]
     fn end_is_a_noop_with_a_count_check() {
         let mut state = DotState::default();
-        let (result, messages) = run(&mut state, &[".end"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (result, messages) = run(&mut state, &mut structs, &[".end"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
         assert_eq!(messages, Vec::<String>::new());
-        let (_, messages) = run(&mut state, &[".end", "x"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".end", "x"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Expected no operands".to_owned()]);
     }
 
     #[test]
     fn proc_synthesises_a_dotted_label() {
         let mut state = DotState::default();
-        let (result, messages) = run(&mut state, &[".proc", "myproc"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (result, messages) = run(&mut state, &mut structs, &[".proc", "myproc"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Line(".myproc:".to_owned()));
-        assert_eq!(messages, Vec::<String>::new());
+        assert!(messages.is_empty(), "{messages:?}");
         // The name is not validated here — the re-parse does that.
-        let (result, _) = run(&mut state, &[".proc", "a#b"], "t.p", 1, 1);
+        let (result, _) = run(&mut state, &mut structs, &[".proc", "a#b"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Line(".a#b:".to_owned()));
-        let (_, messages) = run(&mut state, &[".proc"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".proc"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Expected 1 operand".to_owned()]);
     }
 
     #[test]
     fn ret_synthesises_the_legacy_jump() {
         let mut state = DotState::default();
+        let mut structs = Structs::new(Endianness::Little, 1);
         // Legal on V0 (only > V1 is rejected).
-        let (result, _) = run(&mut state, &[".ret"], "t.p", 0, 1);
+        let (result, _) = run(&mut state, &mut structs, &[".ret"], "t.p", 0, 1);
         assert_eq!(result, DotResult::Line("jmp     r30.w0".to_owned()));
-        let (_, messages) = run(&mut state, &[".ret"], "t.p", 2, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".ret"], "t.p", 2, 1);
         assert_eq!(
             messages,
             vec![".ret illegal with specified core version, use ret".to_owned()]
@@ -694,41 +774,42 @@ mod tests {
             ret_reg_set: true,
             ..DotState::default()
         };
-        let (_, messages) = run(&mut state, &[".ret"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".ret"], "t.p", 1, 1);
         assert_eq!(
             messages,
             vec![".ret incompatible with .setcallreg, use ret".to_owned()]
         );
         let mut state = DotState::default();
-        let (_, messages) = run(&mut state, &[".ret", "x"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".ret", "x"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Expected no operands".to_owned()]);
     }
 
     #[test]
     fn origin_sets_the_offset_and_defaults_the_entry_point() {
         let mut state = DotState::default();
-        let (result, _) = run(&mut state, &[".origin", "0"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (result, _) = run(&mut state, &mut structs, &[".origin", "0"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
         assert_eq!((state.code_offset, state.entry_point), (0, 0));
         // A later .origin moves the offset but keeps the first entry point.
-        run(&mut state, &[".origin", "16"], "t.p", 1, 1);
+        run(&mut state, &mut structs, &[".origin", "16"], "t.p", 1, 1);
         assert_eq!((state.code_offset, state.entry_point), (16, 0));
         // Moving backwards is an error.
-        let (_, messages) = run(&mut state, &[".origin", "8"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".origin", "8"], "t.p", 1, 1);
         assert_eq!(
             messages,
             vec![".origin value is less than current offset".to_owned()]
         );
         // Re-origin after code has a pass-1 warning.
         state.code_offset = 9;
-        let (_, messages) = run(&mut state, &[".origin", "12"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".origin", "12"], "t.p", 1, 1);
         assert_eq!(
             messages,
             vec!["Resetting .origin value after use".to_owned()]
         );
         assert_eq!(state.code_offset, 12);
         // V0 gate.
-        let (_, messages) = run(&mut state, &[".origin", "0"], "t.p", 0, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".origin", "0"], "t.p", 0, 1);
         assert_eq!(
             messages,
             vec![".origin illegal with specified core version".to_owned()]
@@ -738,107 +819,81 @@ mod tests {
     #[test]
     fn entrypoint_sets_a_sticky_entry() {
         let mut state = DotState::default();
-        let (result, _) = run(&mut state, &[".entrypoint", "12"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (result, _) = run(
+            &mut state,
+            &mut structs,
+            &[".entrypoint", "12"],
+            "t.p",
+            1,
+            1,
+        );
         assert_eq!(result, DotResult::Done);
         assert_eq!((state.entry_point, state.have_entry), (12, true));
         // `.origin` afterwards does not touch the entry point.
-        run(&mut state, &[".origin", "16"], "t.p", 1, 1);
+        run(&mut state, &mut structs, &[".origin", "16"], "t.p", 1, 1);
         assert_eq!(state.entry_point, 12);
-        let (_, messages) = run(&mut state, &[".entrypoint", "20"], "t.p", 1, 1);
+        let (_, messages) = run(
+            &mut state,
+            &mut structs,
+            &[".entrypoint", "20"],
+            "t.p",
+            1,
+            1,
+        );
         assert_eq!(
             messages,
             vec!["Multiple .entrypoint declarations".to_owned()]
         );
-        let (_, messages) = run(&mut state, &[".entrypoint", "5"], "t.p", 0, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".entrypoint", "5"], "t.p", 0, 1);
         assert_eq!(
             messages,
             vec![".entrypoint illegal with specified core version".to_owned()]
         );
     }
 
-    /// Runs a sequence of dot commands against one persistent set of tables.
-    fn run_sequence(
-        state: &mut DotState,
-        structs: &mut Structs,
-        macros: &mut Macros,
-        terms: &[&str],
-        core: u8,
-    ) -> (DotResult, Vec<String>) {
-        let env = DotEnv {
-            core,
-            pass: 1,
-            endianness: Endianness::Little,
-            lookup: &|_| Ok(0),
-            source_name: "t.p",
-        };
-        let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
-        let location = loc();
-        let mut diags = Diagnostics::new();
-        let result = dot_command(
-            state,
-            &env,
-            structs,
-            macros,
-            &terms,
-            &flags,
-            &mut pump_eof(),
-            &location,
-            &mut diags,
-            &mut |_| {},
-        );
-        let messages: Vec<String> = diags.items().iter().map(|d| d.message.clone()).collect();
-        (result, messages)
-    }
-
     #[test]
     fn struct_family_delegates_with_count_checks() {
         let mut state = DotState::default();
         let mut structs = Structs::new(Endianness::Little, 1);
-        let mut macros = Macros::new();
-        let (result, messages) = run_sequence(
-            &mut state,
-            &mut structs,
-            &mut macros,
-            &[".struct", "HDR"],
-            1,
-        );
+        let (result, messages) = run(&mut state, &mut structs, &[".struct", "HDR"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
         assert_eq!(messages, Vec::<String>::new());
         for (command, name) in [(".u32", "e32"), (".u16", "e16"), (".u8", "e8")] {
-            let (result, _) =
-                run_sequence(&mut state, &mut structs, &mut macros, &[command, name], 1);
+            let (result, messages) = run(&mut state, &mut structs, &[command, name], "t.p", 1, 1);
             assert_eq!(result, DotResult::Done, "{command}");
+            assert_eq!(messages, Vec::<String>::new(), "{command}");
         }
-        let (result, _) = run_sequence(&mut state, &mut structs, &mut macros, &[".ends"], 1);
+        let (result, _) = run(&mut state, &mut structs, &[".ends"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
-        let (result, messages) = run_sequence(
+        let (result, messages) = run(
             &mut state,
             &mut structs,
-            &mut macros,
             &[".assign", "HDR", "r5", "*", "h"],
+            "t.p",
+            1,
             1,
         );
         assert_eq!(result, DotResult::Done);
         assert_eq!(messages, Vec::<String>::new());
         // Count checks come first, before any delegate work.
-        let (_, messages) = run_sequence(&mut state, &mut structs, &mut macros, &[".struct"], 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".struct"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Expected 1 operand".to_owned()]);
-        let (_, messages) = run_sequence(&mut state, &mut structs, &mut macros, &[".ends", "x"], 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".ends", "x"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Expected no operands".to_owned()]);
-        let (_, messages) = run_sequence(
+        let (_, messages) = run(
             &mut state,
             &mut structs,
-            &mut macros,
             &[".assign", "HDR", "r5", "*"],
+            "t.p",
+            1,
             1,
         );
         assert_eq!(messages, vec!["Expected 4 operands".to_owned()]);
         // A reserved element name is skipped, not failed.
-        let (_, messages) =
-            run_sequence(&mut state, &mut structs, &mut macros, &[".struct", "T"], 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".struct", "T"], "t.p", 1, 1);
         assert_eq!(messages, Vec::<String>::new());
-        let (result, messages) =
-            run_sequence(&mut state, &mut structs, &mut macros, &[".u32", ".main"], 1);
+        let (result, messages) = run(&mut state, &mut structs, &[".u32", ".main"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
         assert_eq!(
             messages,
@@ -847,9 +902,21 @@ mod tests {
     }
 
     #[test]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "one oracle case per field/register/redefinition row"
+    )]
     fn setcallreg_sets_the_return_register_with_strict_fields() {
         let mut state = DotState::default();
-        let (result, _) = run(&mut state, &[".setcallreg", "r0.w2"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (result, _) = run(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r0.w2"],
+            "t.p",
+            1,
+            1,
+        );
         assert_eq!(result, DotResult::Done);
         assert_eq!(
             (state.ret_reg_value, state.ret_reg_field, state.ret_reg_set),
@@ -860,7 +927,14 @@ mod tests {
         // first with its own message.
         for operand in ["r30", "r30.b0", "r31.w0"] {
             let mut state = DotState::default();
-            let (_, messages) = run(&mut state, &[".setcallreg", operand], "t.p", 1, 1);
+            let (_, messages) = run(
+                &mut state,
+                &mut structs,
+                &[".setcallreg", operand],
+                "t.p",
+                1,
+                1,
+            );
             assert_eq!(
                 messages.last().map(String::as_str),
                 Some("Register field must be r0 to r30 and 16 bits wide"),
@@ -868,34 +942,76 @@ mod tests {
             );
         }
         let mut state = DotState::default();
-        let (_, messages) = run(&mut state, &[".setcallreg", "r0.t5"], "t.p", 1, 1);
+        let (_, messages) = run(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r0.t5"],
+            "t.p",
+            1,
+            1,
+        );
         assert_eq!(
             messages,
             vec!["Operand 1 use of .T field not allowed here".to_owned()]
         );
         // Redefinition is pass-1 only; the flag never clears between passes.
         let mut state = DotState::default();
-        run(&mut state, &[".setcallreg", "r2.w0"], "t.p", 1, 1);
-        let (_, messages) = run(&mut state, &[".setcallreg", "r1.w0"], "t.p", 1, 1);
+        run(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r2.w0"],
+            "t.p",
+            1,
+            1,
+        );
+        let (_, messages) = run(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r1.w0"],
+            "t.p",
+            1,
+            1,
+        );
         assert_eq!(messages, vec![".setcallreg redefinition".to_owned()]);
         let mut state = DotState {
             ret_reg_set: true,
             ..DotState::default()
         };
-        let (_, messages) = run(&mut state, &[".setcallreg", "r1.w0"], "t.p", 1, 2);
-        assert_eq!(messages, Vec::<String>::new());
+        let (_, messages) = run(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r1.w0"],
+            "t.p",
+            1,
+            2,
+        );
+        assert_eq!(messages, Vec::<String>::new(), "{messages:?}");
         // After code generation it is too late.
         let mut state = DotState {
             code_offset: 8,
             ..DotState::default()
         };
-        let (_, messages) = run(&mut state, &[".setcallreg", "r1.w0"], "t.p", 1, 1);
+        let (_, messages) = run(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r1.w0"],
+            "t.p",
+            1,
+            1,
+        );
         assert_eq!(
             messages,
             vec!["Can not use .setcallreg after code generation".to_owned()]
         );
         // V0 gate.
-        let (_, messages) = run(&mut state, &[".setcallreg", "r1.w0"], "t.p", 0, 1);
+        let (_, messages) = run(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r1.w0"],
+            "t.p",
+            0,
+            1,
+        );
         assert_eq!(
             messages,
             vec![".setcallreg illegal with specified core version".to_owned()]
@@ -906,37 +1022,23 @@ mod tests {
     fn scope_commands_delegate_with_count_checks() {
         let mut state = DotState::default();
         let mut structs = Structs::new(Endianness::Little, 1);
-        let mut macros = Macros::new();
-        let (result, _) = run_sequence(&mut state, &mut structs, &mut macros, &[".enter", "S"], 1);
+        let (result, _) = run(&mut state, &mut structs, &[".enter", "S"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
-        let (_, messages) =
-            run_sequence(&mut state, &mut structs, &mut macros, &[".leave", "S"], 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".leave", "S"], "t.p", 1, 1);
         assert_eq!(messages, Vec::<String>::new());
-        let (result, _) = run_sequence(&mut state, &mut structs, &mut macros, &[".using", "S"], 1);
+        let (result, _) = run(&mut state, &mut structs, &[".using", "S"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
         // Unknown scope names are the delegate's error.
-        let (_, messages) = run_sequence(
-            &mut state,
-            &mut structs,
-            &mut macros,
-            &[".leave", "NOPE"],
-            1,
-        );
+        let (_, messages) = run(&mut state, &mut structs, &[".leave", "NOPE"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Scope name undefined".to_owned()]);
         for command in [".enter", ".leave", ".using"] {
-            let (_, messages) = run_sequence(&mut state, &mut structs, &mut macros, &[command], 1);
+            let (_, messages) = run(&mut state, &mut structs, &[command], "t.p", 1, 1);
             assert_eq!(messages, vec!["Expected 1 operand".to_owned()], "{command}");
         }
         // .enter is V0-rejected through the delegate: the gate rides with
         // the per-pass Structs construction.
         let mut v0_structs = Structs::new(Endianness::Little, 0);
-        let (_, messages) = run_sequence(
-            &mut state,
-            &mut v0_structs,
-            &mut macros,
-            &[".enter", "S"],
-            0,
-        );
+        let (_, messages) = run(&mut state, &mut v0_structs, &[".enter", "S"], "t.p", 0, 1);
         assert_eq!(
             messages,
             vec![".enter illegal with specified core version".to_owned()]
@@ -944,54 +1046,47 @@ mod tests {
     }
 
     #[test]
-    fn macro_delegates_to_the_body_reader() {
+    fn macro_delegates_to_the_engine() {
         let mut state = DotState::default();
-        // A pump that immediately ends the body: the definition fails with
-        // `Missing .endm on macro`, exactly like a file that ends too early.
-        let env = DotEnv {
-            core: 1,
-            pass: 1,
-            endianness: Endianness::Little,
-            lookup: &|_| Ok(0),
-            source_name: "t.p",
-        };
         let mut structs = Structs::new(Endianness::Little, 1);
-        let mut macros = Macros::new();
-        let terms: Vec<Vec<u8>> = vec![b".macro".to_vec(), b"M".to_vec()];
-        let location = loc();
-        let mut diags = Diagnostics::new();
         let result = dot_command(
             &mut state,
-            &env,
-            &mut structs,
-            &mut macros,
-            &terms,
-            &flags,
-            &mut pump_eof(),
-            &location,
-            &mut diags,
-            &mut |_| {},
+            &DotEnv {
+                core: 1,
+                pass: 1,
+                endianness: Endianness::Little,
+                lookup: &|_| Ok(0),
+                source_name: "t.p",
+            },
+            &[b".macro".to_vec(), b"M".to_vec()],
+            &loc(),
+            &mut Diagnostics::new(),
         );
-        assert_eq!(result, DotResult::Failed);
-        assert_eq!(diags.items()[0].message, "Missing .endm on macro");
-        let (_, messages) = run(&mut state, &[".macro"], "t.p", 1, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::MacroDefine {
+                name: "M".to_owned()
+            })
+        );
+        let (_, messages) = run(&mut state, &mut structs, &[".macro"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Expected 1 operand".to_owned()]);
     }
 
     #[test]
     fn mparam_and_endm_report_verbatim_outside_macros() {
         let mut state = DotState::default();
-        let (_, messages) = run(&mut state, &[".mparam", "a"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".mparam", "a"], "t.p", 1, 1);
         assert_eq!(
             messages,
             vec![".mparam can not be used outside of macro".to_owned()]
         );
-        let (_, messages) = run(&mut state, &[".Endm"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".Endm"], "t.p", 1, 1);
         assert_eq!(
             messages,
             vec![".Endm can not be used outside of macro".to_owned()]
         );
-        let (_, messages) = run(&mut state, &[".MPARAM"], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".MPARAM"], "t.p", 1, 1);
         assert_eq!(
             messages,
             vec![".MPARAM can not be used outside of macro".to_owned()]
@@ -999,73 +1094,88 @@ mod tests {
     }
 
     #[test]
-    fn codeword_emits_the_expression_value() {
+    fn codeword_hands_the_value_to_the_engine() {
         let mut state = DotState::default();
-        let mut words = Vec::new();
-        let (result, messages) = run_with(
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let result = dot_command(
             &mut state,
-            &[".codeword", "0x1234"],
-            "t.p",
-            1,
-            1,
-            &mut |word| words.push(word),
+            &DotEnv {
+                core: 1,
+                pass: 1,
+                endianness: Endianness::Little,
+                lookup: &|_| Ok(0),
+                source_name: "t.p",
+            },
+            &[b".codeword".to_vec(), b"0x1234".to_vec()],
+            &loc(),
+            &mut Diagnostics::new(),
         );
-        assert_eq!(result, DotResult::Done);
-        assert_eq!(messages, Vec::<String>::new());
-        assert_eq!(words, vec![0x1234]);
-        let (_, messages) = run(&mut state, &[".codeword"], "t.p", 1, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::CodeWord { value: 0x1234 })
+        );
+        let (_, messages) = run(&mut state, &mut structs, &[".codeword"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Expected 1 operand".to_owned()]);
     }
 
     #[test]
     fn unknown_dotted_words_are_unrecognized() {
         let mut state = DotState::default();
-        let (_, messages) = run(&mut state, &[".foo"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (_, messages) = run(&mut state, &mut structs, &[".foo"], "t.p", 1, 1);
         assert_eq!(messages, vec!["Unrecognized dot command".to_owned()]);
         // Even a lone dot.
-        let (_, messages) = run(&mut state, &["."], "t.p", 1, 1);
+        let (_, messages) = run(&mut state, &mut structs, &["."], "t.p", 1, 1);
         assert_eq!(messages, vec!["Unrecognized dot command".to_owned()]);
     }
 
     #[test]
     fn command_names_are_case_insensitive() {
         let mut state = DotState::default();
-        let (result, _) = run(&mut state, &[".ORIGIN", "4"], "t.p", 1, 1);
+        let mut structs = Structs::new(Endianness::Little, 1);
+        let (result, _) = run(&mut state, &mut structs, &[".ORIGIN", "4"], "t.p", 1, 1);
         assert_eq!(result, DotResult::Done);
         assert_eq!(state.code_offset, 4);
-        let (result, _) = run(&mut state, &[".CODEWORD", "1"], "t.p", 1, 1);
-        assert_eq!(result, DotResult::Done);
+        let result = dot_command(
+            &mut state,
+            &DotEnv {
+                core: 1,
+                pass: 1,
+                endianness: Endianness::Little,
+                lookup: &|_| Ok(0),
+                source_name: "t.p",
+            },
+            &[b".CODEWORD".to_vec(), b"1".to_vec()],
+            &loc(),
+            &mut Diagnostics::new(),
+        );
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::CodeWord { value: 1 })
+        );
     }
 
     #[test]
     fn origin_and_entrypoint_report_expression_errors() {
         let mut state = DotState::default();
-        let _ = run(&mut state, &[".origin", "abc"], "t.p", 1, 2);
-        // The pass-2 lookup fails: the expression's own message plus the
-        // wrapper. Here the lookup returns Ok(0), so use a failing one.
-        let env = DotEnv {
-            core: 1,
-            pass: 2,
-            endianness: Endianness::Little,
-            lookup: &|_| Err(()),
-            source_name: "t.p",
-        };
         let mut structs = Structs::new(Endianness::Little, 1);
-        let mut macros = Macros::new();
-        let terms: Vec<Vec<u8>> = vec![b".origin".to_vec(), b"abc".to_vec()];
-        let location = loc();
+        let _ = run(&mut state, &mut structs, &[".origin", "abc"], "t.p", 1, 2);
+        // The pass-2 lookup fails: the expression's own message plus the
+        // wrapper. The default lookup here returns Ok(0), so use a failing
+        // one.
         let mut diags = Diagnostics::new();
         let result = dot_command(
             &mut state,
-            &env,
-            &mut structs,
-            &mut macros,
-            &terms,
-            &flags,
-            &mut pump_eof(),
-            &location,
+            &DotEnv {
+                core: 1,
+                pass: 2,
+                endianness: Endianness::Little,
+                lookup: &|_| Err(()),
+                source_name: "t.p",
+            },
+            &[b".origin".to_vec(), b"abc".to_vec()],
+            &loc(),
             &mut diags,
-            &mut |_| {},
         );
         assert_eq!(result, DotResult::Failed);
         assert_eq!(

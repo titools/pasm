@@ -130,7 +130,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
 - [x] 3.11 `dot`: the 20 commands, `Unrecognized dot command`, `.proc`/`.ret` line replacement,
       `.origin` signed reset, `.setcallreg`, `.codeword`; verify one test per command with
       state effects and diagnostics from recorded entries
-- [ ] 3.12 `assemble`: the two passes, label creation in pass 1, per-pass state reset, dot
+- [x] 3.12 `assemble`: the two passes, label creation in pass 1, per-pass state reset, dot
       dispatch, the 25-error abort, pass-2 file abort and `Offset changed`; verify the
       forward-branch, pass-asymmetry and abort entries pass, and that labels survive between
       passes while equates do not

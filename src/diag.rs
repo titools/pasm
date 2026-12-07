@@ -38,6 +38,9 @@ pub enum Level {
     Error,
     /// `Fatal Error: `, stderr, counted, and sets the abort flag.
     Fatal,
+    /// A raw stderr line with no prefix and no counter — the driver's
+    /// plain `fprintf(stderr, "Aborting...\n")` (`pasm.c` 768).
+    Abort,
 }
 
 impl Level {
@@ -48,6 +51,7 @@ impl Level {
             Self::Warn1 | Self::Warn2 => "Warning: ",
             Self::Error => "Error: ",
             Self::Fatal => "Fatal Error: ",
+            Self::Abort => "",
         }
     }
 
@@ -56,19 +60,25 @@ impl Level {
         !matches!(self, Self::Info)
     }
 
+    /// Does the level skip every prefix and framing? (`Aborting...`)
+    #[must_use]
+    pub const fn is_raw(self) -> bool {
+        matches!(self, Self::Abort)
+    }
+
     /// Does `Report()` print this level in `pass`?
     fn printed_in(self, pass: u8) -> bool {
         match self {
             Self::Warn2 => pass == 2,
             Self::Info | Self::Warn1 => pass <= 1,
-            Self::Error | Self::Fatal => true,
+            Self::Error | Self::Fatal | Self::Abort => true,
         }
     }
 
     /// Effect on the cumulative counters.
     fn counts(self) -> Option<Counter> {
         match self {
-            Self::Info => None,
+            Self::Info | Self::Abort => None,
             Self::Warn1 | Self::Warn2 => Some(Counter::Warnings),
             Self::Error | Self::Fatal => Some(Counter::Errors),
         }
@@ -104,12 +114,23 @@ pub struct Diagnostic {
     /// The pass the diagnostic happened in; 0 for driver-level diagnostics
     /// raised before the passes start.
     pub pass: u8,
+    /// A raw line with no framing: no location prefix even when one is
+    /// present, no trailing blank line. The driver's plain `fprintf`s
+    /// (`Aborting...`) set this.
+    pub raw: bool,
 }
 
 impl Diagnostic {
     /// The exact bytes `Report()` would print.
     pub fn rendered(&self) -> String {
         let mut out = String::new();
+        if self.raw {
+            // Raw lines carry their own formatting: one newline, nothing
+            // else.
+            out.push_str(&self.message);
+            out.push('\n');
+            return out;
+        }
         if let Some(loc) = &self.location {
             let _ = write!(out, "{}:{}: ", loc.file, loc.line);
         }
@@ -141,8 +162,13 @@ impl Diagnostics {
     }
 
     /// `Report(ps, level, fmt)`: records the diagnostic and updates the
-    /// cumulative counters. Per-pass dropping happens at render time, not here.
+    /// cumulative counters. A level suppressed in this pass is dropped before
+    /// it is counted, exactly as `Report()` returns at its gate (`pasm.c`
+    /// 1060–1064).
     pub fn report(&mut self, pass: u8, level: Level, location: Option<Location>, message: String) {
+        if !level.printed_in(pass) {
+            return;
+        }
         match level.counts() {
             Some(Counter::Errors) => self.errors += 1,
             Some(Counter::Warnings) => self.warnings += 1,
@@ -156,7 +182,27 @@ impl Diagnostics {
             location,
             message,
             pass,
+            raw: level.is_raw(),
         });
+    }
+
+    /// A raw stderr line the driver prints with a plain `fprintf` — no
+    /// prefix, no framing, no counter.
+    pub fn report_raw(&mut self, pass: u8, message: String) {
+        self.report(pass, Level::Abort, None, message);
+    }
+
+    /// A raw, counted stderr line: the "Offset changed" check prints the
+    /// `Error: ` itself and still bumps the error count.
+    pub fn report_raw_counted(&mut self, pass: u8, message: String) {
+        self.items.push(Diagnostic {
+            level: Level::Error,
+            location: None,
+            message,
+            pass,
+            raw: true,
+        });
+        self.errors += 1;
     }
 
     /// The `"Aborting..."` condition: a fatal error, or 25+ errors.
@@ -227,6 +273,7 @@ mod tests {
             }),
             message: message.to_owned(),
             pass: 1,
+            raw: false,
         }
     }
 
@@ -251,6 +298,7 @@ mod tests {
             location: None,
             message: "Unable to open output file: x.img".to_owned(),
             pass: 0,
+            raw: false,
         };
         assert_eq!(d.rendered(), "Error: Unable to open output file: x.img\n\n");
     }
@@ -269,6 +317,7 @@ mod tests {
                 location: None,
                 message: "m".to_owned(),
                 pass: 1,
+                raw: false,
             };
             let rendered = d.rendered();
             assert!(rendered.starts_with(prefix), "{prefix:?} -> {rendered:?}");

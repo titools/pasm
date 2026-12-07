@@ -310,6 +310,16 @@ pub fn posix_basename(path: &str) -> String {
     }
 }
 
+/// One registered source file: the `SourceName` / `SourceBaseDir` pair the
+/// `.dbg` and `-L` writers print. The registry index is the `FileIndex`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceFile {
+    /// `SourceName` — the basename.
+    pub basename: String,
+    /// `SourceBaseDir` — un-normalized, written verbatim into `.dbg`.
+    pub base_dir: String,
+}
+
 /// The path part of `InitSourceFile`: the resolved name split into the
 /// (un-normalized) base directory and the basename, with the oracle's bounds.
 #[derive(Debug, Clone, PartialEq, Eq)]

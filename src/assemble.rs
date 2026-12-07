@@ -1,0 +1,1263 @@
+//! The assembler engine — the port of `pasm.c`'s driver and line processing:
+//! `ProcessSourceFile` (759–786), `ProcessSourceLine` (796–878), `GenOp`
+//! (1019–1049), `ValidateOffset` (1255–1291), `LabelCreate` (1141–1175) and
+//! the two-pass loop (417–459).
+//!
+//! Both passes preprocess, evaluate, encode and report, exactly like the
+//! oracle: pass 1 creates labels (unknown labels read as 0), pass 2 alone
+//! writes the image, enforces branch ranges and stops the file at its first
+//! failing line. Counters are cumulative across passes; one `Pass N :`
+//! summary is printed by the CLI edge. Labels survive between passes;
+//! equates, structs and macros are rebuilt per pass.
+
+#![forbid(unsafe_code)]
+
+use std::fs;
+
+use crate::diag::{Diagnostics, Level, Location};
+use crate::dot::{DotEnv, DotRequest, DotResult, DotState, dot_command};
+use crate::encode::{OpEnv, process_op};
+use crate::expr::Endianness;
+use crate::include::{IncludeSpec, SourceFile};
+use crate::r#macro::{BodyOutcome, Macros};
+use crate::preprocess::{Directive, Preprocessor};
+use crate::source::{GetLine, RAW_SOURCE_MAX, SourceReader};
+use crate::srcline::{SRC_FLG_DOTCMD1, SRC_FLG_LABEL, parse_source_line};
+use crate::structs::{NameFlags, Structs};
+
+/// `MAX_SOURCE_LINE` (`pasm.c` 758).
+const MAX_SOURCE_LINE: usize = 8192;
+/// `MAX_PROGRAM` (`pasm.c` 109).
+pub const MAX_PROGRAM: usize = 16384;
+/// `SOURCEFILE_MAX` (`pasm.h` 83): the file registry bound.
+const SOURCEFILE_MAX: usize = 64;
+/// The open-file cap (`InitSourceFile`, pasmpp.c 154–158).
+const OPEN_FILES_MAX: usize = 15;
+/// Labels of 64+ bytes are rejected — the "Not reproduced" row for the
+/// `.dbg` writer's `char[64]` (`PARITY-CONTRACT.md`): the oracle hangs on
+/// them with `-d`, and the owner's decision is to reject them always.
+const LABEL_STORE_LEN: usize = 64;
+
+/// `CODEGEN_FLG_FILEINFO` (`pasm.h` 107): the record carries file/line info.
+pub const CODEGEN_FLG_FILEINFO: u8 = 0x01;
+/// `CODEGEN_FLG_CANMAP` (`pasm.h` 108): `GenOp` produced the word, so the
+/// pView code map can attribute it.
+pub const CODEGEN_FLG_CANMAP: u8 = 0x02;
+
+/// One image word and where it came from — the `CODEGEN` record
+/// (`pasm.h` 105–114).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CodeEntry {
+    /// The word.
+    pub word: u32,
+    /// The `FileIndex` of the source that produced it.
+    pub file: u32,
+    /// The physical line in that file.
+    pub line: u32,
+    /// `CODEGEN_FLG_*` bits: `FILEINFO` for `GenOp` and the V0 legacy word,
+    /// `CANMAP` only for `GenOp`.
+    pub flags: u8,
+}
+
+impl CodeEntry {
+    /// Did `GenOp` produce this word (as opposed to the V0 legacy filler)?
+    #[must_use]
+    pub const fn canmap(&self) -> bool {
+        self.flags & CODEGEN_FLG_CANMAP != 0
+    }
+
+    /// Does the record carry file/line information?
+    #[must_use]
+    pub const fn has_file_info(&self) -> bool {
+        self.flags & CODEGEN_FLG_FILEINFO != 0
+    }
+}
+
+impl Default for CodeEntry {
+    /// The pre-zeroed image: no file info, not mappable — the filler
+    /// between origins.
+    fn default() -> Self {
+        Self {
+            word: 0,
+            file: 0,
+            line: 0,
+            flags: 0,
+        }
+    }
+}
+
+/// A label: name and the offset it names. Created in pass 1, read in pass 2.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    /// The name, case-sensitive.
+    pub name: String,
+    /// `CodeOffset` at creation — the value every later reference reads.
+    pub offset: i32,
+}
+
+/// One file in the registry (`sfArray`, `pasmpp.c` 217–246): the index IS
+/// the `FileIndex` the `.dbg` writer prints.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SourceRecord {
+    file: SourceFile,
+    in_use: bool,
+}
+
+/// Per-file context for the line loop: what `InitSourceFile` set up.
+#[derive(Debug, Clone)]
+struct FileCtx {
+    file_index: u32,
+    base_dir: String,
+    /// `ccDepthIn`: the conditional depth when the file was opened.
+    depth_in: usize,
+}
+
+/// The engine's configuration — the flags the driver reads.
+#[derive(Debug, Clone)]
+pub struct EngineConfig {
+    /// `-V#`: 0 = V0 … 3 = V3.
+    pub core: u8,
+    /// `-E`.
+    pub endianness: Endianness,
+    /// `-I` directories, in option order.
+    pub include_dirs: crate::include::IncludeDirs,
+    /// `-Dname[=value]` command-line equates, re-created every pass.
+    pub defines: Vec<(String, String)>,
+    /// `-l`: collect listing lines in pass 2.
+    pub listing: bool,
+}
+
+impl Default for EngineConfig {
+    fn default() -> Self {
+        Self {
+            core: 1,
+            endianness: Endianness::Little,
+            include_dirs: crate::include::IncludeDirs::new(),
+            defines: Vec::new(),
+            listing: false,
+        }
+    }
+}
+
+/// What one `next_line` produced — `GetSourceLine`'s contract (`-1`, `0` and
+/// a positive length all map here, with the caller's loop doing the rest).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum LineOutcome {
+    /// A preprocessed assembly line and where to report it.
+    Line(Vec<u8>, Location),
+    /// `GetSourceLine` returned −1 or an empty logical line: the file loop
+    /// checks the abort condition and reads again.
+    Skip,
+    /// End of input.
+    Eof,
+}
+
+/// What one `#include` did; the caller's reaction depends on the pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum IncludeOutcome {
+    /// The included file was read to EOF.
+    Done,
+    /// The file could not be resolved or opened (fatal already reported);
+    /// `GetSourceLine` returns −1.
+    Failed,
+    /// The nested `ProcessSourceFile` stopped early — abort or a pass-2
+    /// error.
+    NestedFailed,
+}
+
+/// The run's outcome, for the CLI edge and the artifact writers.
+#[derive(Debug)]
+pub struct RunSummary {
+    /// Cumulative diagnostics; `rendered_for_pass` gives the streams.
+    pub diags: Diagnostics,
+    /// The words, indexed by offset; `code_offset` says how many are real.
+    pub image: Vec<CodeEntry>,
+    /// `CodeOffset` after pass 2 (−1 when pass 2 never ran).
+    pub code_offset: i32,
+    /// `EntryPoint`.
+    pub entry_point: i32,
+    /// The number of the last pass that ran (0 when the file never opened).
+    pub pass: u8,
+    /// The collected listing lines (empty without the option).
+    pub listing: Vec<Vec<u8>>,
+    /// `CodeOffsetPass1` for the "Offset changed" comparison.
+    pub code_offset_pass1: i32,
+    /// Every allocated source record, in `FileIndex` order — the `.dbg` and
+    /// `-L` writers need the names, including records no longer in use.
+    pub sources: Vec<SourceFile>,
+    /// Labels in creation order; the `.dbg` writer reverses them, because
+    /// the oracle prepends to its list.
+    pub labels: Vec<Label>,
+}
+
+/// The assembler — one run over one main source.
+#[derive(Debug)]
+pub struct Assembler {
+    config: EngineConfig,
+    pass: u8,
+    diags: Diagnostics,
+    // Run-wide state:
+    image: Vec<CodeEntry>,
+    dot: DotState,
+    labels: Vec<Label>,
+    sources: Vec<SourceRecord>,
+    open_files: usize,
+    // Per-pass state:
+    structs: Structs,
+    macros: Macros,
+    pp: Preprocessor,
+    // Output collection:
+    listing: Vec<Vec<u8>>,
+}
+
+/// The label lookup every `Expression` consults: known labels read their
+/// offset, unknown ones fail (the evaluator maps that to 0 in pass 1 and to
+/// `Not found` in pass 2).
+fn label_lookup(labels: &[Label]) -> impl Fn(&str) -> Result<u32, ()> + '_ {
+    move |name: &str| {
+        labels
+            .iter()
+            .find(|l| l.name == name)
+            .map(|l| l.offset.cast_unsigned())
+            .ok_or(())
+    }
+}
+
+impl Assembler {
+    /// A fresh engine: no image, no labels, no files registered.
+    #[must_use]
+    pub fn new(config: EngineConfig) -> Self {
+        Self {
+            config,
+            pass: 0,
+            diags: Diagnostics::new(),
+            image: Vec::new(),
+            dot: DotState::default(),
+            labels: Vec::new(),
+            sources: Vec::new(),
+            open_files: 0,
+            structs: Structs::new(Endianness::Little, 1),
+            macros: Macros::new(),
+            pp: Preprocessor::new(),
+            listing: Vec::new(),
+        }
+    }
+
+    /// The engine's `CheckName` probes for a name about to be created.
+    fn name_flags(&self, name: &str) -> NameFlags {
+        NameFlags {
+            is_reserved: !crate::isa::check_token_type(name).is_unreserved(),
+            is_label: self.labels.iter().any(|l| l.name == name),
+            is_equate: self.pp.has(name),
+            is_struct_or_scope: self.structs.check_struct(name),
+            is_macro: self.macros.check_macro(name),
+        }
+    }
+
+    /// `CheckName` (`pasm.c` 1225–1239) with the messages, for `LabelCreate`.
+    /// Returns false (reporting) on a collision.
+    fn check_name_report(&mut self, name: &str, location: &Location) -> bool {
+        let pass = self.pass;
+        let flags = self.name_flags(name);
+        if flags.is_reserved {
+            self.diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                format!("Illegal use of reserved word '{name}'"),
+            );
+            return false;
+        }
+        if flags.is_label {
+            self.diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                format!("'{name}' is already a label"),
+            );
+            return false;
+        }
+        if flags.is_equate {
+            self.diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                format!("'{name}' is already an equate"),
+            );
+            return false;
+        }
+        if flags.is_struct_or_scope {
+            self.diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                format!("'{name}' is already a structure or scope"),
+            );
+            return false;
+        }
+        if flags.is_macro {
+            self.diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                format!("'{name}' is already a macro"),
+            );
+            return false;
+        }
+        true
+    }
+
+    /// `LabelCreate` (`pasm.c` 1141–1175): pass-1 only, always reported at
+    /// the label's line. Labels of 64+ bytes are rejected per the contract.
+    fn label_create(&mut self, name: &str, value: i32, location: &Location) -> bool {
+        let pass = self.pass;
+        if name.len() >= LABEL_STORE_LEN {
+            self.diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                "Label too long".to_owned(),
+            );
+            return false;
+        }
+        if !self.check_name_report(name, location) {
+            return false;
+        }
+        self.labels.push(Label {
+            name: name.to_owned(),
+            offset: value,
+        });
+        true
+    }
+
+    /// `ValidateOffset` (`pasm.c` 1255–1291): the lazy default origin of 8
+    /// (warned off V0), the V0 legacy `JMP #0x9` word, and the size bound.
+    fn validate_offset(&mut self, location: &Location, file_index: u32) -> bool {
+        let pass = self.pass;
+        if self.dot.code_offset == -1 {
+            self.dot.code_offset = 8;
+            if self.dot.entry_point < 0 {
+                self.dot.entry_point = 8;
+            }
+            if self.config.core != 0 {
+                self.diags.report(
+                    pass,
+                    Level::Warn1,
+                    Some(location.clone()),
+                    "Using default code origin of 8".to_owned(),
+                );
+            } else {
+                let opcode = 0x2100_0900u32;
+                if self.config.listing && pass == 2 {
+                    let line = format!(
+                        "{}({:5}) : 0x{:04x} = 0x{:08x} :     JMP      #0x9 // Legacy Mode\n",
+                        location.file, location.line, self.dot.code_offset, opcode
+                    )
+                    .into_bytes();
+                    self.listing.push(line);
+                }
+                self.store_word(opcode, location, file_index, CODEGEN_FLG_FILEINFO);
+            }
+        }
+        if usize::try_from(self.dot.code_offset).unwrap_or(usize::MAX) >= MAX_PROGRAM {
+            self.diags.report(
+                pass,
+                Level::Fatal,
+                Some(location.clone()),
+                "Max program size exceeded".to_owned(),
+            );
+            return false;
+        }
+        true
+    }
+
+    /// The `ProgramImage[CodeOffset++] = …` tail of `GenOp`, without the
+    /// listing (the callers that list do it themselves).
+    fn store_word(&mut self, word: u32, location: &Location, file_index: u32, flags: u8) {
+        let Ok(offset) = usize::try_from(self.dot.code_offset) else {
+            return;
+        };
+        while self.image.len() <= offset {
+            self.image.push(CodeEntry::default());
+        }
+        self.image[offset] = CodeEntry {
+            word,
+            file: file_index,
+            line: location.line,
+            flags,
+        };
+        self.dot.code_offset += 1;
+    }
+
+    /// `GenOp` (`pasm.c` 1019–1049): validate, list (pass 2), store.
+    fn gen_op_listed(
+        &mut self,
+        word: u32,
+        terms: &[Vec<u8>],
+        location: &Location,
+        file_index: u32,
+    ) {
+        if !self.validate_offset(location, file_index) {
+            return;
+        }
+        if self.config.listing && self.pass == 2 {
+            let mut line = format!(
+                "{}({:5}) : 0x{:04x} = 0x{:08x} :     ",
+                location.file, location.line, self.dot.code_offset, word
+            )
+            .into_bytes();
+            if let Some(term) = terms.first() {
+                line.extend_from_slice(term);
+                line.extend(std::iter::repeat_n(b' ', 8usize.saturating_sub(term.len())));
+                line.push(b' ');
+            }
+            for (i, term) in terms.iter().enumerate().skip(1) {
+                if i > 1 {
+                    line.extend_from_slice(b", ");
+                }
+                line.extend_from_slice(term);
+            }
+            if word == 0xFFFF_FFFF {
+                line.extend_from_slice(b"  // *** ERROR ***");
+            }
+            line.push(b'\n');
+            self.listing.push(line);
+        }
+        self.store_word(
+            word,
+            location,
+            file_index,
+            CODEGEN_FLG_FILEINFO | CODEGEN_FLG_CANMAP,
+        );
+    }
+
+    /// `GetSourceLine` (`pasmpp.c` 289–413): one logical line, directives
+    /// processed, equates expanded. `#include` recurses inline, exactly as
+    /// `LoadInclude` runs a nested `ProcessSourceFile`.
+    fn next_line(&mut self, reader: &mut SourceReader, ctx: &FileCtx) -> LineOutcome {
+        loop {
+            match reader.get_text_line(RAW_SOURCE_MAX, self.pass, &mut self.diags) {
+                GetLine::Dropped => return LineOutcome::Skip,
+                GetLine::Eof => {
+                    if self.pp.depth() != ctx.depth_in {
+                        let location = Location {
+                            file: reader.basename().to_owned(),
+                            line: reader.current_line(),
+                        };
+                        self.diags.report(
+                            self.pass,
+                            Level::Error,
+                            Some(location),
+                            "#endif mismatch in file".to_owned(),
+                        );
+                    }
+                    return LineOutcome::Eof;
+                }
+                GetLine::Line(logical) => {
+                    let location = Location {
+                        file: reader.basename().to_owned(),
+                        line: logical.line,
+                    };
+                    // Process any `#` directive.
+                    if logical.text.first() == Some(&b'#') {
+                        match self.pp_dispatch(&logical.text, ctx, &location) {
+                            PpOutcome::Handled => continue,
+                            PpOutcome::Include(spec) => {
+                                match self.do_include(&spec, &location) {
+                                    IncludeOutcome::Failed => return LineOutcome::Skip,
+                                    IncludeOutcome::NestedFailed if self.pass == 2 => {
+                                        return LineOutcome::Skip;
+                                    }
+                                    IncludeOutcome::Done | IncludeOutcome::NestedFailed => {}
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    // A false conditional swallows plain lines.
+                    if self.pp.in_false_block() {
+                        continue;
+                    }
+                    // Equate expansion; a failure ends the file silently
+                    // (the C's `_RETURN(0)`).
+                    match self.pp.parse_source(
+                        &logical.text,
+                        MAX_SOURCE_LINE,
+                        &location,
+                        self.pass,
+                        &mut self.diags,
+                    ) {
+                        Some(expanded) => return LineOutcome::Line(expanded, location),
+                        None => return LineOutcome::Eof,
+                    }
+                }
+            }
+        }
+    }
+
+    /// The `#`-directive step of `GetSourceLine`, with the engine's tables
+    /// behind the `CheckName` probes.
+    fn pp_dispatch(&mut self, line: &[u8], ctx: &FileCtx, location: &Location) -> PpOutcome {
+        let labels = &self.labels;
+        let structs = &self.structs;
+        let macros = &self.macros;
+        let is_label = |name: &str| labels.iter().any(|l| l.name == name);
+        let is_struct_or_scope = |name: &str| structs.check_struct(name);
+        let is_macro = |name: &str| macros.check_macro(name);
+        let reserved = |name: &str| !crate::isa::check_token_type(name).is_unreserved();
+        let pass = self.pass;
+        match self.pp.dispatch(
+            line,
+            &ctx.base_dir,
+            location,
+            pass,
+            &mut self.diags,
+            &reserved,
+            &is_label,
+            &is_struct_or_scope,
+            &is_macro,
+        ) {
+            Directive::Include(spec) => PpOutcome::Include(spec),
+            Directive::Handled => PpOutcome::Handled,
+        }
+    }
+
+    /// `LoadInclude` (`pasmpp.c` 773–857) plus the nested
+    /// `ProcessSourceFile`: resolve, open, register, recurse, close.
+    fn do_include(&mut self, spec: &IncludeSpec, location: &Location) -> IncludeOutcome {
+        let pass = self.pass;
+        if self.open_files == OPEN_FILES_MAX {
+            self.diags.report(
+                pass,
+                Level::Fatal,
+                Some(location.clone()),
+                "Too many open files".to_owned(),
+            );
+            return IncludeOutcome::Failed;
+        }
+        let name = spec.path().to_owned();
+        let resolved = match crate::include::resolve_source(&name, spec, &self.config.include_dirs)
+        {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                let message = match error {
+                    crate::include::ResolveError::NotFound(name) => {
+                        format!("Could not find '{name}' in include paths")
+                    }
+                    crate::include::ResolveError::IncludePathTooLong(name) => {
+                        format!("Absolute pathname too long in [include-dirs]/'{name}'")
+                    }
+                    crate::include::ResolveError::DirnameTooLong(name) => {
+                        format!("Dirname too long in '{name}'")
+                    }
+                    crate::include::ResolveError::BasenameTooLong(name) => {
+                        format!("base filename too long in '{name}'")
+                    }
+                };
+                self.diags
+                    .report(pass, Level::Fatal, Some(location.clone()), message);
+                return IncludeOutcome::Failed;
+            }
+        };
+        let Ok(bytes) = fs::read(&resolved.open_path) else {
+            self.diags.report(
+                pass,
+                Level::Fatal,
+                Some(location.clone()),
+                format!("Can't open source file '{}'", resolved.open_path),
+            );
+            return IncludeOutcome::Failed;
+        };
+        // The file registry: reuse a matching, unused slot so `FileIndex`
+        // stays stable across passes. Only the name and directory count —
+        // the record's `in_use` is what makes it a candidate.
+        let record = SourceRecord {
+            file: SourceFile {
+                basename: resolved.basename.clone(),
+                base_dir: resolved.base_dir.clone(),
+            },
+            in_use: true,
+        };
+        let index = if let Some(index) = self.sources.iter().position(|r| {
+            !r.in_use
+                && r.file.basename == record.file.basename
+                && r.file.base_dir == record.file.base_dir
+        }) {
+            self.sources[index].in_use = true;
+            index
+        } else {
+            if self.sources.len() == SOURCEFILE_MAX {
+                self.diags.report(
+                    pass,
+                    Level::Fatal,
+                    Some(location.clone()),
+                    "Max source files exceeded".to_owned(),
+                );
+                return IncludeOutcome::Failed;
+            }
+            self.sources.push(record);
+            self.sources.len() - 1
+        };
+        self.open_files += 1;
+        if self.open_files > 10 {
+            self.diags.report(
+                pass,
+                Level::Warn1,
+                Some(location.clone()),
+                format!(
+                    "{} open files - possible #include recursion",
+                    self.open_files
+                ),
+            );
+        }
+        let mut reader = SourceReader::new(resolved.basename, bytes);
+        let ctx = FileCtx {
+            file_index: u32::try_from(index).unwrap_or(u32::MAX),
+            base_dir: resolved.base_dir,
+            depth_in: self.pp.depth(),
+        };
+        let completed = self.process_source_file(&mut reader, &ctx);
+        self.sources[index].in_use = false;
+        self.open_files -= 1;
+        if completed {
+            IncludeOutcome::Done
+        } else {
+            IncludeOutcome::NestedFailed
+        }
+    }
+
+    /// `ProcessSourceFile` (`pasm.c` 759–786): the line loop with the
+    /// disaster check; a failing line ends the file in pass 2.
+    fn process_source_file(&mut self, reader: &mut SourceReader, ctx: &FileCtx) -> bool {
+        loop {
+            // Abort on a total disaster — the driver's plain fprintf.
+            if self.diags.must_abort() {
+                self.diags.report_raw(self.pass, "Aborting...".to_owned());
+                return false;
+            }
+            match self.next_line(reader, ctx) {
+                LineOutcome::Line(text, location) => {
+                    if !self.process_source_line(&text, reader, ctx, &location) && self.pass == 2 {
+                        return false;
+                    }
+                }
+                LineOutcome::Skip => {}
+                LineOutcome::Eof => return true,
+            }
+        }
+    }
+
+    /// `ProcessSourceLine` (`pasm.c` 796–878): parse, label, the struct-term
+    /// rewrite, then the dot-command / macro / opcode dispatch.
+    fn process_source_line(
+        &mut self,
+        src: &[u8],
+        reader: &mut SourceReader,
+        ctx: &FileCtx,
+        location: &Location,
+    ) -> bool {
+        // The `.proc`/`.ret` replacement re-enters here with the same
+        // location, like the C's `goto REPEAT`.
+        let mut src = src.to_vec();
+        loop {
+            let Some(sl) = parse_source_line(&src, self.pass, location, &mut self.diags) else {
+                return false;
+            };
+
+            // Process the label first.
+            if sl.flags & SRC_FLG_LABEL != 0 {
+                if !self.validate_offset(location, ctx.file_index) {
+                    return false;
+                }
+                if self.pass == 1 {
+                    let name = String::from_utf8_lossy(&sl.label).into_owned();
+                    self.label_create(&name, self.dot.code_offset, location);
+                }
+                if self.config.listing && self.pass == 2 {
+                    let mut line = format!(
+                        "{}({:5}) : 0x{:04x} = Label      : ",
+                        location.file, location.line, self.dot.code_offset
+                    )
+                    .into_bytes();
+                    line.extend_from_slice(&sl.label);
+                    line.extend_from_slice(b":\n");
+                    self.listing.push(line);
+                }
+            }
+
+            if sl.terms == 0 {
+                return true;
+            }
+            let mut terms: Vec<Vec<u8>> = sl.term[..sl.terms].to_vec();
+
+            // The struct-term rewrite runs for every term of a non-macro
+            // line, including the command word.
+            if !self.macros.check_macro(&String::from_utf8_lossy(&terms[0])) {
+                for (i, term) in terms.iter_mut().enumerate() {
+                    let text = String::from_utf8_lossy(term).into_owned();
+                    let rewritten = self.structs.param_process(
+                        &text,
+                        u32::try_from(i).unwrap_or(u32::MAX),
+                        self.pass,
+                        location,
+                        &mut self.diags,
+                    );
+                    if let Ok(rewritten) = rewritten {
+                        *term = rewritten.into_bytes();
+                    } else {
+                        let pass = self.pass;
+                        self.diags.report(
+                            pass,
+                            Level::Error,
+                            Some(location.clone()),
+                            format!("Error in struct parsing parameter {i}"),
+                        );
+                        return false;
+                    }
+                }
+            }
+
+            // The dot command dispatch.
+            if sl.flags & SRC_FLG_DOTCMD1 != 0 {
+                let result = {
+                    let lookup = label_lookup(&self.labels);
+                    let env = DotEnv {
+                        core: self.config.core,
+                        pass: self.pass,
+                        endianness: self.config.endianness,
+                        lookup: &lookup,
+                        source_name: location.file.as_str(),
+                    };
+                    dot_command(&mut self.dot, &env, &terms, location, &mut self.diags)
+                };
+                match result {
+                    DotResult::Failed => return false,
+                    DotResult::Done => return true,
+                    DotResult::Line(replacement) => {
+                        src = replacement.into_bytes();
+                        continue;
+                    }
+                    DotResult::Request(request) => {
+                        return self.run_dot_request(request, &terms, reader, ctx, location);
+                    }
+                }
+            }
+
+            // The macro dispatch.
+            if self.macros.check_macro(&String::from_utf8_lossy(&terms[0])) {
+                return self.expand_macro(&terms, reader, ctx, location);
+            }
+
+            // The opcode path: parse, and on failure the filler word.
+            if let Ok(words) = self.assemble_opcode(&terms, location) {
+                for word in words {
+                    self.gen_op_listed(word, &terms, location, ctx.file_index);
+                }
+                return true;
+            }
+            self.gen_op_listed(0xFFFF_FFFF, &terms, location, ctx.file_index);
+            return false;
+        }
+    }
+
+    /// The `ProcessOp` call plus the deferred word emission.
+    fn assemble_opcode(&mut self, terms: &[Vec<u8>], location: &Location) -> Result<Vec<u32>, ()> {
+        let lookup = label_lookup(&self.labels);
+        let env = OpEnv {
+            core: self.config.core,
+            endianness: self.config.endianness,
+            pass: self.pass,
+            code_offset: self.dot.code_offset.cast_unsigned(),
+            ret_reg_value: self.dot.ret_reg_value,
+            ret_reg_field: self.dot.ret_reg_field,
+            lookup: &lookup,
+        };
+        let mut words = Vec::new();
+        if process_op(&env, terms, location, &mut self.diags, &mut |word| {
+            words.push(word);
+        }) {
+            Ok(words)
+        } else {
+            Err(())
+        }
+    }
+
+    /// The macro-expansion driver: `expansion_start`, the rewritten lines
+    /// through this same line processor, and `expansion_end`.
+    fn expand_macro(
+        &mut self,
+        terms: &[Vec<u8>],
+        reader: &mut SourceReader,
+        ctx: &FileCtx,
+        location: &Location,
+    ) -> bool {
+        let Ok(handle) = self
+            .macros
+            .expansion_start(terms, self.pass, location, &mut self.diags)
+        else {
+            return false;
+        };
+        for cidx in 0..self.macros.expansion_len(handle) {
+            let Some(expanded) = self.macros.expansion_line(
+                handle,
+                cidx,
+                terms,
+                self.pass,
+                location,
+                &mut self.diags,
+            ) else {
+                // D11/D12 already reported; `InUse` was cleared inside.
+                return false;
+            };
+            if !expanded.is_empty() && !self.process_expanded_line(&expanded, reader, ctx, location)
+            {
+                self.macros.expansion_failed(
+                    handle,
+                    cidx,
+                    &expanded,
+                    self.pass,
+                    location,
+                    &mut self.diags,
+                );
+                return false;
+            }
+        }
+        self.macros.expansion_end(handle);
+        true
+    }
+
+    /// One expanded line back through the full line processor — the
+    /// re-entrant `ProcessSourceLine` of the C (`pasmmacro.c` 320). The
+    /// reader stays with the invocation site: a `.macro` inside an expansion
+    /// reads its body from there too.
+    fn process_expanded_line(
+        &mut self,
+        line: &str,
+        reader: &mut SourceReader,
+        ctx: &FileCtx,
+        invocation: &Location,
+    ) -> bool {
+        self.process_source_line(line.as_bytes(), reader, ctx, invocation)
+    }
+
+    /// Runs one delegate request from the dot ladder with the engine's own
+    /// tables and diagnostics.
+    fn run_dot_request(
+        &mut self,
+        request: DotRequest,
+        terms: &[Vec<u8>],
+        reader: &mut SourceReader,
+        ctx: &FileCtx,
+        location: &Location,
+    ) -> bool {
+        let pass = self.pass;
+        match request {
+            DotRequest::StructNew { name } => {
+                let flags = self.name_flags(&name);
+                self.structs
+                    .struct_new(&name, flags, pass, location, &mut self.diags)
+                    .is_ok()
+            }
+            DotRequest::StructEnd => self
+                .structs
+                .struct_end(pass, location, &mut self.diags)
+                .is_ok(),
+            DotRequest::StructAddElement {
+                name,
+                size,
+                is_reserved,
+            } => self
+                .structs
+                .add_element(&name, size, is_reserved, pass, location, &mut self.diags)
+                .is_ok(),
+            DotRequest::StructAssign {
+                template,
+                rs,
+                re,
+                instance,
+            } => {
+                let flags = self.name_flags(&instance);
+                self.structs
+                    .assign(
+                        &template,
+                        &rs,
+                        &re,
+                        &instance,
+                        flags,
+                        pass,
+                        location,
+                        &mut self.diags,
+                    )
+                    .is_ok()
+            }
+            DotRequest::ScopeEnter { name } => {
+                let flags = self.name_flags(&name);
+                self.structs
+                    .enter(&name, flags, pass, location, &mut self.diags)
+                    .is_ok()
+            }
+            DotRequest::ScopeLeave { name } => self
+                .structs
+                .leave(&name, pass, location, &mut self.diags)
+                .is_ok(),
+            DotRequest::ScopeUsing { name } => self
+                .structs
+                .using(&name, pass, location, &mut self.diags)
+                .is_ok(),
+            DotRequest::MacroDefine { name } => self.define_macro(&name, reader, ctx, location),
+            DotRequest::CodeWord { value } => {
+                self.gen_op_listed(value, terms, location, ctx.file_index);
+                true
+            }
+        }
+    }
+
+    /// `MacroEnter` (`pasmmacro.c` 119–201) with the engine's line loop:
+    /// `macro_start`, the body through `next_line`, `Missing .endm` at EOF,
+    /// `.endm` to finish.
+    fn define_macro(
+        &mut self,
+        name: &str,
+        reader: &mut SourceReader,
+        ctx: &FileCtx,
+        location: &Location,
+    ) -> bool {
+        let flags = self.name_flags(name);
+        let Ok(handle) = self.macros.macro_start(
+            name,
+            flags,
+            location,
+            self.pass,
+            self.config.core,
+            &mut self.diags,
+        ) else {
+            return false;
+        };
+        loop {
+            // Abort on a total disaster, silently (the line loop prints the
+            // `Aborting...` line at its next iteration).
+            if self.diags.must_abort() {
+                return false;
+            }
+            match self.next_line(reader, ctx) {
+                LineOutcome::Line(text, line_location) => {
+                    match self.macros.macro_body_line(
+                        handle,
+                        &text,
+                        &line_location,
+                        self.pass,
+                        &mut self.diags,
+                    ) {
+                        BodyOutcome::Continue => {}
+                        BodyOutcome::End => return true,
+                    }
+                }
+                LineOutcome::Skip => {}
+                LineOutcome::Eof => {
+                    let eof_location = Location {
+                        file: reader.basename().to_owned(),
+                        line: reader.current_line(),
+                    };
+                    self.diags.report(
+                        self.pass,
+                        Level::Error,
+                        Some(eof_location),
+                        "Missing .endm on macro".to_owned(),
+                    );
+                    return false;
+                }
+            }
+        }
+    }
+
+    /// The driver: two passes over the main source, then the "Offset
+    /// changed" comparison. Returns the run's summary.
+    ///
+    /// `name` is the path as given (the basename/base-dir split follows
+    /// `InitSourceFile`); `bytes` is the already-read main source — the CLI
+    /// reads the file, the error for a missing file is the caller's.
+    pub fn run(&mut self, name: &str, bytes: &[u8]) -> RunSummary {
+        self.pass = 0;
+        self.diags = Diagnostics::new();
+        self.image.clear();
+        self.labels.clear();
+        self.sources.clear();
+        self.listing.clear();
+        self.open_files = 0;
+        self.dot = DotState::default();
+        self.structs = Structs::new(self.config.endianness, self.config.core);
+        self.macros = Macros::new();
+        self.pp = Preprocessor::new();
+
+        // Register the main file: the path split of `InitSourceFile` with
+        // `use_include_path == 0`, i.e. never through the `-I` search.
+        let plain = IncludeSpec::Quoted {
+            path: name.to_owned(),
+        };
+        let (basename, base_dir) =
+            match crate::include::resolve_source(name, &plain, &self.config.include_dirs) {
+                Ok(resolved) => (resolved.basename, resolved.base_dir),
+                Err(_) => (
+                    crate::include::posix_basename(name),
+                    crate::include::posix_dirname(name),
+                ),
+            };
+        self.sources.push(SourceRecord {
+            file: SourceFile {
+                basename: basename.clone(),
+                base_dir: base_dir.clone(),
+            },
+            in_use: true,
+        });
+        self.open_files = 1;
+
+        let mut code_offset_pass1 = -1;
+        while self.diags.errors() == 0 && self.pass < 2 {
+            self.pass += 1;
+            // Per-pass reset: the offset state; the label list persists.
+            self.dot.code_offset = -1;
+            self.dot.entry_point = -1;
+            self.dot.have_entry = false;
+            self.dot.ret_reg_value = 30;
+            self.dot.ret_reg_field = crate::isa::Field::W0;
+            self.dot.ret_reg_set = false;
+            // The PP/DOT tables are rebuilt; command-line equates re-created.
+            self.pp = Preprocessor::new();
+            let defines = self.config.defines.clone();
+            for (define_name, define_value) in &defines {
+                self.pp
+                    .define_cmd_line(define_name, define_value, &mut self.diags);
+            }
+            self.structs = Structs::new(self.config.endianness, self.config.core);
+            self.macros = Macros::new();
+
+            let mut reader = SourceReader::new(basename.clone(), bytes.to_vec());
+            let ctx = FileCtx {
+                file_index: 0,
+                base_dir: base_dir.clone(),
+                depth_in: self.pp.depth(),
+            };
+            self.process_source_file(&mut reader, &ctx);
+
+            if self.pass == 1 {
+                code_offset_pass1 = self.dot.code_offset;
+            }
+        }
+
+        // The "Offset changed" comparison — raw stderr, counted.
+        if code_offset_pass1 != self.dot.code_offset {
+            self.diags.report_raw_counted(
+                self.pass,
+                "Error: Offset changed between pass 1 and pass 2".to_owned(),
+            );
+        }
+
+        RunSummary {
+            code_offset_pass1,
+            diags: std::mem::take(&mut self.diags),
+            image: std::mem::take(&mut self.image),
+            code_offset: self.dot.code_offset,
+            entry_point: self.dot.entry_point,
+            pass: self.pass,
+            listing: std::mem::take(&mut self.listing),
+            sources: self.sources.iter().map(|r| r.file.clone()).collect(),
+            labels: self.labels.clone(),
+        }
+    }
+}
+
+/// The `#`-directive step outcome inside `GetSourceLine`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PpOutcome {
+    Handled,
+    Include(IncludeSpec),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(source: &str) -> RunSummary {
+        Assembler::new(EngineConfig::default()).run("m.p", source.as_bytes())
+    }
+
+    fn messages(summary: &RunSummary) -> Vec<&str> {
+        summary
+            .diags
+            .items()
+            .iter()
+            .map(|d| d.message.as_str())
+            .collect()
+    }
+
+    fn words(summary: &RunSummary) -> Vec<u32> {
+        summary.image.iter().map(|e| e.word).collect()
+    }
+
+    #[test]
+    fn forward_label_is_zero_in_pass1_and_real_in_pass2() {
+        let summary = run(".origin 0\nback:\n.codeword back\n.codeword fwd\nfwd:\n");
+        assert_eq!(words(&summary), vec![0, 2]);
+        assert_eq!(summary.code_offset, 2);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn default_origin_warns_once_and_pads_to_eight() {
+        let summary = run(".codeword 1\n");
+        assert_eq!(messages(&summary), vec!["Using default code origin of 8"]);
+        assert_eq!(summary.diags.warnings(), 1);
+        assert_eq!(summary.entry_point, 8);
+        assert_eq!(summary.code_offset, 9);
+        assert_eq!(summary.image.len(), 9);
+        assert_eq!(summary.image[8].word, 1);
+        assert!(summary.image[8].has_file_info());
+        assert!(summary.image[8].canmap());
+        assert!(!summary.image[0].has_file_info());
+    }
+
+    #[test]
+    fn origin_sets_the_code_offset() {
+        let summary = run(".origin 4\n.codeword 7\n");
+        assert_eq!(summary.code_offset, 5);
+        assert_eq!(words(&summary), vec![0, 0, 0, 0, 7]);
+    }
+
+    #[test]
+    fn changed_offset_between_passes_is_an_error() {
+        let summary = run(".origin fwd\n.codeword 1\nfwd:\n");
+        assert_eq!(summary.diags.errors(), 1);
+        let last = summary.diags.items().last().unwrap();
+        assert_eq!(
+            last.message,
+            "Error: Offset changed between pass 1 and pass 2"
+        );
+        assert!(last.raw);
+        assert_eq!(summary.code_offset_pass1, 1);
+        assert_eq!(summary.code_offset, 2);
+    }
+
+    #[test]
+    fn twenty_five_errors_abort_the_pass() {
+        let mut source = String::from(".origin 0\n");
+        for _ in 0..30 {
+            source.push_str("bogus\n");
+        }
+        let summary = run(&source);
+        assert_eq!(summary.diags.errors(), 25);
+        assert_eq!(summary.pass, 1);
+        assert_eq!(messages(&summary).last(), Some(&"Aborting..."));
+        assert_eq!(summary.image.len(), 25);
+        assert_eq!(summary.image[0].word, 0xFFFF_FFFF);
+    }
+
+    #[test]
+    fn missing_quoted_include_is_fatal() {
+        let summary = run(".origin 0\n#include \"gone.hp\"\n.codeword 1\n");
+        assert_eq!(
+            messages(&summary),
+            vec!["Can't open source file './gone.hp'", "Aborting..."]
+        );
+        assert_eq!(summary.diags.errors(), 1);
+        assert_eq!(summary.pass, 1);
+        assert_eq!(summary.code_offset, 0);
+    }
+
+    #[test]
+    fn missing_angle_include_uses_the_search_paths() {
+        let summary = run(".origin 0\n#include <gone.hp>\n");
+        assert_eq!(
+            messages(&summary),
+            vec!["Could not find 'gone.hp' in include paths", "Aborting..."]
+        );
+    }
+
+    #[test]
+    fn include_is_read_through_the_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let part = dir.path().join("part.p");
+        std::fs::write(&part, ".codeword 5\n").unwrap();
+        let mut config = EngineConfig::default();
+        config.include_dirs.add(dir.path().to_str().unwrap());
+        let summary = Assembler::new(config).run("m.p", b".origin 0\n#include <part.p>\n");
+        assert_eq!(words(&summary), vec![5]);
+        assert_eq!(summary.sources.len(), 2);
+        assert_eq!(summary.sources[1].basename, "part.p");
+    }
+
+    #[test]
+    fn macro_body_reaches_the_opcode_path() {
+        let summary =
+            run(".origin 0\n.macro twice\n.mparam x\nmov r1, x\nmov r1, x\n.endm\ntwice r2\n");
+        assert_eq!(words(&summary), vec![0x10E2_E2E1, 0x10E2_E2E1]);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn proc_and_ret_rewrite_lines_and_emit_the_return_jump() {
+        let summary = run(".origin 0\n.proc foo\n.codeword .foo\n.ret\n");
+        assert_eq!(words(&summary), vec![0, 0x209E_0000]);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn labels_of_64_bytes_are_rejected() {
+        let long = "a".repeat(64);
+        let summary = run(&format!(".origin 0\n{long}:\n"));
+        assert_eq!(messages(&summary), vec!["Label too long"]);
+        assert_eq!(summary.diags.errors(), 1);
+    }
+
+    #[test]
+    fn listing_records_labels_and_words() {
+        let config = EngineConfig {
+            listing: true,
+            ..EngineConfig::default()
+        };
+        let summary = Assembler::new(config).run("m.p", b".origin 0\nlab:\nmov r1, r2\n");
+        let listing: Vec<String> = summary
+            .listing
+            .iter()
+            .map(|line| String::from_utf8_lossy(line).into_owned())
+            .collect();
+        assert_eq!(
+            listing,
+            vec![
+                "m.p(    2) : 0x0000 = Label      : lab:\n",
+                "m.p(    3) : 0x0000 = 0x10e2e2e1 :     mov      r1, r2\n",
+            ]
+        );
+    }
+
+    #[test]
+    fn v0_default_origin_emits_the_legacy_jump() {
+        let config = EngineConfig {
+            core: 0,
+            ..EngineConfig::default()
+        };
+        let summary = Assembler::new(config).run("m.p", b".codeword 1\n");
+        assert_eq!(messages(&summary), Vec::<&str>::new());
+        assert_eq!(summary.diags.warnings(), 0);
+        assert_eq!(summary.code_offset, 10);
+        assert_eq!(summary.image[8].word, 0x2100_0900);
+        assert!(!summary.image[8].canmap());
+        assert!(summary.image[8].has_file_info());
+        assert_eq!(summary.image[9].word, 1);
+    }
+
+    #[test]
+    fn equates_are_rebuilt_each_pass() {
+        let summary = run(".origin 0\n#define N 3\n.codeword N\n");
+        assert_eq!(words(&summary), vec![3]);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn an_empty_source_leaves_no_words() {
+        let summary = run("");
+        assert_eq!(summary.pass, 2);
+        assert_eq!(summary.code_offset, -1);
+        assert_eq!(summary.image.len(), 0);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+}
