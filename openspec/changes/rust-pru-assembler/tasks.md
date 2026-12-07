@@ -110,7 +110,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
       LE/BE start and end tables, `.enter/.leave/.using`, `SIZE()`/`OFFSET()`, term rewriting
       before operand parsing; verify offset tables and rewritten terms from recorded entries,
       including the three-diagnostics `SIZE()` case
-- [ ] 3.7 `r#macro`: `.macro/.mparam/.endm`, parameters with defaults, lexical substitution,
+- [x] 3.7 `r#macro`: `.macro/.mparam/.endm`, parameters with defaults, lexical substitution,
       label mangling `_<label>_<Id>_<Expands>_`, invocation-site attribution with the
       `(While expanding …)` line, recursion and nesting rejection, the 255-character expansion
       limit reported as `Macro expansion too long`; verify expansion output and diagnostics

@@ -1,0 +1,395 @@
+//! `ParseSourceLine` (`pasm.c` 886–1002): splits one logical line into a
+//! leading label and comma-separated terms. The result feeds dot-command
+//! dispatch, macro expansion and opcode parsing.
+//!
+//! Terms are raw bytes: bytes ≥ 0x80 pass through untouched (ASCII-only
+//! classification, `PARITY-CONTRACT.md`), so no UTF-8 conversion happens on
+//! this path.
+
+#![forbid(unsafe_code)]
+
+use crate::diag::{Diagnostics, Level, Location};
+
+/// `TOKEN_MAX_LEN` (`pasm.h` 65): terms hold at most 127 bytes.
+const TOKEN_MAX_LEN: usize = 128;
+
+/// `MAX_TOKENS` (`pasm.h` 93): term 0 plus at most 11 parameters.
+pub const MAX_TOKENS: usize = 12;
+
+/// `SRC_FLG_LABEL` — the line carries a leading `name:` label.
+pub const SRC_FLG_LABEL: u32 = 1;
+/// `SRC_FLG_DOTCMD1` — term 0 starts with `.`.
+pub const SRC_FLG_DOTCMD1: u32 = 2;
+/// `SRC_FLG_DOTCMD2` — parameter 1 started with `.` and ended at whitespace.
+pub const SRC_FLG_DOTCMD2: u32 = 4;
+
+/// The parsed line: flags, the label text and the terms. `terms` counts term
+/// 0 (the command/opcode) plus the parameters, exactly `sl.Terms` in the C —
+/// a label-only line keeps `terms == 0`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SrcLine {
+    /// `SRC_FLG_*` combination.
+    pub flags: u32,
+    /// The label without its `:`; empty unless [`SRC_FLG_LABEL`] is set.
+    pub label: Vec<u8>,
+    /// The number of populated terms.
+    pub terms: usize,
+    /// Term 0 is the command or opcode; 1.. are parameters. Slots beyond
+    /// `terms` stay empty but exist, mirroring the fixed C array.
+    pub term: Vec<Vec<u8>>,
+}
+
+/// `LabelChar` (`pasm.c` 1118–1133), ASCII-only: `[A-Za-z_]`, digits when not
+/// the first character.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "mirrors the two-argument C predicate LabelChar"
+)]
+pub(crate) fn label_char(c: u8, first: bool) -> bool {
+    match c {
+        b'A'..=b'Z' | b'a'..=b'z' | b'_' => true,
+        b'0'..=b'9' => !first,
+        _ => false,
+    }
+}
+
+/// Reports `message` against `location` and returns parse failure.
+fn fail(
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: String,
+) -> Option<SrcLine> {
+    diags.report(pass, Level::Error, Some(location.clone()), message);
+    None
+}
+
+/// `ParseSourceLine` (`pasm.c` 886–1002): tokenizes `src` into a [`SrcLine`].
+/// Returns `None` (with a diagnostic) on any syntax error.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one-to-one with ParseSourceLine; the C also runs in one function"
+)]
+pub fn parse_source_line(
+    src: &[u8],
+    pass: u8,
+    location: &Location,
+    diags: &mut Diagnostics,
+) -> Option<SrcLine> {
+    let mut pa = SrcLine {
+        term: vec![Vec::new(); MAX_TOKENS],
+        ..SrcLine::default()
+    };
+
+    let mut src_idx = 0usize;
+    // After a label the C jumps back to `PROCESS_LINE`, re-running the whole
+    // command scan; model it as a loop whose body always starts there.
+    'line: loop {
+        // Make sure character 1 is legal.
+        let mut c = *src.get(src_idx).unwrap_or(&0);
+        src_idx += 1;
+        if !label_char(c, true) && c != b'.' {
+            return fail(
+                diags,
+                pass,
+                location,
+                "Syntax error in Cmd/Opcode".to_owned(),
+            );
+        }
+
+        // Get the opcode or command.
+        let mut word = Vec::new();
+        loop {
+            if word.len() >= TOKEN_MAX_LEN - 1 {
+                return fail(diags, pass, location, "Cmd/Opcode too long".to_owned());
+            }
+            word.push(c);
+            c = *src.get(src_idx).unwrap_or(&0);
+            src_idx += 1;
+            if !(label_char(c, false) || c == b'.') {
+                break;
+            }
+        }
+        pa.term[0] = word;
+
+        // See if it is a label.
+        if c == b':' {
+            if pa.flags & SRC_FLG_LABEL != 0 {
+                return fail(
+                    diags,
+                    pass,
+                    location,
+                    "Two labels found on the same line".to_owned(),
+                );
+            }
+            pa.flags |= SRC_FLG_LABEL;
+            pa.label.clone_from(&pa.term[0]);
+
+            // Process any assembly after the label.
+            let mut after = *src.get(src_idx).unwrap_or(&0);
+            if after != 0 {
+                while after == b' ' || after == 0x09 {
+                    src_idx += 1;
+                    after = *src.get(src_idx).unwrap_or(&0);
+                }
+                continue 'line;
+            }
+            // A label-only line: `Terms` stays 0.
+            return Some(pa);
+        }
+
+        if c != b' ' && c != 0 && c != 0x09 {
+            return fail(
+                diags,
+                pass,
+                location,
+                "Syntax error in Cmd/Opcode".to_owned(),
+            );
+        }
+
+        // Get up to MAX_TOKENS-1 parameters (comma delimited).
+        let mut c = *src.get(src_idx).unwrap_or(&0);
+        let mut parm_cnt = 0usize;
+        while c != 0 {
+            let mut word = Vec::new();
+            parm_cnt += 1;
+            if parm_cnt == MAX_TOKENS {
+                return fail(
+                    diags,
+                    pass,
+                    location,
+                    "Too many parameters on line".to_owned(),
+                );
+            }
+
+            // Trim off leading white space.
+            while c == b' ' || c == 0x09 {
+                src_idx += 1;
+                c = *src.get(src_idx).unwrap_or(&0);
+            }
+
+            if !label_char(c, false)
+                && c != b'.'
+                && c != b'#'
+                && c != b'-'
+                && c != b'('
+                && c != b'"'
+                && c != b'&'
+                && c != b'*'
+            {
+                return fail(
+                    diags,
+                    pass,
+                    location,
+                    format!("Syntax error in parameter {parm_cnt}"),
+                );
+            }
+
+            // An inherited quirk: a first parameter starting with `.` also
+            // ends at whitespace, not only at a comma.
+            if parm_cnt == 1 && c == b'.' {
+                while c != 0 && c != b',' && c != b' ' && c != 0x09 {
+                    if word.len() >= TOKEN_MAX_LEN - 1 {
+                        return fail(
+                            diags,
+                            pass,
+                            location,
+                            format!("Parameter {parm_cnt} too long"),
+                        );
+                    }
+                    word.push(c);
+                    src_idx += 1;
+                    c = *src.get(src_idx).unwrap_or(&0);
+                }
+                if c == b' ' || c == 0x09 {
+                    c = b',';
+                }
+                pa.flags |= SRC_FLG_DOTCMD2;
+            } else {
+                while c != 0 && c != b',' {
+                    if word.len() >= TOKEN_MAX_LEN - 1 {
+                        return fail(
+                            diags,
+                            pass,
+                            location,
+                            format!("Parameter {parm_cnt} too long"),
+                        );
+                    }
+                    word.push(c);
+                    src_idx += 1;
+                    c = *src.get(src_idx).unwrap_or(&0);
+                }
+            }
+            pa.term[parm_cnt] = word;
+
+            // Trim off trailing white space (byte-wise, like the C).
+            let mut term = std::mem::take(&mut pa.term[parm_cnt]);
+            while let Some(&last) = term.last() {
+                if last != 0x09 && last != b' ' {
+                    break;
+                }
+                term.pop();
+            }
+            pa.term[parm_cnt] = term;
+
+            // This character must be a comma or NUL.
+            if c == b',' {
+                src_idx += 1;
+                c = *src.get(src_idx).unwrap_or(&0);
+            } else if c != 0 {
+                return fail(
+                    diags,
+                    pass,
+                    location,
+                    format!("Syntax error in parameter {parm_cnt}"),
+                );
+            }
+        }
+
+        parm_cnt += 1;
+        pa.terms = parm_cnt;
+
+        // If its a dot command, mark it.
+        if pa.term[0].first() == Some(&b'.') {
+            pa.flags |= SRC_FLG_DOTCMD1;
+        }
+
+        return Some(pa);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(text: &str) -> (Option<SrcLine>, Vec<String>) {
+        let loc = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let mut diags = Diagnostics::new();
+        let pa = parse_source_line(text.as_bytes(), 1, &loc, &mut diags);
+        let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+        (pa, messages)
+    }
+
+    fn term(pa: &SrcLine, i: usize) -> String {
+        String::from_utf8_lossy(&pa.term[i]).into_owned()
+    }
+
+    #[test]
+    fn plain_opcode_and_parameters() {
+        let (pa, _) = parse("MOV R1, R2");
+        let pa = pa.expect("parses");
+        assert_eq!(pa.terms, 3);
+        assert_eq!(term(&pa, 0), "MOV");
+        assert_eq!(term(&pa, 1), "R1");
+        assert_eq!(term(&pa, 2), "R2");
+        assert_eq!(pa.flags, 0);
+    }
+
+    #[test]
+    fn label_only_line_has_zero_terms() {
+        let (pa, _) = parse("loop:");
+        let pa = pa.expect("parses");
+        assert!(pa.flags & SRC_FLG_LABEL != 0);
+        assert_eq!(pa.label, b"loop");
+        // `Terms` stays 0: the line is a label and nothing else.
+        assert_eq!(pa.terms, 0);
+        assert_eq!(term(&pa, 0), "loop");
+    }
+
+    #[test]
+    fn label_with_code_afterwards() {
+        let (pa, _) = parse("x:  ADD r1, r2");
+        let pa = pa.expect("parses");
+        assert!(pa.flags & SRC_FLG_LABEL != 0);
+        assert_eq!(pa.label, b"x");
+        assert_eq!(pa.terms, 3);
+        assert_eq!(term(&pa, 0), "ADD");
+        assert_eq!(term(&pa, 1), "r1");
+    }
+
+    #[test]
+    fn two_labels_are_rejected() {
+        let (_, messages) = parse("a: b: c");
+        assert_eq!(messages, vec!["Two labels found on the same line"]);
+    }
+
+    #[test]
+    fn dot_command_is_flagged() {
+        let (pa, _) = parse(".struct T");
+        let pa = pa.expect("parses");
+        assert!(pa.flags & SRC_FLG_DOTCMD1 != 0);
+        assert_eq!(pa.terms, 2);
+        assert_eq!(term(&pa, 0), ".struct");
+    }
+
+    #[test]
+    fn first_dot_parameter_ends_at_whitespace() {
+        let (pa, _) = parse("M .x R1");
+        let pa = pa.expect("parses");
+        assert!(pa.flags & SRC_FLG_DOTCMD2 != 0);
+        assert_eq!(term(&pa, 1), ".x");
+        assert_eq!(term(&pa, 2), "R1");
+    }
+
+    #[test]
+    fn parameters_are_trimmed_and_comma_delimited() {
+        let (pa, _) = parse("OP  a ,  bb\t");
+        let pa = pa.expect("parses");
+        assert_eq!(pa.terms, 3);
+        assert_eq!(term(&pa, 1), "a");
+        assert_eq!(term(&pa, 2), "bb");
+    }
+
+    #[test]
+    fn eleven_parameters_are_the_cap() {
+        let (pa, _) = parse("OP 1,2,3,4,5,6,7,8,9,10,11");
+        let pa = pa.expect("parses");
+        assert_eq!(pa.terms, 12);
+        let (_, messages) = parse("OP 1,2,3,4,5,6,7,8,9,10,11,12");
+        assert_eq!(messages, vec!["Too many parameters on line"]);
+    }
+
+    #[test]
+    fn parameter_errors_are_numbered() {
+        let (_, messages) = parse("OP %");
+        assert_eq!(messages, vec!["Syntax error in parameter 1"]);
+        let (_, messages) = parse("OP a,%");
+        assert_eq!(messages, vec!["Syntax error in parameter 2"]);
+        // Inner spaces are part of a parameter — only a comma ends it — so a
+        // real second-parameter error needs a bad character.
+        let (_, messages) = parse("OP a,%");
+        assert_eq!(messages, vec!["Syntax error in parameter 2"]);
+        let (pa, _) = parse("OP a b");
+        let pa = pa.expect("parses");
+        // Inner spaces stay verbatim; no trailing comma, no second parameter.
+        assert_eq!(pa.terms, 2);
+        assert_eq!(pa.term[1], b"a b");
+        // A trailing comma opens a parameter that never starts: the NUL ends
+        // the line, so the count is the same as without the comma.
+        let (pa, _) = parse("OP a,");
+        let pa = pa.expect("parses");
+        assert_eq!(pa.terms, 2);
+    }
+
+    #[test]
+    fn bad_command_start_is_rejected() {
+        let (_, messages) = parse("1MOV");
+        assert_eq!(messages, vec!["Syntax error in Cmd/Opcode"]);
+        let (_, messages) = parse("MO(V");
+        assert_eq!(messages, vec!["Syntax error in Cmd/Opcode"]);
+    }
+
+    #[test]
+    fn high_bytes_pass_through_untouched() {
+        let loc = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let mut diags = Diagnostics::new();
+        let pa = parse_source_line(b"OP a\x80b", 1, &loc, &mut diags).expect("parses");
+        assert_eq!(pa.term[1], b"a\x80b");
+    }
+}

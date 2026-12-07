@@ -347,7 +347,7 @@ fn get_final_offset(
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "the four independent CheckName sources, probed by the caller at once"
+    reason = "the five independent CheckName sources, probed by the caller at once"
 )]
 pub struct NameFlags {
     /// `CheckTokenType(name) != TOKENTYPE_UNRESERVED`.
@@ -356,7 +356,12 @@ pub struct NameFlags {
     pub is_label: bool,
     /// `CheckEquate(name)` found an equate.
     pub is_equate: bool,
-    /// `CheckMacro(name)` found a macro.
+    /// `CheckStruct(name)` found a struct, scope or assignment. Consumers
+    /// whose tables are external — macro definitions — use this flag;
+    /// [`Structs::check_name`] consults its own tables instead.
+    pub is_struct_or_scope: bool,
+    /// `CheckMacro(name)` found a macro. [`Structs::check_name`] applies this
+    /// flag; macro definitions consult their own list instead.
     pub is_macro: bool,
 }
 

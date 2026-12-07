@@ -8,8 +8,10 @@
 pub mod diag;
 pub mod expr;
 pub mod include;
+pub mod r#macro;
 pub mod preprocess;
 pub mod source;
+pub mod srcline;
 pub mod structs;
 
 pub use diag::{Diagnostic, Diagnostics, Level, Location};
