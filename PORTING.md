@@ -28,11 +28,12 @@ Each recorded corpus entry and the Rust test that covers the same case.
 
 What behaves differently from the oracle on purpose, and why. Every row points at the contract.
 
-| Divergence                  | Reason                                             | Contract reference                             |
-| --------------------------- | -------------------------------------------------- | ---------------------------------------------- |
-| The banner                  | The utility is not TI's and prints no TI copyright | Acceptable differences — the banner            |
-| `-z` trace                  | Rendered through `tracing` in its own format       | Acceptable differences — `-z` trace output     |
-| Three malformed invocations | `clap` accepts slightly more than pasm             | Acceptable differences — malformed invocations |
+| Divergence                            | Reason                                                              | Contract reference                             |
+| ------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------- |
+| The banner                            | The utility is not TI's and prints no TI copyright                  | Acceptable differences — the banner            |
+| `-z` trace                            | Rendered through `tracing` in its own format                        | Acceptable differences — `-z` trace output     |
+| Three malformed invocations           | `clap` accepts slightly more than pasm                              | Acceptable differences — malformed invocations |
+| `LSL`/`LSR` shift immediates above 31 | The oracle accepts 0–255 and encodes garbage; the guide is `OP(31)` | Documentation over the oracle — D1             |
 
 Rows for behaviour the oracle cannot deliver are in the contract's "Not reproduced" table;
 rows for errors of the C implementation are in its "Documentation over the oracle" table.

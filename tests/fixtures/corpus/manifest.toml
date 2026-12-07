@@ -572,3 +572,11 @@ sources = ["m.p"]
 name = "syn_isa_v0_lfc_stc"
 args = ["-V0", "-b", "m.p"]
 sources = ["m.p"]
+[[entry]]
+name = "div_doc_d1_lsl_shift"
+args = ["-V3", "-b", "div_lsl_shift.p", "div_lsl_shift"]
+sources = [
+  "div_lsl_shift.p",
+]
+port_expected = true
+

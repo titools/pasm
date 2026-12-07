@@ -65,7 +65,7 @@ unterminated `/*` comment.
 - [x] 2.5 Record error-path entries: unknown flag, `-h`, every `#` command error, macro and
       struct errors, out-of-range branch, unknown mnemonic, 25-error abort, zero-word program;
       verify each entry's recorded exit code is 1 and its stderr is non-empty
-- [ ] 2.6 Record one entry per documented divergence from task 1.5, carrying both the oracle's
+- [x] 2.6 Record one entry per documented divergence from task 1.5, carrying both the oracle's
       output and the port's expected output; verify each has the documentation reference
 - [ ] 2.7 Write the recorded-corpus runner in `tests/conformance/`: replay each entry through
       the binary (`CARGO_BIN_EXE_pasm`) and compare stdout, stderr, exit code and files

@@ -1,0 +1,2 @@
+div_lsl_shift.p:1: Warning: Using default code origin of 8
+div_lsl_shift.p:2: Error: Operand 3 immediate value out of range (0-31)
