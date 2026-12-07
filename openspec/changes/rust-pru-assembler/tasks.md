@@ -101,7 +101,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
       false block, text equates with whole-word case-sensitive substitution, redefinition as an
       error; verify one test per command plus the cross-file `#endif` cases, expected output
       copied from recorded entries
-- [ ] 3.5 `expr`: lexer (decimal, `0x`, `0b`, octal), the 10 operators and six precedence
+- [x] 3.5 `expr`: lexer (decimal, `0x`, `0b`, octal), the 10 operators and six precedence
       levels, unary `-`/`~`, u32 wrapping, shifts masked to 5 bits, division by zero and unknown
       labels per pass, `&rN`, `MAXTERM`; verify a table of expressions → values with
       hand-worked and oracle-recorded results, including `(0-5)/3`, and that the

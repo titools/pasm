@@ -195,7 +195,8 @@ Oracle-verified values (LE): `&r5`=20, `&r5.w1`=21, `&r5.w2`=22, `&r1.b2`=6, `&r
 `&r5.w1.b1`=22, `&r5.w2.b1`=23, `&r31`=124. Rejected (→ label lookup): `&r32`, `&r5.w3`,
 `&r5.b4`, `&r5.t3`, `&r5.x1`, `&r5.`, `&r`, `&r5..b1`, `&b1`, `&t3`, `&w1`, `&r5.b2.w1`
 (`.w1` after `.b2`: `8+16 > 8`), `&r5.w1.b1.t3`.
-Big-endian (`-E`): `&r5.w1`=20, `&r5.w2`=20, `&r5.b1`=22, `&r5.b3`=20, `&r5.w1.b1`=21, `&r0.b3`=0.
+Big-endian (`-E`), oracle re-probed on `.codeword` (was 20 for `w1` — a hand error; the C
+formula gives 21): `&r5.w1`=21, `&r5.w2`=20, `&r5.b1`=22, `&r5.b3`=20, `&r0.b3`=0.
 
 `&r5 . w1` (spaces inside) → error: the name scan stops at the space, then `.` is not an operator.
 

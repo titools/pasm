@@ -1,0 +1,872 @@
+//! Expression evaluation: the port of `pasmexp.c` — `Expression`,
+//! `EXP_getValue`, `EXP_getOperation` and `GetRegisterOffset`.
+//!
+//! The oracle's algorithm is preserved one-to-one: a flat scan fills two
+//! parallel arrays (values and operators), then a reduction loop applies the
+//! left-most highest-precedence operator until one value remains. Unary `-`/`~`
+//! and parentheses are part of the value scanner, so they bind tighter than
+//! every binary operator.
+//!
+//! Value model: 32-bit unsigned wrapping arithmetic on all platforms. `-` is
+//! `wrapping_neg`, `>>` is logical, shifts are masked to `count & 31` (the C
+//! UB pinned by the contract), division and modulo are unsigned and pass-1
+//! yields `0` for a zero divisor with no diagnostic while pass 2 reports
+//! `Divide by zero` / `Mod by zero`.
+//!
+//! Scan order matters: every value is resolved before any operator is applied,
+//! so `1/0 + nosuch` on pass 2 reports `Not found: 'nosuch'` and never reaches
+//! the division. An unknown label returns "end of expression" on pass 2 (one
+//! diagnostic, the rest is not examined) and `0` on pass 1 (scan continues).
+//! Parenthesised sub-expressions evaluate with no location, exactly as the
+//! oracle's `ps == NULL` — do not thread the location through.
+
+#![forbid(unsafe_code)]
+
+use crate::diag::{Diagnostics, Level, Location};
+
+/// `MAXTERM` (`pasmexp.c` 74): 32 values, 31 operators.
+pub const MAXTERM: usize = 32;
+
+/// The binary operators, in the oracle's enum order (`pasmexp.c` 77–97).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Multiply,
+    Divide,
+    Mod,
+    Add,
+    Subtract,
+    LeftShift,
+    RightShift,
+    And,
+    Xor,
+    Or,
+}
+
+impl Op {
+    /// `prec[]`: smaller is higher precedence.
+    fn precedence(self) -> u32 {
+        match self {
+            Self::Multiply | Self::Divide | Self::Mod => 1,
+            Self::Add | Self::Subtract => 2,
+            Self::LeftShift | Self::RightShift => 3,
+            Self::And => 4,
+            Self::Xor => 5,
+            Self::Or => 6,
+        }
+    }
+}
+
+/// Why an expression failed. `Reported` diagnostics are already recorded;
+/// `Silent` matches the oracle's message-less −1 returns (the caller adds its
+/// own wrapper diagnostic).
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "the failure set is fixed by the oracle and must stay closed"
+)]
+pub enum ExprError {
+    /// `Max term count exceeded`
+    MaxTermCount,
+    /// A silent failure (unbalanced values/ops, bad number, bad operator,
+    /// unterminated parenthesis, unary on a failed value).
+    Silent,
+}
+
+/// A label lookup for the expression: `Ok(value)` for a known label, `Err` for
+/// an unknown one. The engine implements the pass asymmetry (pass 1: value 0
+/// with no diagnostic; pass 2: `Not found: '%s'`).
+pub type LabelLookup<'a> = dyn Fn(&str) -> Result<u32, ()> + 'a;
+
+/// The core byte order (`-E`), mirroring `GetRegisterOffset`'s two layouts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(
+    clippy::exhaustive_enums,
+    reason = "two layouts, fixed by the hardware"
+)]
+pub enum Endianness {
+    /// `-E` absent: the field address counts from the low byte.
+    Little,
+    /// `-E`: the field address counts from the high byte.
+    Big,
+}
+
+/// Evaluates `text` (one term, `#` already stripped) into `result`.
+///
+/// `pass` is 1 or 2; `location` is attached to diagnostics — except inside
+/// parentheses, where the oracle reports without a location.
+///
+/// # Errors
+/// `ExprError::MaxTermCount` (`Max term count exceeded`) or
+/// `ExprError::Silent` for the message-less failures.
+pub fn expression(
+    text: &str,
+    pass: u8,
+    location: &Location,
+    diags: &mut Diagnostics,
+    lookup: &LabelLookup<'_>,
+    endianness: Endianness,
+) -> Result<u32, ExprError> {
+    let bytes = text.as_bytes();
+    let mut values = [0u32; MAXTERM];
+    // Entries above `opidx` are never read (the oracle leaves garbage there).
+    let mut ops = [Op::Or; MAXTERM];
+    let mut validx = 0usize;
+    let mut opidx = 0usize;
+    let mut idx = 0usize;
+
+    let mut last_rc = 0i32;
+
+    // 1. The scan loop: alternate value and operation. The 32nd value still
+    // reads its trailing operation: `Max term count exceeded` fires only when
+    // a 33rd value would be needed (the loop's `i` is the last operation's
+    // return code).
+    while validx < MAXTERM {
+        let rc = exp_get_value(
+            bytes,
+            &mut idx,
+            &mut values[validx],
+            pass,
+            location,
+            diags,
+            lookup,
+            endianness,
+        );
+        last_rc = rc;
+        if rc < 0 {
+            return Err(ExprError::Silent);
+        }
+        if rc == 0 {
+            break;
+        }
+        validx += 1;
+        let rc = exp_get_operation(bytes, &mut idx, &mut ops[opidx]);
+        last_rc = rc;
+        if rc < 0 {
+            return Err(ExprError::Silent);
+        }
+        if rc == 0 {
+            break;
+        }
+        opidx += 1;
+    }
+
+    // 2. The loop exited with a pending operator: a 33rd value would be needed.
+    if last_rc != 0 {
+        diags.report(
+            pass,
+            Level::Error,
+            Some(location.clone()),
+            "Max term count exceeded".to_owned(),
+        );
+        return Err(ExprError::MaxTermCount);
+    }
+
+    // 4. Balance check: no diagnostic.
+    if opidx >= validx || validx == 0 {
+        return Err(ExprError::Silent);
+    }
+
+    // 5–7. Reduction: left-most highest-precedence operator, gaps closed.
+    while opidx > 0 {
+        let mut maxprec = 0usize;
+        for i in 1..opidx {
+            if ops[i].precedence() < ops[maxprec].precedence() {
+                maxprec = i;
+            }
+        }
+        let left = values[maxprec];
+        let right = values[maxprec + 1];
+        let applied = apply(ops[maxprec], left, right, pass, location, diags)?;
+        values[maxprec] = applied;
+        values.copy_within(maxprec + 2.., maxprec + 1);
+        ops.copy_within(maxprec + 1.., maxprec);
+        opidx -= 1;
+        validx -= 1;
+    }
+
+    if validx != 1 {
+        diags.report(
+            pass,
+            Level::Error,
+            Some(location.clone()),
+            "Exp internal error".to_owned(),
+        );
+        return Err(ExprError::Silent);
+    }
+
+    Ok(values[0])
+}
+
+/// Applies one operator. Division and modulo by zero are pass-2 errors with
+/// no location inside parentheses; pass 1 yields 0 silently.
+fn apply(
+    op: Op,
+    left: u32,
+    right: u32,
+    pass: u8,
+    location: &Location,
+    diags: &mut Diagnostics,
+) -> Result<u32, ExprError> {
+    fn report_zero(
+        diags: &mut Diagnostics,
+        pass: u8,
+        location: &Location,
+        what: &str,
+    ) -> Result<u32, ExprError> {
+        // Inside parentheses the oracle reports without a location; the
+        // caller passes an empty-file location for that case.
+        if pass == 2 {
+            diags.report(pass, Level::Error, Some(location.clone()), what.to_owned());
+            Err(ExprError::Silent)
+        } else {
+            Ok(0)
+        }
+    }
+    Ok(match op {
+        Op::Multiply => left.wrapping_mul(right),
+        Op::Divide => {
+            if right == 0 {
+                return report_zero(diags, pass, location, "Divide by zero");
+            }
+            left / right
+        }
+        Op::Mod => {
+            if right == 0 {
+                return report_zero(diags, pass, location, "Mod by zero");
+            }
+            left % right
+        }
+        Op::Add => left.wrapping_add(right),
+        Op::Subtract => left.wrapping_sub(right),
+        Op::LeftShift => left.wrapping_shl(right & 31),
+        Op::RightShift => left.wrapping_shr(right & 31),
+        Op::And => left & right,
+        Op::Xor => left ^ right,
+        Op::Or => left | right,
+    })
+}
+
+/// `EXP_getValue` (248–412). Returns 0 = end of string, 1 = a value was
+/// stored, −1 = silent error. `idx` always advances like the oracle's
+/// `*pIdx`.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one-to-one with the C function EXP_getValue"
+)]
+// The parameter list mirrors EXP_getValue's inputs: the term bytes, the
+// scan position, the out-value, the pass, the diagnostics location, the
+// label table and the core byte order.
+#[expect(clippy::too_many_arguments, reason = "mirrors the C inputs")]
+fn exp_get_value(
+    src: &[u8],
+    idx: &mut usize,
+    value: &mut u32,
+    pass: u8,
+    location: &Location,
+    diags: &mut Diagnostics,
+    lookup: &LabelLookup<'_>,
+    endianness: Endianness,
+) -> i32 {
+    skip_blanks(src, idx);
+    let Some(&c) = src.get(*idx) else {
+        return 0;
+    };
+
+    // Name, `&name`, or `.`: the label/register-address scan.
+    if c == b'&' || c == b'.' || label_char(c, true) {
+        let mut lbl = Vec::new();
+        let mut j = *idx;
+        lbl.push(c);
+        j += 1;
+        while let Some(&n) = src.get(j) {
+            if n == b'.' || label_char(n, false) {
+                lbl.push(n);
+                j += 1;
+            } else {
+                break;
+            }
+        }
+        *idx = j;
+
+        let lblstr = String::from_utf8_lossy(&lbl).into_owned();
+        if let Some(rest) = lblstr.strip_prefix('&') {
+            // A register address: `&r5[.Wb][.Bc]` (never `.T`).
+            if let Some(offset) = get_register_offset(rest, endianness) {
+                *value = offset;
+                return 1;
+            }
+        }
+        // Label lookup: pass 1 unknown → 0 silently; pass 2 → `Not found`,
+        // which ends the expression (return 0, not −1).
+        match lookup(&lblstr) {
+            Ok(v) => {
+                *value = v;
+                1
+            }
+            Err(()) if pass == 1 => {
+                *value = 0;
+                1
+            }
+            Err(()) => {
+                diags.report(
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    format!("Not found: '{lblstr}'"),
+                );
+                0
+            }
+        }
+    } else if c == b'-' {
+        // Unary minus: the negation applies only when the inner scan
+        // succeeded (`if (i<0) rc = i; else tval = -tval;`).
+        *idx += 1;
+        let mut tval = 0u32;
+        let rc = exp_get_value(
+            src, idx, &mut tval, pass, location, diags, lookup, endianness,
+        );
+        if rc < 0 {
+            return rc;
+        }
+        *value = tval.wrapping_neg();
+        rc
+    } else if c == b'~' {
+        // Unary not: the same conditional application.
+        *idx += 1;
+        let mut tval = 0u32;
+        let rc = exp_get_value(
+            src, idx, &mut tval, pass, location, diags, lookup, endianness,
+        );
+        if rc < 0 {
+            return rc;
+        }
+        *value = !tval;
+        rc
+    } else if c == b'(' {
+        // Parenthesised sub-expression, evaluated with no location.
+        let mut depth = 0usize;
+        let mut j = *idx;
+        let mut closed = None;
+        while let Some(&n) = src.get(j) {
+            if n == b'(' {
+                depth += 1;
+            } else if n == b')' {
+                depth -= 1;
+                if depth == 0 {
+                    closed = Some(j);
+                    break;
+                }
+            }
+            j += 1;
+        }
+        let Some(close) = closed else {
+            // NUL before the matching `)`.
+            return -1;
+        };
+        // The oracle overwrites the `)` with NUL and evaluates the inside
+        // recursively with `ps == NULL` — inner diagnostics carry no location.
+        let inner = String::from_utf8_lossy(&src[*idx + 1..close]).into_owned();
+        let no_loc = Location {
+            file: String::new(),
+            line: 0,
+        };
+        match expression(&inner, pass, &no_loc, diags, lookup, endianness) {
+            Ok(v) => {
+                *value = v;
+                *idx = close + 1;
+                1
+            }
+            // The inner diagnostics are already recorded; the oracle
+            // propagates a plain -1 and leaves `*pIdx` meaningless.
+            Err(_) => -1,
+        }
+    } else if c.is_ascii_digit() {
+        // Number: the first digit is `c` itself; `0` followed by `x`/`b`
+        // selects the base (lower-case prefixes only), a bare `0` is octal,
+        // anything else is decimal. A digit ≥ base fails; a long literal
+        // wraps.
+        let mut tval = u32::from(c - b'0');
+        let mut base: u32 = 10;
+        let mut j = *idx + 1;
+        if tval == 0 {
+            match src.get(j) {
+                Some(&b'x') => {
+                    base = 16;
+                    j += 1;
+                }
+                Some(&b'b') => {
+                    base = 2;
+                    j += 1;
+                }
+                _ => base = 8,
+            }
+        }
+        while let Some(&d) = src.get(j) {
+            let digit = if d.is_ascii_digit() {
+                u32::from(d - b'0')
+            } else if base == 16 && d.is_ascii_hexdigit() {
+                u32::from(d.to_ascii_lowercase() - b'a' + 10)
+            } else {
+                break;
+            };
+            if digit >= base {
+                return -1;
+            }
+            tval = tval.wrapping_mul(base).wrapping_add(digit);
+            j += 1;
+        }
+        *value = tval;
+        *idx = j;
+        1
+    } else {
+        -1
+    }
+}
+
+/// `EXP_getOperation` (420–479). Returns 0 = end of string, 1 = an operator
+/// was stored, −1 = silent error.
+fn exp_get_operation(src: &[u8], idx: &mut usize, op: &mut Op) -> i32 {
+    skip_blanks(src, idx);
+    let Some(&c) = src.get(*idx) else {
+        return 0;
+    };
+    let known = match c {
+        b'*' => Some(Op::Multiply),
+        b'/' => Some(Op::Divide),
+        b'%' => Some(Op::Mod),
+        b'+' => Some(Op::Add),
+        b'-' => Some(Op::Subtract),
+        b'&' => Some(Op::And),
+        b'^' => Some(Op::Xor),
+        b'|' => Some(Op::Or),
+        b'<' | b'>' => {
+            let shifted = if c == b'<' {
+                Op::LeftShift
+            } else {
+                Op::RightShift
+            };
+            // `<<`/`>>`: the second char must match; on failure the oracle
+            // leaves `*pIdx` after the first char.
+            if src.get(*idx + 1) == Some(&c) {
+                *idx += 1;
+                Some(shifted)
+            } else {
+                *idx += 1;
+                return -1;
+            }
+        }
+        _ => None,
+    };
+    match known {
+        Some(o) => {
+            *idx += 1;
+            *op = o;
+            1
+        }
+        None => -1,
+    }
+}
+
+fn skip_blanks(src: &[u8], idx: &mut usize) {
+    while matches!(src.get(*idx), Some(b' ' | 0x09)) {
+        *idx += 1;
+    }
+}
+
+/// `LabelChar` (pasm.c 1118–1131), ASCII only; `first` restricts to a letter
+/// or `_`.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "mirrors the two-argument C predicate"
+)]
+fn label_char(c: u8, first: bool) -> bool {
+    if first {
+        matches!(c, b'a'..=b'z' | b'A'..=b'Z' | b'_')
+    } else {
+        matches!(c, b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'0'..=b'9')
+    }
+}
+
+/// `GetRegisterOffset` (491–584): `R<num>[.W<num>][.B<num>]` — no `.T`. The
+/// value is the byte address of the field: little-endian `reg*4 + offset`;
+/// big-endian mirrors the field inside the word. V0 never has register
+/// addresses (the caller checks the core).
+fn get_register_offset(rest: &str, endianness: Endianness) -> Option<u32> {
+    let b = rest.as_bytes();
+    let mut i = 0usize;
+    let first = *b.first()?;
+    if first.eq_ignore_ascii_case(&b'R') {
+        i += 1;
+    } else {
+        return None;
+    }
+    let mut reg: u32 = 0;
+    let mut digits = 0;
+    while let Some(&d) = b.get(i) {
+        if d.is_ascii_digit() {
+            reg = reg.wrapping_mul(10).wrapping_add(u32::from(d - b'0'));
+            digits += 1;
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    if digits == 0 || reg > 31 {
+        return None;
+    }
+
+    let mut width: u32 = 32;
+    let mut offset: u32 = 0;
+    while b.get(i) == Some(&b'.') {
+        i += 1;
+        let kind = *b.get(i)?;
+        let kind = kind.to_ascii_uppercase();
+        if kind != b'W' && kind != b'B' {
+            return None;
+        }
+        i += 1;
+        let mut val: u32 = 0;
+        let mut sub_digits = 0;
+        while let Some(&d) = b.get(i) {
+            if d.is_ascii_digit() {
+                val = val.wrapping_mul(10).wrapping_add(u32::from(d - b'0'));
+                sub_digits += 1;
+                i += 1;
+            } else {
+                break;
+            }
+        }
+        if sub_digits == 0 {
+            return None;
+        }
+        if kind == b'W' {
+            if val * 8 + 16 > width {
+                return None;
+            }
+            width = 16;
+            offset += val;
+        } else {
+            if val * 8 + 8 > width {
+                return None;
+            }
+            width = 8;
+            offset += val;
+        }
+    }
+
+    if endianness == Endianness::Big {
+        width /= 8;
+        offset = 4 - offset - width;
+    }
+    Some(reg * 4 + offset)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    /// A lookup from a fixed table; unknown names are recorded for the
+    /// pass-asymmetry assertions.
+    #[expect(clippy::type_complexity, reason = "test helper tuple")]
+    fn table(
+        names: &[(&str, u32)],
+    ) -> (
+        impl Fn(&str) -> Result<u32, ()> + use<>,
+        Rc<RefCell<Vec<String>>>,
+    ) {
+        let unknown: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
+        let map: std::collections::BTreeMap<String, u32> = names
+            .iter()
+            .map(|(n, v)| (n.to_ascii_lowercase(), *v))
+            .collect();
+        let unknown2 = Rc::clone(&unknown);
+        (
+            move |name: &str| {
+                if let Some(&v) = map.get(name) {
+                    Ok(v)
+                } else {
+                    unknown2.borrow_mut().push(name.to_owned());
+                    Err(())
+                }
+            },
+            unknown,
+        )
+    }
+
+    use std::rc::Rc;
+
+    fn eval(src: &str, pass: u8) -> Result<u32, ExprError> {
+        let (lookup, _) = table(&[]);
+        let mut diags = Diagnostics::new();
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        expression(
+            src,
+            pass,
+            &location,
+            &mut diags,
+            &lookup,
+            Endianness::Little,
+        )
+    }
+
+    fn eval_with(
+        src: &str,
+        pass: u8,
+        names: &[(&str, u32)],
+    ) -> (Result<u32, ExprError>, Vec<String>) {
+        let (lookup, unknown) = table(names);
+        let mut diags = Diagnostics::new();
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let r = expression(
+            src,
+            pass,
+            &location,
+            &mut diags,
+            &lookup,
+            Endianness::Little,
+        );
+        (r, unknown.borrow().clone())
+    }
+
+    fn messages(pp: &Diagnostics) -> Vec<String> {
+        pp.items().iter().map(|d| d.message.clone()).collect()
+    }
+
+    #[test]
+    fn oracle_operator_examples() {
+        assert_eq!(eval("20-5-3", 2), Ok(12));
+        assert_eq!(eval("64/4/2", 2), Ok(8));
+        assert_eq!(eval("100/10*10", 2), Ok(100));
+        assert_eq!(eval("(2+3)*4", 2), Ok(20));
+    }
+
+    #[test]
+    fn unsigned_semantics() {
+        assert_eq!(eval("-1 >> 1", 2), Ok(0x7fff_ffff));
+        assert_eq!(eval("(0-5)/3", 2), Ok(0x5555_5553));
+        assert_eq!(eval("(0-5)%3", 2), Ok(2));
+        assert_eq!(eval("-1", 2), Ok(0xffff_ffff));
+        assert_eq!(eval("~0", 2), Ok(0xffff_ffff));
+    }
+
+    #[test]
+    fn shifts_mask_to_five_bits() {
+        assert_eq!(eval("1<<32", 2), Ok(1));
+        assert_eq!(eval("1<<33", 2), Ok(2));
+        assert_eq!(eval("1<<35", 2), Ok(8));
+        assert_eq!(eval("1>>32", 2), Ok(1));
+    }
+
+    #[test]
+    fn number_formats() {
+        assert_eq!(eval("0x1f", 2), Ok(31));
+        assert_eq!(eval("0x1F", 2), Ok(31));
+        assert_eq!(eval("010", 2), Ok(8));
+        assert_eq!(eval("007", 2), Ok(7));
+        assert_eq!(eval("0b101", 2), Ok(5));
+        assert_eq!(eval("0x", 2), Ok(0));
+        assert_eq!(eval("0b", 2), Ok(0));
+        // `0X` — upper-case prefix is an error (silent).
+        assert_eq!(eval("0X1f", 2), Err(ExprError::Silent));
+        assert_eq!(eval("0B11", 2), Err(ExprError::Silent));
+        // `08` — 8 is not an octal digit.
+        assert_eq!(eval("08", 2), Err(ExprError::Silent));
+    }
+
+    #[test]
+    fn and_is_lower_than_shift_xor_below_or() {
+        // `&` binds looser than `<<`: 1 << 1 & 1 == (1<<1) & 1 == 0.
+        assert_eq!(eval("1<<1&1", 2), Ok(0));
+        // `^` binds looser than `&`: 2 & 3 ^ 3 == (2&3)^3 == 1.
+        assert_eq!(eval("2&3^3", 2), Ok(1));
+        // `|` lowest: 1 | 2 ^ 2 == 1 | (2^2) == 1.
+        assert_eq!(eval("1|2^2", 2), Ok(1));
+    }
+
+    #[test]
+    fn divide_by_zero_is_pass_2_only() {
+        // Pass 1: 0, silent.
+        assert_eq!(eval("1/0", 1), Ok(0));
+        let (r, _) = eval_with("1/0", 1, &[]);
+        assert_eq!(r, Ok(0));
+        // Pass 2: error with the exact message.
+        let mut pp = Diagnostics::new();
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let (lookup, _) = table(&[]);
+        let r = expression("1/0", 2, &location, &mut pp, &lookup, Endianness::Little);
+        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(messages(&pp), ["Divide by zero"]);
+    }
+
+    #[test]
+    fn unknown_label_pass_asymmetry() {
+        // Pass 1: 0 silently, scan continues.
+        let (r, _) = eval_with("nosuch", 1, &[]);
+        assert_eq!(r, Ok(0));
+        // Pass 2: one `Not found`, then the expression ends (returns -1).
+        let (r, unknown) = eval_with("nosuch", 2, &[]);
+        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(unknown, ["nosuch".to_owned()]);
+    }
+
+    #[test]
+    fn not_found_beats_the_division() {
+        // Values resolve first: the unknown label wins over 1/0 on pass 2.
+        let mut pp = Diagnostics::new();
+        let (lookup, _) = table(&[]);
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let r = expression(
+            "1/0 + nosuch",
+            2,
+            &location,
+            &mut pp,
+            &lookup,
+            Endianness::Little,
+        );
+        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(messages(&pp), ["Not found: 'nosuch'"]);
+    }
+
+    #[test]
+    fn max_term_count_at_33_values() {
+        let src = "1+".repeat(33);
+        let mut pp = Diagnostics::new();
+        let (lookup, _) = table(&[]);
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let r = expression(&src, 2, &location, &mut pp, &lookup, Endianness::Little);
+        assert_eq!(r, Err(ExprError::MaxTermCount));
+        assert_eq!(messages(&pp), ["Max term count exceeded"]);
+        // 32 values are fine.
+        let src32 = format!("{}1", "1+".repeat(31));
+        assert_eq!(eval(&src32, 2), Ok(32));
+    }
+
+    #[test]
+    fn unbalanced_silent_failures() {
+        assert_eq!(eval("1+", 2), Err(ExprError::Silent));
+        assert_eq!(eval("()", 2), Err(ExprError::Silent));
+        assert_eq!(eval("(1+2", 2), Err(ExprError::Silent));
+        assert_eq!(eval("5 */ 3", 2), Err(ExprError::Silent));
+        assert_eq!(eval("1 < 2", 2), Err(ExprError::Silent));
+    }
+
+    #[test]
+    fn parentheses_report_without_location() {
+        let mut pp = Diagnostics::new();
+        let (lookup, _) = table(&[]);
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let r = expression(
+            "(1/0) + 1",
+            2,
+            &location,
+            &mut pp,
+            &lookup,
+            Endianness::Little,
+        );
+        assert_eq!(r, Err(ExprError::Silent));
+        let msgs = messages(&pp);
+        assert_eq!(msgs[0], "Divide by zero");
+        assert_eq!(
+            pp.items()[0].location,
+            Some(Location {
+                file: String::new(),
+                line: 0,
+            })
+        );
+    }
+
+    #[test]
+    fn register_offsets_little_endian() {
+        let cases = [
+            ("&r5", 20u32),
+            ("&r5.w1", 21),
+            ("&r5.w2", 22),
+            ("&r1.b2", 6),
+            ("&r5.b3", 23),
+            ("&r5.w1.b1", 22),
+            ("&r5.w2.b1", 23),
+            ("&r31", 124),
+        ];
+        for (src, expected) in cases {
+            assert_eq!(eval(src, 2), Ok(expected), "{src}");
+        }
+    }
+
+    #[test]
+    fn register_offsets_rejected() {
+        for src in [
+            "&r32",
+            "&r5.w3",
+            "&r5.b4",
+            "&r5.t3",
+            "&r5.x1",
+            "&r5.",
+            "&r",
+            "&r5..b1",
+            "&b1",
+            "&t3",
+            "&w1",
+            "&r5.b2.w1",
+        ] {
+            // Rejected as a register address → label lookup → not found on
+            // pass 2 → silent end.
+            assert_eq!(eval(src, 2), Err(ExprError::Silent), "{src}");
+        }
+    }
+
+    #[test]
+    fn register_offsets_big_endian() {
+        let mut pp = Diagnostics::new();
+        let (lookup, _) = table(&[]);
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let cases = [
+            ("&r5.w1", 21u32),
+            ("&r5.w2", 20),
+            ("&r5.b1", 22),
+            ("&r5.b3", 20),
+            ("&r0.b3", 0),
+        ];
+        for (src, expected) in cases {
+            let r = expression(src, 2, &location, &mut pp, &lookup, Endianness::Big);
+            assert_eq!(r, Ok(expected), "{src}");
+        }
+    }
+
+    #[test]
+    fn registers_are_not_values() {
+        let (r, unknown) = eval_with("r5", 2, &[]);
+        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(unknown, ["r5".to_owned()]);
+    }
+
+    #[test]
+    fn digit_at_least_base_is_an_error() {
+        // `1abc`: `a` is a hex digit at decimal base 10 — the oracle's number
+        // loop reports a silent failure (the C code, not the note's guess).
+        let (r, unknown) = eval_with("1abc", 2, &[]);
+        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(unknown, Vec::<String>::new());
+    }
+}
