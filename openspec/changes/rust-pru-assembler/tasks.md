@@ -27,7 +27,7 @@ workspace building and the corpus green.
 - [x] 1.3 Add a `rust-toolchain.toml` pinning the current stable with `rustfmt` and `clippy`;
       verify the three MSRV places agree (`rust-version` 1.88, `clippy.toml`, the pin) and
       `cargo build` works with only `cargo` and `rustc` installed
-- [ ] 1.4 Write `PORTING.md` from the `port-to-rust` template with empty correspondence tables;
+- [x] 1.4 Write `PORTING.md` from the `port-to-rust` template with empty correspondence tables;
       verify it opens with a pointer to `PARITY-CONTRACT.md`
 - [ ] 1.5 Audit the oracle against TI's documentation: for every mnemonic, operand form and
       range in `am335xPruReferenceGuide.pdf` (ISA v3), compare the documented rule with the
