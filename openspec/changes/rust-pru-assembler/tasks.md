@@ -119,7 +119,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
       version gate before operand count, adjusted by the documented divergences; verify the
       counts by assembling every mnemonic under each `-V` and comparing with the expected
       accept/reject set
-- [ ] 3.9 `isa` operands: `Rn`, `.b/.w/.t` fields, `Cn`, `Bn`, `#imm`, `*Rn`, `&rN`, ranges by
+- [x] 3.9 `isa` operands: `Rn`, `.b/.w/.t` fields, `Cn`, `Bn`, `#imm`, `*Rn`, `&rN`, ranges by
       position, silently accepted forms; verify one table-driven test per operand class with
       emitted words recorded from the oracle
 - [ ] 3.10 `isa` encoding: arithmetic (`Op − 1`), `LDI`, `MOV`→`AND`/`LDI`, `MVIx`, `CLR/SET/

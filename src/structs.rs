@@ -29,31 +29,9 @@ const STRUCT_NAME_LEN: usize = 128;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StructError;
 
-/// A register field selector — the `FIELDTYPE_*` set (`pru_ins.h` 79–86) the
-/// struct tables branch on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the FIELDTYPE set is fixed by the oracle and must stay closed"
-)]
-pub enum Field {
-    /// `FIELDTYPE_31_0` — the whole register.
-    Full,
-    /// `FIELDTYPE_15_0` — bits 15:0.
-    W0,
-    /// `FIELDTYPE_23_8` — bits 23:8.
-    W1,
-    /// `FIELDTYPE_31_16` — bits 31:16.
-    W2,
-    /// `FIELDTYPE_7_0` — bits 7:0.
-    B0,
-    /// `FIELDTYPE_15_8` — bits 15:8.
-    B1,
-    /// `FIELDTYPE_23_16` — bits 23:16.
-    B2,
-    /// `FIELDTYPE_31_24` — bits 31:24.
-    B3,
-}
+// `Field` moved to `isa` (it is `pru_ins.h` data); re-exported so this
+// module's public surface keeps its shape.
+pub use crate::isa::Field;
 
 impl Field {
     /// The element size `RegisterOperand` returns: `.b#`→1, `.w#`→2, full→4
@@ -119,25 +97,6 @@ impl Field {
             (Self::B3, true) => 1,
         }
     }
-
-    /// The width/offset → `FIELDTYPE` mapping that ends `GetRegister`
-    /// (`pasmop.c` 1725–1746).
-    fn from_width_offset(width: i32, offset: i32) -> Self {
-        match width {
-            16 => match offset {
-                0 => Self::W0,
-                1 => Self::W1,
-                _ => Self::W2,
-            },
-            8 => match offset {
-                0 => Self::B0,
-                1 => Self::B1,
-                2 => Self::B2,
-                _ => Self::B3,
-            },
-            _ => Self::Full,
-        }
-    }
 }
 
 /// `LabelChar` (`pasm.c` 1118–1133): `[A-Za-z_]` first, then also digits.
@@ -154,9 +113,9 @@ fn is_label_char(c: u8, first: bool) -> bool {
     }
 }
 
-/// `GetRegister` (`pasmop.c` 1638–1765) with `fBitOk = 0`, `termC = 0` — the
-/// only forms the struct paths use. Reports its own diagnostics, like the C:
-/// the `.T` message first, everything else as an invalid-register message.
+/// The struct paths' slice of `GetRegister` (`pasmop.c` 1638–1765):
+/// `fBitOk = 0`, `termC = 0` — no `.T`, no pointer terminators. Reports
+/// through `isa::get_register`, which owns the full port.
 fn get_register(
     src: &str,
     num: u32,
@@ -165,101 +124,8 @@ fn get_register(
     pass: u8,
     diags: &mut Diagnostics,
 ) -> Option<(u32, Field)> {
-    let bytes = src.as_bytes();
-    // `src[idx]` past the end reads the C string's NUL terminator.
-    let at = |idx: usize| -> u8 { bytes.get(idx).copied().unwrap_or(0) };
-    let invalid = |diags: &mut Diagnostics| {
-        diags.report(
-            pass,
-            Level::Error,
-            Some(location.clone()),
-            format!("Operand {num} '{src}' invalid register or register mode"),
-        );
-        None
-    };
-
-    let mut idx = 0usize;
-    let mut c = at(idx);
-    idx += 1;
-    if !c.eq_ignore_ascii_case(&b'R') {
-        return invalid(diags);
-    }
-    c = at(idx);
-    idx += 1;
-    if !c.is_ascii_digit() {
-        return invalid(diags);
-    }
-    // All of `val`, `reg`, `width`, `offset` are C `int`s: the number runs use
-    // wrapping arithmetic, and a wrapped negative passes the `> 31` gate.
-    let mut val = 0i32;
-    while c.is_ascii_digit() {
-        val = val.wrapping_mul(10).wrapping_add(i32::from(c - b'0'));
-        c = at(idx);
-        idx += 1;
-    }
-    if val > 31 {
-        return invalid(diags);
-    }
-    let reg = val.cast_unsigned();
-    let mut width = 32i32;
-    let mut offset = 0i32;
-
-    loop {
-        // termC is NUL: the scan stops at the string end.
-        if c == 0 {
-            break;
-        }
-        if c != b'.' {
-            return invalid(diags);
-        }
-        c = at(idx).to_ascii_uppercase();
-        idx += 1;
-        if c != b'T' && c != b'W' && c != b'B' {
-            return invalid(diags);
-        }
-        let field = c;
-        c = at(idx);
-        idx += 1;
-        if !c.is_ascii_digit() {
-            return invalid(diags);
-        }
-        val = 0;
-        while c.is_ascii_digit() {
-            val = val.wrapping_mul(10).wrapping_add(i32::from(c - b'0'));
-            c = at(idx);
-            idx += 1;
-        }
-        match field {
-            b'W' => {
-                if val.wrapping_mul(8).wrapping_add(16) > width {
-                    return invalid(diags);
-                }
-                width = 16;
-                offset = offset.wrapping_add(val);
-            }
-            b'B' => {
-                if val.wrapping_mul(8).wrapping_add(8) > width {
-                    return invalid(diags);
-                }
-                width = 8;
-                offset = offset.wrapping_add(val);
-            }
-            // fBitOk is always 0 here: any .T is rejected, before its value.
-            _ => {
-                diags.report(
-                    pass,
-                    Level::Error,
-                    Some(location.clone()),
-                    format!("Operand {num} use of .T field not allowed here"),
-                );
-                return None;
-            }
-        }
-        if c != 0 && core == 0 {
-            return invalid(diags);
-        }
-    }
-    Some((reg, Field::from_width_offset(width, offset)))
+    let arg = crate::isa::get_register(src, num, false, 0, core, pass, location, diags)?;
+    Some((arg.value, arg.field))
 }
 
 /// `GetRegname` (`pasmstruct.c` 776–807) without the alignment check: the
