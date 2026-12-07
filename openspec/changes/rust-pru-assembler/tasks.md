@@ -106,7 +106,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
       labels per pass, `&rN`, `MAXTERM`; verify a table of expressions → values with
       hand-worked and oracle-recorded results, including `(0-5)/3`, and that the
       division-by-zero message appears only in pass 2
-- [ ] 3.6 `r#struct`: templates of 4/2/1-byte elements with packed offsets, `.assign` with the
+- [x] 3.6 `r#struct`: templates of 4/2/1-byte elements with packed offsets, `.assign` with the
       LE/BE start and end tables, `.enter/.leave/.using`, `SIZE()`/`OFFSET()`, term rewriting
       before operand parsing; verify offset tables and rewritten terms from recorded entries,
       including the three-diagnostics `SIZE()` case

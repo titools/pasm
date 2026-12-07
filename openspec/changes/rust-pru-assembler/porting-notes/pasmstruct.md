@@ -224,8 +224,12 @@ field **size** (`.b#`→1, `.w#`→2, full→4) **ignoring `CmdType`**: `OFFSET(
 
 Oracle values, `HDR = {u32 len; u16 flag; u8 f0; u8 f1}` at `r5..r6` as `h` (LE): `SIZE(HDR)`=8,
 `OFFSET(HDR)`=0, `SIZE(HDR.flag)`=2, `OFFSET(HDR.flag)`=4, `OFFSET(HDR.flag.w0)`=4,
-`OFFSET(HDR.flag.w1)`=5, `OFFSET(HDR.flag.b0)`=4, `OFFSET(HDR.flag.b1)`=5, `OFFSET(HDR.len.b3)`=3,
-`SIZE(HDR.len.w1)`=2, `SIZE(HDR.len.b3)`=1; `SIZE(h)`=8, `OFFSET(h.flag.b1)`=5. Errors:
+`OFFSET(HDR.flag.b0)`=4, `OFFSET(HDR.flag.b1)`=5, `OFFSET(HDR.len.b3)`=3,
+`SIZE(HDR.len.w1)`=2, `SIZE(HDR.len.b3)`=1; `SIZE(h)`=8, `OFFSET(h.flag.b1)`=5. `OFFSET(HDR.flag.w1)`
+errors — the W bound test is the same as SIZE's (`val+2 > Size`), so `w1` on a 2-byte element
+fails (oracle-verified 2026-12-08: three diagnostics, headed by `Operand 1 'HDR.flag.w1'
+invalid register or register mode`). Earlier revisions of this note claimed `OFFSET(HDR.flag.w1)`=5;
+that was wrong. Errors:
 `SIZE(HDR.len.b4)`, `SIZE(HDR.flag.w1)`, `SIZE(HDR.flag.b2)`, `SIZE(HDR.x)`, `SIZE(h.x)`, `SIZE(&r9)`,
 `SIZE(*r9)` (Malformed), `SIZE()` (Malformed), `SIZE(S1)`, `SIZE(r9.t3)`, `SIZE(r32)`. Registers as
 operands: `SIZE(r9)`=4, `SIZE(r9.w1)`=2, `SIZE(r9.b2)`=1, `SIZE(r0.b3)`=1, `OFFSET(r9.w1.b1)`=1.
@@ -237,7 +241,9 @@ Composition works because rewriting precedes `Expression`: `SIZE(HDR)+1`=9, `2+S
 
 `INSTANCE` → `BaseReg` (`R5`); `INSTANCE.ELEM` → `MappedReg`; a trailing `.B#`/`.W#` is appended
 and checked by `GetRegister`: `h.f1.b0` → `R6.b3.b0` (valid), `h.flag.w1` → `R6.w0.w1`
-(`Operand 1 'R6.w0.w1' invalid register or register mode`). `&INSTANCE.ELEM` works inside
+(`Operand 1 'R6.w0.w1' invalid register or register mode`). Field offsets accumulate across the
+suffixes — `r5.w1.b0` is byte 1 again, i.e. B1: `mov r5.w1.b0, r6` encodes byte-identically to
+`mov r5.b1, r6` (oracle-verified 2026-12-08, `0x10e6e625`). `&INSTANCE.ELEM` works inside
 expressions (`#&h.len+1` → `#&R5+1` → 21); oracle: every `h.*` operand encodes byte-identically to
 the hand-written register form. `&h` as a plain register operand is rejected by `GetRegister`.
 

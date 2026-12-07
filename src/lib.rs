@@ -10,5 +10,6 @@ pub mod expr;
 pub mod include;
 pub mod preprocess;
 pub mod source;
+pub mod structs;
 
 pub use diag::{Diagnostic, Diagnostics, Level, Location};
