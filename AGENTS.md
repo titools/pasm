@@ -30,7 +30,7 @@ Planning is finished and the owner's decisions are recorded; implementation has 
   `openspec validate rust-pru-assembler --strict`.
 - The crate exists as a **`0.0.0` placeholder** that reserves the name on crates.io; the
   assembler itself is not implemented. All tasks in
-  [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md) are open; begin with task 1.3.
+  [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md) are open; begin with task 1.4.
 - `openspec/specs/` is empty by design; it is populated when the change is archived.
 
 ## Repository layout
@@ -163,17 +163,18 @@ a verification step, and it takes precedence over any default a skill would othe
 It replaces the `docs/agents/rust.md` that `setup-rust-skills` expects — posture changes are
 recorded here, never in a second file.
 
-| Fact          | Value                     | Source                                            |
-| ------------- | ------------------------- | ------------------------------------------------- |
-| Edition       | 2024                      | `Cargo.toml`                                      |
-| MSRV          | 1.88                      | `Cargo.toml` `rust-version`; `clippy.toml` `msrv` |
-| Toolchain pin | current stable (task 1.3) | `rust-toolchain.toml`                             |
-| Async runtime | none                      | an assembler is batch and single-threaded         |
-| `no_std`      | no — std is linked        | `src/lib.rs`                                      |
-| Unsafe policy | forbidden                 | `#![forbid(unsafe_code)]` in `src/lib.rs`         |
+| Fact          | Value              | Source                                            |
+| ------------- | ------------------ | ------------------------------------------------- |
+| Edition       | 2024               | `Cargo.toml`                                      |
+| MSRV          | 1.88               | `Cargo.toml` `rust-version`; `clippy.toml` `msrv` |
+| Toolchain pin | 1.100.1            | `rust-toolchain.toml`                             |
+| Async runtime | none               | an assembler is batch and single-threaded         |
+| `no_std`      | no — std is linked | `src/lib.rs`                                      |
+| Unsafe policy | forbidden          | `#![forbid(unsafe_code)]` in `src/lib.rs`         |
 
 The three MSRV places must agree: `rust-version`, `msrv` in `clippy.toml`, and the toolchain
-pin. `--all-features` is meaningful: no — the only feature planned, `cli`, adds the binary's
+pin. MSRV 1.88 is verified, not only declared: `cargo +1.88.0 build` passes. `--all-features` is
+meaningful: no — the only feature planned, `cli`, adds the binary's
 dependencies and does not change the library's public API.
 
 Tooling: `cargo audit` — run in CI. `cargo hack --feature-powerset check` — not needed, no

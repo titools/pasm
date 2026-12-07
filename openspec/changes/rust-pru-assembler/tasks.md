@@ -24,7 +24,7 @@ workspace building and the corpus green.
       expected narrowly in the CLI module, whose output is the contract; update the Rust
       posture section in `AGENTS.md`; verify `cargo clippy --all-targets` and
       `cargo fmt --check` are clean
-- [ ] 1.3 Add a `rust-toolchain.toml` pinning the current stable with `rustfmt` and `clippy`;
+- [x] 1.3 Add a `rust-toolchain.toml` pinning the current stable with `rustfmt` and `clippy`;
       verify the three MSRV places agree (`rust-version` 1.88, `clippy.toml`, the pin) and
       `cargo build` works with only `cargo` and `rustc` installed
 - [ ] 1.4 Write `PORTING.md` from the `port-to-rust` template with empty correspondence tables;
