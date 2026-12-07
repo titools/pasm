@@ -93,7 +93,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
       open-quote handling; verify a table of input byte strings → logical lines and locations
       taken from recorded entries, and that an unterminated `/*` yields the contract's error
       rather than a hang
-- [ ] 3.3 `source` includes: quoted vs angle resolution, the base-dir rule, `-I` search order,
+- [x] 3.3 `source` includes: quoted vs angle resolution, the base-dir rule, `-I` search order,
       absolute and drive-letter rules, include-depth and open-file limits, the empty `-I`
       directory; verify against the recorded include entries, including the `10 open files`
       warning

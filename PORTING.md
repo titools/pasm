@@ -12,11 +12,12 @@ It holds only what a reviewer of the port needs.
 Each C item and the Rust item that replaces it. The C source is indexed by the notes in
 [`porting-notes/`](openspec/changes/rust-pru-assembler/porting-notes/).
 
-| C item                                                      | Rust item                                                 | Notes                                                                                                                      |
-| ----------------------------------------------------------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `Report()` (pasm.c 1057–1117), report levels and counters   | `src/diag.rs`: `Level`, `Diagnostic`, `Diagnostics`       | Per-pass dropping happens at render time; the oracle drops before printing — same observable result                        |
-| `ReadCharacter` (pasmpp.c 502–527), `GetTextLine` (534–643) | `src/source.rs`: `SourceReader`, `LogicalLine`, `GetLine` | Bytes, not chars; `0xFF` as EOF; NUL line-splitting; the three comment forms; continuation; last-physical-line attribution |
-| —                                                           | —                                                         | Remaining rows filled as each module is ported (tasks 3.3–3.16)                                                            |
+| C item                                                                       | Rust item                                                                  | Notes                                                                                                                                         |
+| ---------------------------------------------------------------------------- | -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Report()` (pasm.c 1057–1117), report levels and counters                    | `src/diag.rs`: `Level`, `Diagnostic`, `Diagnostics`                        | Per-pass dropping happens at render time; the oracle drops before printing — same observable result                                           |
+| `ReadCharacter` (pasmpp.c 502–527), `GetTextLine` (534–643)                  | `src/source.rs`: `SourceReader`, `LogicalLine`, `GetLine`                  | Bytes, not chars; `0xFF` as EOF; NUL line-splitting; the three comment forms; continuation; last-physical-line attribution                    |
+| `LoadInclude` (pasmpp.c 773–854), `InitSourceFile` path part, `path_utils.c` | `src/include.rs`: `parse_include_operand`, `resolve_source`, `IncludeDirs` | Quoted = base dir only, angle = `-I` search; drive-letter rule ported as is; POSIX dirname/basename pinned; empty `-I` defined (contract row) |
+| —                                                                            | —                                                                          | Remaining rows filled as each module is ported (tasks 3.4–3.16)                                                                               |
 
 ## Test correspondence
 
