@@ -67,15 +67,15 @@ unterminated `/*` comment.
       verify each entry's recorded exit code is 1 and its stderr is non-empty
 - [x] 2.6 Record one entry per documented divergence from task 1.5, carrying both the oracle's
       output and the port's expected output; verify each has the documentation reference
-- [ ] 2.7 Write the recorded-corpus runner in `tests/conformance/`: replay each entry through
+- [x] 2.7 Write the recorded-corpus runner in `tests/conformance/`: replay each entry through
       the binary (`CARGO_BIN_EXE_pasm`) and compare stdout, stderr, exit code and files
       byte-for-byte, with the two normalizations (the program name in the usage line, the
       banner block) in one commented function; verify the runner reports "N compared, M
       differences" and that a one-byte change to an expectation fails it
-- [ ] 2.8 Write the side-by-side harness in `tests/differential.rs` (same entries, oracle
+- [x] 2.8 Write the side-by-side harness in `tests/differential.rs` (same entries, oracle
       invoked in the same run) and the report-when-missing behaviour; verify it reports "oracle
       not found" on a machine without it instead of failing or passing silently
-- [ ] 2.9 Verify phase 2 exit: `cargo test --test conformance` runs, every entry is compared,
+- [x] 2.9 Verify phase 2 exit: `cargo test --test conformance` runs, every entry is compared,
       and the report prints the denominator
 
 ## 3. Port leaf-first
