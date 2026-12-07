@@ -1,0 +1,385 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository. Read this before making changes.
+
+## What this project is
+
+`pasm` is a Rust reimplementation of **TI pasm 0.87**, the last standalone assembler for the
+PRU (Programmable Real-time Unit) cores of TI Sitara processors. It targets PRU core versions
+V0–V3 and is a single crate with two targets:
+
+- **Library** — `pasm::assemble(&Options) -> Result<Assembly, AssembleError>`, which writes
+  the artifact files, so a consumer's `build.rs` assembles `.p` sources in-process (no
+  subprocess, no `PATH` lookup).
+- **Binary** — the `pasm` CLI, a drop-in replacement for the TI binary: same flags, same input
+  language, same output artifacts.
+
+The bar is exact compatibility, not "close enough": for every corpus entry, stdout, stderr,
+the exit code and every artifact MUST be byte-identical to what pasm 0.87 produces, except
+where TI's documentation says otherwise. The definition of done is
+[`PARITY-CONTRACT.md`](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md).
+
+The motivating consumer is the PB2 scan-engine firmware, which is assembled with the original
+pasm 0.87 binary today.
+
+## Current status
+
+Planning is finished and the owner's decisions are recorded; implementation has not started.
+
+- OpenSpec change `rust-pru-assembler` has all four planning artifacts and passes
+  `openspec validate rust-pru-assembler --strict`.
+- The crate exists as a **`0.0.0` placeholder** that reserves the name on crates.io; the
+  assembler itself is not implemented. All tasks in
+  [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md) are open; begin with task 1.1.
+- `openspec/specs/` is empty by design; it is populated when the change is archived.
+
+## Repository layout
+
+```text
+.
+├── openspec/
+│   ├── config.yaml                   # schema: spec-driven; all artifacts in English
+│   ├── changes/
+│   │   ├── rust-pru-assembler/       # the active change: the whole project, planned
+│   │   │   ├── proposal.md           # why, what changes, capabilities, impact
+│   │   │   ├── design.md             # goals, decisions, risks, migration
+│   │   │   ├── tasks.md              # 39-task implementation plan, by port phase
+│   │   │   ├── PARITY-CONTRACT.md    # the definition of done: unit, acceptable differences
+│   │   │   ├── dependencies.md       # third-party crates: versions, rationale, clap guardrails
+│   │   │   ├── porting-notes/        # behaviour of the C source, with line references
+│   │   │   └── specs/pru-assembler/  # spec deltas: requirements + scenarios
+│   │   │       ├── cli/spec.md
+│   │   │       ├── source-language/spec.md
+│   │   │       ├── isa-encoding/spec.md
+│   │   │       ├── output-artifacts/spec.md
+│   │   │       └── pasm-compat/spec.md
+│   │   └── archive/                  # archived changes (empty)
+│   └── specs/                        # main specs, filled in on archive (empty)
+├── Cargo.toml                        # the pasm package: lib + bin, a 0.0.0 placeholder
+├── src/                              # lib.rs, main.rs (thin wrapper)
+├── AGENTS.md
+├── LICENSE                           # MIT
+└── README.md
+```
+
+## Where the truth lives
+
+| Need to know                                                                              | Read                                                                                                           |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Why the project exists, what is in scope                                                  | [`proposal.md`](openspec/changes/rust-pru-assembler/proposal.md)                                               |
+| Architecture decisions, risks, migration plan                                             | [`design.md`](openspec/changes/rust-pru-assembler/design.md)                                                   |
+| What to build, in which order, and how to verify it                                       | [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md)                                                     |
+| Flags, file naming, diagnostics, exit codes                                               | [`cli/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/cli/spec.md)                           |
+| Preprocessor, labels, dot commands, expressions, macros, operand syntax                   | [`source-language/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/source-language/spec.md)   |
+| Core versions V0–V3, instruction and operand encoding                                     | [`isa-encoding/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/isa-encoding/spec.md)         |
+| `.bin`, `.img`, `_bin.h`, `.bi`, listings, `.dbg` formats                                 | [`output-artifacts/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/output-artifacts/spec.md) |
+| Golden corpus, differential harness, triage rules                                         | [`pasm-compat/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/pasm-compat/spec.md)           |
+| What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md)                                 |
+| How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/rust-pru-assembler/porting-notes/), then the upstream C source             |
+| Which third-party crates, at which version, and the `clap` parity guardrails              | [`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md)                                       |
+| Edition, MSRV, unsafe policy, lint levels, commands                                       | the Rust posture section below                                                                                 |
+
+If this file and a spec disagree, the spec wins — fix this file.
+| How TI pasm 0.87 actually behaves | the upstream C source and the `pasm.mac` oracle built from it (see below) |
+
+If this file and a spec disagree, the spec wins — fix this file.
+
+## This is a port, not a rewrite
+
+The work follows the `port-to-rust` skill (installed globally, with `port-from-c`,
+`rust-testing` and `rust-code-review`). Its rules bind every session here:
+
+- **The parity contract is the definition of done.** `PARITY-CONTRACT.md` is edited only by its
+  owner, in one place, with a dated change-log line.
+- **A port changes no behaviour — with one exception.** Where the C implementation
+  contradicts TI's ISA documentation, the documentation wins: the error is not ported. Every
+  such divergence is a dated row in the contract's divergence table with a citation. If it is
+  unclear which side is wrong, port the oracle's behaviour and record the case; never decide
+  alone. Any other improvement goes to the follow-up list in `PORTING.md`, never into the same
+  commit.
+- **When the two implementations disagree, an agent fixes the port, applies a documented
+  divergence, or asks the contract's owner.** It never decides on its own that the oracle has a
+  bug outside the documentation rule, and never quarantines an input without a contract row.
+- **Expected values come from running the oracle**, never from reading its code. Every new
+  test is seen failing before it is accepted.
+- **Parity is about behaviour, not structure.** A Rust module that mirrors a C file one-to-one
+  is a warning sign; port the behaviour and let Rust's types carry it.
+- Every difference report states its denominator: inputs compared, differences found, checks
+  that did not run.
+
+## Workflow: OpenSpec (spec-driven)
+
+Development is spec-first with the OpenSpec CLI.
+
+1. **Implement the active change.**
+   `openspec instructions apply --change rust-pru-assembler` prints the context files and the
+   task list. Read them, then work through `tasks.md` top to bottom. Each task ends with a
+   verification clause ("…and verify: …") — that clause is the task's acceptance test; add it
+   as a test alongside the code, and mark the task `[x]` only once it has been seen failing
+   and then passing. Pause and ask when blocked.
+2. **Propose new behavior as a change, not as a drive-by edit.**
+   `openspec new change <name>`, then author the artifacts in schema order — `proposal` →
+   `specs` → `design` → `tasks` — loading per-artifact guidance with
+   `openspec instructions <artifact> --change <name>`. Run `openspec list --specs` to see the
+   existing capability inventory before naming a capability, and
+   `openspec validate <name> --strict` before implementing.
+3. **Archive when every task is complete.**
+   `openspec instructions archive --change <name>` first, then
+   `openspec archive <name>`, which merges the spec deltas into
+   `openspec/specs/pru-assembler/*/spec.md`.
+
+Writing rules from `openspec/config.yaml`:
+
+- All artifacts are written in English. Keep OpenSpec structural headings and the `SHALL` /
+  `MUST` keywords in English.
+- Proposals reference `debugger/docs/design.md` for project context instead of restating it.
+
+## Commands
+
+```sh
+# OpenSpec
+openspec list                                   # active changes (--specs: main specs)
+openspec status --change rust-pru-assembler     # artifact and task progress
+openspec show rust-pru-assembler                # print a change or spec
+openspec validate rust-pru-assembler --strict   # validate (--all, --changes, --specs)
+openspec instructions apply --change rust-pru-assembler
+
+# Rust (once the crate is scaffolded — task 1.1)
+cargo build
+cargo test                                      # must pass with no TI toolchain installed
+cargo clippy --all-targets                  # at the level configured in Cargo.toml
+cargo fmt --check
+```
+
+Always run commands with a timeout (`timeout_ms` in the terminal tool), never unbounded.
+In particular the oracle binary `pasm.mac` **loops forever** on malformed input — an
+unterminated `/*` comment at end of file is enough (`pasmpp.c:571–580`) — and a corpus-wide
+`cargo test` can take minutes. The timeout is a tool parameter, so set it on every call.
+
+## Rust posture
+
+This section is authoritative for this repo: every agent working here reads it before running
+a verification step, and it takes precedence over any default a skill would otherwise assume.
+It replaces the `docs/agents/rust.md` that `setup-rust-skills` expects — posture changes are
+recorded here, never in a second file.
+
+| Fact          | Value                     | Source                                        |
+| ------------- | ------------------------- | --------------------------------------------- |
+| Edition       | 2024                      | `Cargo.toml`                                  |
+| MSRV          | 1.88                      | `Cargo.toml` `rust-version`; owner's decision |
+| Toolchain pin | current stable (task 1.3) | `rust-toolchain.toml`                         |
+| Async runtime | none                      | an assembler is batch and single-threaded     |
+| `no_std`      | no — std is linked        | `src/lib.rs`                                  |
+| Unsafe policy | forbidden                 | `#![forbid(unsafe_code)]` in `src/lib.rs`     |
+
+The three MSRV places must agree: `rust-version`, `msrv` in `clippy.toml`, and the toolchain
+pin. `--all-features` is meaningful: no — the only feature planned, `cli`, adds the binary's
+dependencies and does not change the library's public API.
+
+Tooling: `cargo audit` — run in CI. `cargo hack --feature-powerset check` — not needed, no
+feature matrix. `cargo udeps` — not installed. `cargo miri test` — not applicable, no `unsafe`.
+
+**Lint and format.** Levels live in `[lints.rust]` and `[lints.clippy]` in `Cargo.toml`,
+never in `clippy.toml`, which holds only knobs. Not configured yet: task 1.2 writes the
+`setup-rust-skills` default set with `msrv = "1.88"` and the three test carve-outs.
+`rustfmt.toml` is `edition = "2024"` and `max_width = 100` and nothing else. One package means
+one set for every target, so `print_stdout`/`print_stderr` are expected narrowly in the CLI
+module, whose output is the contract. No `#![deny(warnings)]` in source: fix the code first,
+suppress narrowly, with a reason. Because `unwrap` and `expect` are denied, they appear in
+test code only; production code returns `Result` or a structured `Diagnostics`.
+
+**Shape.** The library never prints: debug output goes through `tracing` events, and only the
+binary installs a subscriber (`-z`). Raw bytes are handled with `[u8; N]`, `Vec<u8>` and
+wrapping arithmetic, never pointer casts.
+
+**Skills.** Work with the `rewrite-rs/skills` set: `port-to-rust` runs first and stays running,
+`port-from-c` maps the constructs, `rust-testing` builds the differential harness,
+`rust-observability` governs the `tracing` events, `rust-code-review` runs before merge. Run
+`rust-skills-map` when unsure which skill owns a decision.
+
+## Hard constraints
+
+These come from the spec deltas and `design.md`. They are requirements, not preferences.
+
+### Compatibility
+
+- For every corpus entry, stdout, stderr, the exit code and every artifact (`.bin`, `.bib`,
+  `.img`, `_bin.h`, `.bi`, `.lst`, `.txt`, `.dbg`) MUST be byte-identical to the oracle's
+  recorded expectation, except for the acceptable differences and documented divergences in
+  `PARITY-CONTRACT.md`. The only normalizations are the program name in the usage line, the
+  banner block, and the generated-by line of `_bin.h` and `.bi`.
+- Diagnostic wording MUST match exactly, with the same `basename:line:` locations, the same
+  blank-line framing, and the same stream (stdout or stderr).
+- Listings are compared byte-for-byte; column layout and header text do not differ.
+- Output MUST be deterministic: the same input, flags and assembler version give byte-identical
+  results across runs and across macOS arm64, Linux x86_64 and Linux aarch64.
+- A failed assembly leaves exactly the files pasm leaves: with `-l`, an empty or partial
+  `.lst`; never any other artifact. The exit code is 1, also for a zero-word program.
+- Behaviour the oracle cannot deliver (it hangs or corrupts memory) is listed in the contract's
+  "Not reproduced" table with a dated decision. That table is the only place a deviation lives.
+
+### Fidelity over elegance
+
+Where pasm 0.87 is quirky, the quirk is the spec — unless TI documents otherwise.
+
+- **Two full passes, like pasm.** Both passes preprocess, evaluate, encode and report. Pass 1
+  creates labels and treats unknown labels as 0; pass 2 alone writes output, enforces branch
+  ranges, and stops the file at its first error. Counters are cumulative and one `Pass 2 :`
+  line is printed. Do not replace this with single-pass plus fixups.
+- **Port the behaviour, not the file layout.** `pasmop.c` has no encoding tables — one mnemonic
+  list, `OpText[]`, and words built by hand. The notes are indexed by C file only so line
+  references resolve.
+- **Hand-rolled preprocessor, parser and evaluator.** Port `pasmpp.c` and `pasmexp.c` logic
+  rather than using regexes or a parser crate. Third-party crates are acceptable for
+  infrastructure (e.g. `clap` for CLI flag parsing), never for semantics.
+- **Expressions** are u32 wrapping arithmetic with exactly ten binary operators, evaluated in
+  both passes; shift counts are masked to their low five bits.
+- **Under-documented formats** (`.dbg`): port the writer from the C source and copy the oracle
+  bit-for-bit. It is deterministic per invocation.
+
+### Conformance suite
+
+- The recorded corpus runs under plain `cargo test` and passes with no TI toolchain installed.
+  Expectations are committed, never generated on CI. The side-by-side harness reports when the
+  oracle is missing instead of failing or passing silently.
+- The suite must fail when one instruction encodes a wrong word. Never weaken the runner, add
+  an undocumented normalization, or exclude an input to get a green build.
+- Changing the corpus, an expectation, or the contract is a spec-level change: it needs an
+  OpenSpec change that records the regeneration steps.
+
+### Scope
+
+- Do not modify the upstream pasm 0.87 source; it remains untouched as the oracle.
+- Out of scope: instructions pasm 0.87 itself lacks (ICSSG zero-overhead loops — use TI
+  `clpru`), a linker, a richer C preprocessor than pasm's own, `clpru` `.asm` syntax, pView
+  GUI support beyond the `.dbg` bytes, interactive or incremental assembly.
+
+## Reference implementation: TI pasm 0.87 (the oracle)
+
+This port is based on the original C implementation, kept upstream at
+<https://github.com/beagleboard/am335x_pru_package/tree/master/pru_sw/utils/pasm_source>.
+It is not vendored into this repository and is never modified: it is the reference, not a
+dependency.
+
+| File           | Covers                                                                         |
+| -------------- | ------------------------------------------------------------------------------ |
+| `pasm.c`       | driver, two passes, line parsing, instruction encoding, output writers, labels |
+| `pasm.h`       | types and every size limit                                                     |
+| `pasmpp.c`     | preprocessor, source file model, `#` commands                                  |
+| `pasmexp.c`    | expressions                                                                    |
+| `pasmop.c`     | mnemonic list `OpText[]` and the per-opcode encoding (`switch`)                |
+| `pasmdot.c`    | dot commands and their table `DotCmds[]`                                       |
+| `pasmmacro.c`  | macros                                                                         |
+| `pasmstruct.c` | structs and scopes                                                             |
+| `path_utils.c` | include directories, `dirname`/`basename`                                      |
+| `pasmdbg.h`    | `.dbg` record layouts                                                          |
+| `pru_ins.h`    | operand model (it defines no bit fields)                                       |
+
+Build scripts sit next to the sources (`macbuild`, `linuxbuild`, `dosbuild.bat`,
+`vsbuild.bat`). `macbuild` compiles the eight `.c` files with gcc into `pru_sw/utils/pasm.mac` —
+that binary is the oracle generator for the golden-corpus artifacts. `pasm.c` pins the version
+(`VERSION_STRING` `0.87`).
+
+Documentation that goes with it:
+
+- `am335xPruReferenceGuide.pdf` — in the root of the same upstream repository.
+- TRM SPRUIV7D (ICSSG chapter, ISA v3) — a separate TI document, not part of the package.
+
+When a behavior is unclear, look it up in `porting-notes/` first, then in the C source, then
+resolve it empirically against the oracle — pasm 0.87's behavior is the answer unless TI's ISA
+documentation says otherwise. Do not guess. The notes are indexed by C file and carry line
+references.
+
+No attribution to TI is required and nothing printed names TI: this repository stores no TI
+source code and the utility is not TI's (owner's decision, 2026-12-07). The banner is
+`pasm <version>`, and the generated files say `This file is generated by the PASM.`
+
+## CLI contract quick reference
+
+Full details and scenarios: [`cli/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/cli/spec.md)
+and [`output-artifacts/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/output-artifacts/spec.md).
+
+```text
+pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=value]] [-Cname] InFile [OutFileBase]
+```
+
+| Flag             | Effect                                                                 |
+| ---------------- | ---------------------------------------------------------------------- |
+| `-V0` … `-V3`    | PRU core version / instruction set (default `-V1`)                     |
+| `-x` / `-X`      | aliases for `-V0` / `-V2`; conflict with each other and with `-V#`     |
+| `-E`             | big-endian core                                                        |
+| `-b` / `-B`      | `<base>.bin` / `<base>.bib` — words in little- / big-endian byte order |
+| `-m`             | `<base>.img` — text, one `%08x` word per line, no header               |
+| `-c`             | `<base>_bin.h` — C array, symbol `PRUcode` unless `-C` given           |
+| `-f`             | `<base>.bi` — FreeBasic array                                          |
+| `-l` / `-L`      | `<base>.lst` raw listing / `<base>.txt` annotated listing              |
+| `-d`             | `<base>.dbg` — pView debug file                                        |
+| `-Idir`          | add an include search directory (repeatable, searched in option order) |
+| `-Dname[=value]` | predefine an equate (value defaults to 1)                              |
+| `-Cname`         | name the C-array output symbol                                         |
+| `-z`             | debug trace on stdout through `tracing`; artifacts unchanged           |
+
+- **Attached values**: `-Idir`, `-Dname[=value]`, `-Cname` and `-V#` take their value in the
+  same argument; `-I dir` makes `dir` the input file in pasm (the Rust CLI accepts the space —
+  an agreed deviation, documented in the README).
+- **Default output**: with none of `-b -B -c -m -d -f`, `-c` is selected and a `Note:` line is
+  printed on stdout.
+- **Output base**: `OutFileBase` when given (no single `.`; `..` allowed), otherwise the input's
+  basename up to its first dot, written to the current directory.
+- **Banner**: `pasm <version>` on stdout at the start of every run, successful or not. No TI
+  copyright.
+- **Diagnostics**: `<basename>:<line>: Error: <message>` and `<basename>:<line>: Warning:
+<message>` on stderr; on success a single `Pass 2 : N Error(s), M Warning(s)` line with
+  cumulative counters, then `Writing Code Image of N word(s)`.
+- **Unknown flag**: `Unknown flag '<flag>'` followed by the usage block, both on stderr.
+- **Exit code**: 0 only on success; 1 on any error and on a zero-word program.
+
+## Repository boundaries
+
+This is a dedicated repository for the `pasm` assembler: one crate, no workspace. The crate
+lives here at the repository root (`Cargo.toml`, `src/`), with the binary as its second target.
+The conformance suite is integration tests, not a separate crate: `tests/conformance/` replays
+the recorded corpus through the binary, `tests/differential.rs` runs side-by-side and property
+comparisons, the corpus lives under `tests/fixtures/corpus/`, and `examples/record.rs` records
+expectations from the oracle. Nothing in this repository is built from, or depends on, another
+workspace.
+
+The specs do mention a few things that live elsewhere. They are references, not missing files:
+
+| Reference in the specs    | What it is                                                                                |
+| ------------------------- | ----------------------------------------------------------------------------------------- |
+| `debugger/docs/design.md` | design doc of the consumer project; §8.2 covers the scan-engine                           |
+| `sbc-pru` `build.rs`      | the consumer's build script; switching it to this crate is a change in its own repository |
+| `am335x_pru_package`      | the upstream TI PRU package — reference source, examples, reference guide                 |
+
+Third-party crates are infrastructure only, at their latest stable versions. The full list,
+with versions, rationale and the `clap` parity guardrails, is in
+[`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md).
+
+## Open questions
+
+None. The owner's decisions of 2026-12-07 are recorded in `PARITY-CONTRACT.md`. Cases where the
+oracle and TI's documentation disagree, and it is unclear which is wrong, are listed in that
+contract under "To resolve" as the audit (task 1.5) finds them.
+
+## Conventions
+
+- Third-party crates are infrastructure only and are kept at their latest stable versions
+  (`openspec/changes/rust-pru-assembler/dependencies.md`).
+- One crate, two targets. All logic lives in the library; keep `src/main.rs` a thin wrapper
+  over the library API.
+- Diagnostics are structured internally — `Diagnostic { file, line, kind, message }` — and
+  rendered in pasm 0.87 format only at the CLI edge.
+- Encodings are pinned by unit tests with exact expected `u32` words recorded from the oracle.
+- English only.
+- Code comments are in English, as brief as possible, and only where genuinely necessary —
+  to explain what the code cannot say itself (a pasm 0.87 quirk being ported, a constraint, a
+  trade-off). Never restate what the code already says.
+
+## Commits
+
+- Use [Conventional Commits](https://www.conventionalcommits.org/):
+  `<type>[optional scope]: <description>`, e.g.
+  `feat(preprocessor): resolve #include through -I search paths`.
+- Commit messages are strictly subject-only: the single subject line is the entire message —
+  no body, no blank line, no trailer lines such as `Co-Authored-By`.

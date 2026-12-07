@@ -1,2 +1,131 @@
 # pasm
-Assembler for PRU subsystem.
+
+A Rust reimplementation of **TI pasm 0.87**, the assembler for the PRU (Programmable Real-time
+Unit) subsystem of TI Sitara processors — shipped as a drop-in command-line tool and as an
+embeddable library.
+
+> **Status: specified, implementation not started.** The design, behavior and acceptance
+> criteria are fully defined in the OpenSpec change
+> [`rust-pru-assembler`](openspec/changes/rust-pru-assembler/). The crate on crates.io is a
+> `0.0.0` placeholder that reserves the name; the assembler itself does not exist yet.
+> Everything below describes the target behavior.
+
+## Why
+
+TI pasm 0.87 (2013) is the last standalone PRU assembler. It is unmaintained C, has no official
+arm64 macOS binaries, and — being an external tool — it does not compose with a Rust build: a
+`build.rs` has to shell out to it.
+
+`pasm` reimplements the assembler in Rust so that PRU firmware can be assembled **in process,
+from a library, as a plain `cargo` artifact** — while remaining a drop-in replacement for the
+original binary.
+
+## Goals
+
+- **Drop-in CLI.** Same flags, same input language, same output artifacts as pasm 0.87.
+- **Library API.** `pasm::assemble(&Options)` writes the artifact files and returns their
+  paths and the warnings, for use from `build.rs` — no subprocess, no `PATH` lookup.
+- **Byte-identical output.** Artifacts match pasm 0.87 exactly on a committed golden corpus,
+  except where pasm contradicts TI's documentation — there the documentation wins.
+- **Cross-platform.** macOS arm64, Linux x86_64 and Linux aarch64, with deterministic output on
+  all of them.
+- **Testable.** The conformance suite is plain `cargo test`; CI needs no TI toolchain.
+
+### Non-goals
+
+- Instructions pasm 0.87 itself does not support (e.g. ICSSG zero-overhead loops) — use TI
+  `clpru` for those
+- A linker, a richer C preprocessor than pasm's own, or TI CGT (`clpru`) assembly syntax
+- pView GUI compatibility beyond the `.dbg` byte format
+- Interactive or incremental assembly
+
+## Usage (target CLI)
+
+```text
+pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=value]] [-Cname] InFile [OutFileBase]
+```
+
+```sh
+pasm -V3 -b program.p out     # writes out.bin
+pasm -V3 -b program.p         # writes program.bin
+```
+
+| Flag | Artifact       | Content                                                    |
+| ---- | -------------- | ---------------------------------------------------------- |
+| `-b` | `<base>.bin`   | little-endian image of 32-bit instruction words            |
+| `-B` | `<base>.bib`   | big-endian image                                           |
+| `-m` | `<base>.img`   | text, one `%08x` word per line, no header                  |
+| `-c` | `<base>_bin.h` | C array, symbol `PRUcode` (`-Cname` sets the array symbol) |
+| `-f` | `<base>.bi`    | FreeBasic array                                            |
+| `-l` | `<base>.lst`   | raw listing                                                |
+| `-L` | `<base>.txt`   | annotated source listing                                   |
+| `-d` | `<base>.dbg`   | pView debug file                                           |
+
+`-V0` … `-V3` selects the PRU core version (default `-V1`; `-x` and `-X` are aliases for `-V0`
+and `-V2`), `-E` selects a big-endian core, `-Idir` adds an include search directory, and
+`-Dname[=value]` predefines a preprocessor symbol. With none of `-b -B -c -m -d -f`, the C array
+is selected.
+
+Assembly is reported the way pasm 0.87 reports it:
+
+```text
+Pass 2 : 0 Error(s), 0 Warning(s)
+Writing Code Image of 5 word(s)
+```
+
+Diagnostics are printed as `<basename>:<line>: Error: <message>` or
+`<basename>:<line>: Warning: <message>`. The exit code is 0 only on success, and a failed
+assembly leaves behind exactly what pasm leaves: with `-l`, an empty or partial `.lst`.
+
+## Compatibility
+
+`pasm` covers PRU core versions V0–V3: the pasm 0.87 source language (preprocessing, labels,
+dot commands, expressions, macros, operand syntax) and the corresponding instruction encodings.
+
+Compatibility is enforced, not assumed. A committed **golden corpus** contains every `.p`
+example in TI's `am335x_pru_package` plus synthetic programs for each ISA V3 mnemonic, macros,
+expression precedence, `#include` / `#define` and struct usage, and sources with representative
+errors. For each entry, the expected artifacts were produced by the original pasm 0.87 and are
+compared byte-for-byte; stdout, stderr, the exit code and their locations have to match as
+well. Where pasm 0.87 contradicts TI's documentation, `pasm` follows the documentation, and
+every such divergence is recorded in the
+[parity contract](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md).
+
+## Development
+
+The project is developed spec-first with [OpenSpec](https://github.com/Fission-AI/OpenSpec).
+
+```sh
+openspec list                                   # active changes
+openspec status --change rust-pru-assembler     # artifact and task progress
+openspec validate rust-pru-assembler --strict   # validate the change
+cargo build                                     # once the crate exists
+cargo test                                      # unit tests + conformance suite
+```
+
+The specification lives under
+[`openspec/changes/rust-pru-assembler/`](openspec/changes/rust-pru-assembler/):
+
+| Document                                                             | Content                                      |
+| -------------------------------------------------------------------- | -------------------------------------------- |
+| [`proposal.md`](openspec/changes/rust-pru-assembler/proposal.md)     | why the project exists, what changes, impact |
+| [`design.md`](openspec/changes/rust-pru-assembler/design.md)         | goals, decisions, risks, migration plan      |
+| [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md)           | implementation checklist                     |
+| [`specs/`](openspec/changes/rust-pru-assembler/specs/pru-assembler/) | behavioral specification by capability       |
+
+The spec is split into five capabilities:
+
+| Capability                                                                                             | Covers                                                                                     |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| [`cli`](openspec/changes/rust-pru-assembler/specs/pru-assembler/cli/spec.md)                           | flags, file resolution, diagnostics rendering, exit codes, determinism                     |
+| [`source-language`](openspec/changes/rust-pru-assembler/specs/pru-assembler/source-language/spec.md)   | preprocessing, labels, dot commands, expressions, macros, operand syntax                   |
+| [`isa-encoding`](openspec/changes/rust-pru-assembler/specs/pru-assembler/isa-encoding/spec.md)         | core versions V0–V3, instruction encodings, register / constant-table / bit-field operands |
+| [`output-artifacts`](openspec/changes/rust-pru-assembler/specs/pru-assembler/output-artifacts/spec.md) | `.bin`, `.img`, C-array header, FreeBasic array, listings, pView debug file                |
+| [`pasm-compat`](openspec/changes/rust-pru-assembler/specs/pru-assembler/pasm-compat/spec.md)           | golden corpus, byte-identical binaries, diagnostic parity                                  |
+
+See [AGENTS.md](AGENTS.md) for the contributor and agent guide, including the project's hard
+constraints and the location of the reference implementation.
+
+## License
+
+[MIT](LICENSE)
