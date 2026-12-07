@@ -76,11 +76,9 @@ Planning is finished and the owner's decisions are recorded; implementation has 
 | Golden corpus, differential harness, triage rules                                         | [`pasm-compat/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/pasm-compat/spec.md)           |
 | What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md)                                 |
 | How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/rust-pru-assembler/porting-notes/), then the upstream C source             |
+| Where the oracle contradicts TI's documentation                                           | [`AUDIT.md`](openspec/changes/rust-pru-assembler/AUDIT.md) — divergence and to-resolve tables                  |
 | Which third-party crates, at which version, and the `clap` parity guardrails              | [`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md)                                       |
 | Edition, MSRV, unsafe policy, lint levels, commands                                       | the Rust posture section below                                                                                 |
-
-If this file and a spec disagree, the spec wins — fix this file.
-| How TI pasm 0.87 actually behaves | the upstream C source and the `pasm.mac` oracle built from it (see below) |
 
 If this file and a spec disagree, the spec wins — fix this file.
 

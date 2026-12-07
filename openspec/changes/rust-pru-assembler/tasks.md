@@ -29,7 +29,7 @@ workspace building and the corpus green.
       `cargo build` works with only `cargo` and `rustc` installed
 - [x] 1.4 Write `PORTING.md` from the `port-to-rust` template with empty correspondence tables;
       verify it opens with a pointer to `PARITY-CONTRACT.md`
-- [ ] 1.5 Audit the oracle against TI's documentation: for every mnemonic, operand form and
+- [x] 1.5 Audit the oracle against TI's documentation: for every mnemonic, operand form and
       range in `am335xPruReferenceGuide.pdf` (ISA v3), compare the documented rule with the
       oracle's behaviour; classify each disagreement as an oracle error (the port follows the
       documentation), an undocumented quirk (ported as is), or unresolved (recorded for joint

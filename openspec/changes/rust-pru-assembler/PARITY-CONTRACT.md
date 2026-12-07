@@ -93,13 +93,32 @@ cannot become a licence to "improve".
 
 ### Divergences
 
-| #   | Oracle behaviour                      | Documentation | Port behaviour | Corpus entry |
-| --- | ------------------------------------- | ------------- | -------------- | ------------ |
-| —   | None recorded yet; filled by task 1.5 |               |                |              |
+Found by the audit (task 1.5); evidence, probe inputs and the guide citations live in
+[`AUDIT.md`](AUDIT.md). A corpus entry pins each row (task 2.6).
+
+| #   | Oracle behaviour                                                                                 | Documentation (SPRUHF8A)                                                      | Port behaviour                    | Corpus entry |
+| --- | ------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- | --------------------------------- | ------------ |
+| D1  | `LSL`/`LSR` accept shift immediates 0–255 and encode garbage above 31 (`lsl r3,r3,32` assembles) | 5.3.4.1.7 / 5.3.4.1.8: `LSL REG1, REG2, OP(31)` — the shift immediate is 0–31 | Reject a shift immediate above 31 | task 2.6     |
 
 ### To resolve
 
-- None recorded yet; filled by task 1.5.
+Unclear which side is wrong: the oracle's behaviour is ported for now, and each case is decided
+jointly with the owner. Evidence and probes: [`AUDIT.md`](AUDIT.md).
+
+| #     | Area                                                                                                                                                                                      | Guide says                              | Oracle does                                                              | Why unclear                                                                                                     |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| D2–D4 | `CLR`/`SET` Format 2, `QBBS`/`QBBC` Format 1, `WBS`/`WBC` Format 1 bit number                                                                                                             | `OP(255)` — immediates up to 255        | Rejects above 31 (`out of range (0-31)`)                                 | 255 cannot be encoded in the 5-bit field, so the guide is likely wrong; rejecting matches hardware              |
+| D5    | `MOV` immediate vs destination width                                                                                                                                                      | `MOV REG1, OP(0xFFFFFFFF)` for any REG1 | Caps the immediate by the destination field width                        | The cap matches the hardware encoding; the guide's blanket range is likely wrong                                |
+| D6    | Comment syntax                                                                                                                                                                            | 5.3.2.4: comments are `//` only         | Also accepts `;` to end of line and `/* … */` blocks                     | Following the guide would reject existing sources that use `;` — consumer impact (PB2)                          |
+| D7    | `#include` quotes vs brackets                                                                                                                                                             | 5.3.2.2.2: "functionally equivalent"    | Quoted: relative to the including file, never `-I`; bracket: `-I` search | The guide's claim is ambiguous; the oracle's split matches C-preprocessor conventions that real sources rely on |
+| T1–T7 | Count fields admitting 0; `ZERO`/`FILL` span; `XIN` operand 2 = r31; MVIx bracket notation; burst "register pointer"; `-D` vs `#define` override; label sharing a line with a dot command | See `AUDIT.md` "To resolve"             | See `AUDIT.md`                                                           | Ambiguous guide wording, or both readings defensible                                                            |
+
+### Documentation errors confirmed
+
+Guide examples that cannot assemble (found by the audit, recorded so nobody ports them as
+behaviour): `mvi r2, *r1.b0` examples (5.3.4.3.18); `qbbs myLabel r3, r1` missing a comma
+(5.3.4.3.12/13); `QBGT` in the QBEQ Definition (5.3.4.3.9); a missing comma in a scope
+`.assign` (5.3.3). Nothing to port — the oracle's behaviour stands.
 
 ## Not reproduced: undefined behaviour of the oracle
 
@@ -154,3 +173,6 @@ Apart from the rows of "Documentation over the oracle", anything that would make
 - 2026-12-07 — Owner's decision: the generated-by line of `_bin.h` and `.bi` reads
   `This file is generated by the PASM.` instead of `the PRU assembler`; it becomes the third
   normalization.
+- 2026-12-07 — Task 1.5 audit: D1 recorded as a divergence; D2–D7 and T1–T7 recorded as to
+  resolve; four guide example errors confirmed as documentation bugs. Source:
+  [`AUDIT.md`](AUDIT.md).
