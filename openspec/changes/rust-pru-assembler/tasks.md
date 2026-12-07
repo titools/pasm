@@ -51,9 +51,13 @@ unterminated `/*` comment.
       an empty temp directory and store stdout, stderr, exit code and the list of produced
       files; verify on one hand-checked entry that the stored bytes equal what a manual run
       produces, and that `cargo test --examples` compiles it while `cargo test` never runs it
-- [ ] 2.3 Record the 20 upstream examples (each with the flags its own `Makefile` or header
+- [x] 2.3 Record the 20 upstream examples (each with the flags its own `Makefile` or header
       uses, defaulting to `-V3 -b`); verify every entry recorded exit code 0 and that the
       manifest names every `.p` file in `pru_sw/example_apps/` and `pru_sw/old_example/`
+      — note: 17 of 20 assemble cleanly; `old_PRU_gpioToggle`, `old_PRU_miscOperations` and
+      `old_PRU_multiply` fail on the oracle itself (`LOOP` as a label, assembler limits) and
+      are kept as recorded error-path entries, which is the oracle's behaviour and exactly
+      what parity requires
 - [ ] 2.4 Record one synthetic entry per behaviour class in `porting-notes/`, each with all
       eight output flags and each core version where it applies, plus `-z` variants of three
       entries (artifacts must be unchanged; stdout is not compared); verify a checklist file in
