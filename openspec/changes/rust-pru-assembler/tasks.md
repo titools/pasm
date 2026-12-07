@@ -115,7 +115,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
       `(While expanding …)` line, recursion and nesting rejection, the 255-character expansion
       limit reported as `Macro expansion too long`; verify expansion output and diagnostics
       from recorded entries for one, nested, and recursive macros
-- [ ] 3.8 `isa` mnemonic list and gating: `OpText[]`, per-version acceptance (39/45/48/69),
+- [x] 3.8 `isa` mnemonic list and gating: `OpText[]`, per-version acceptance (39/45/48/69),
       version gate before operand count, adjusted by the documented divergences; verify the
       counts by assembling every mnemonic under each `-V` and comparing with the expected
       accept/reject set

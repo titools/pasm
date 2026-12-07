@@ -8,6 +8,7 @@
 pub mod diag;
 pub mod expr;
 pub mod include;
+pub mod isa;
 pub mod r#macro;
 pub mod preprocess;
 pub mod source;
