@@ -18,7 +18,7 @@ workspace building and the corpus green.
       never uses; the `include = ["src/", "README.md", "LICENSE"]` allow-list keeps the
       documentation and the corpus out of the package; verify `cargo build` builds both targets on
       macOS arm64 and `cargo build --no-default-features` builds the library without them
-- [ ] 1.2 Run `setup-rust-skills` and accept its default proposal: `[lints]` in `Cargo.toml`,
+- [x] 1.2 Run `setup-rust-skills` and accept its default proposal: `[lints]` in `Cargo.toml`,
       `clippy.toml` with `msrv = "1.88"` and the three test carve-outs, `rustfmt.toml`
       (`edition = "2024"`, `max_width = 100`); the `print_stdout`/`print_stderr` rows are
       expected narrowly in the CLI module, whose output is the contract; update the Rust
