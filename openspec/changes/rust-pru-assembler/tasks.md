@@ -88,7 +88,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
 - [x] 3.1 `diag`: `Diagnostic`, the `Level` enum, cumulative counters, the unlocated-report
       framing; verify table-driven tests over the exact strings and blank lines for each level,
       observed failing with one message altered
-- [ ] 3.2 `source`: byte reading, `0xFF` as EOF, NUL handling, logical-line assembly with
+- [x] 3.2 `source`: byte reading, `0xFF` as EOF, NUL handling, logical-line assembly with
       continuation, `file:line` attribution (last physical line), the three comment forms,
       open-quote handling; verify a table of input byte strings → logical lines and locations
       taken from recorded entries, and that an unterminated `/*` yields the contract's error

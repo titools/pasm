@@ -179,6 +179,11 @@ impl Diagnostics {
         self.errors > 0
     }
 
+    /// Every recorded diagnostic, in order (for tests and the final report).
+    pub fn items(&self) -> &[Diagnostic] {
+        &self.items
+    }
+
     /// The diagnostics that `Report()` prints for `pass`, in order, as the
     /// exact stdout and stderr byte streams.
     pub fn rendered_for_pass(&self, pass: u8) -> (Vec<u8>, Vec<u8>) {

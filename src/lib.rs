@@ -6,5 +6,6 @@
 #![forbid(unsafe_code)]
 
 pub mod diag;
+pub mod source;
 
 pub use diag::{Diagnostic, Diagnostics, Level, Location};
