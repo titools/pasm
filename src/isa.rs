@@ -43,6 +43,22 @@ pub enum Field {
 }
 
 impl Field {
+    /// The `FIELDTYPE_*` numeric value (`pru_ins.h` 79–86) — the encoder
+    /// shifts it into the word's field bits directly, exactly like the C.
+    #[must_use]
+    pub const fn bits(self) -> u32 {
+        match self {
+            Self::B0 => 0,
+            Self::B1 => 1,
+            Self::B2 => 2,
+            Self::B3 => 3,
+            Self::W0 => 4,
+            Self::W1 => 5,
+            Self::W2 => 6,
+            Self::Full => 7,
+        }
+    }
+
     /// The width/offset → `FIELDTYPE` mapping that ends `GetRegister`
     /// (`pasmop.c` 1746–1768).
     #[must_use]

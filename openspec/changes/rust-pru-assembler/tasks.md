@@ -122,7 +122,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
 - [x] 3.9 `isa` operands: `Rn`, `.b/.w/.t` fields, `Cn`, `Bn`, `#imm`, `*Rn`, `&rN`, ranges by
       position, silently accepted forms; verify one table-driven test per operand class with
       emitted words recorded from the oracle
-- [ ] 3.10 `isa` encoding: arithmetic (`Op − 1`), `LDI`, `MOV`→`AND`/`LDI`, `MVIx`, `CLR/SET/
+- [x] 3.10 `isa` encoding: arithmetic (`Op − 1`), `LDI`, `MOV`→`AND`/`LDI`, `MVIx`, `CLR/SET/
 NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick branches
       (relative to own address), multi-word `ZERO`/`SLP`/`MOV`, the `0xFFFFFFFF` filler;
       verify every "Verified example" word in `porting-notes/pasmop.md` and

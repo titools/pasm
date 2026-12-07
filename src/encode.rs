@@ -1,0 +1,2107 @@
+//! The encoder — the port of `ProcessOp` (`pasmop.c` 250–1618).
+//!
+//! One hand-written `match` over the mnemonic index, with the C's `goto`
+//! tails as functions: `parse_arithmetic`/`code_arithmetic`, `code_mvi`,
+//! `code_mvi_plus`, `code_xfr`, `code_jal`/`code_jmp`, `code_loop`,
+//! `code_qb`. There are no encoding tables: every constant, shift and check
+//! is spelled out, exactly like the C.
+//!
+//! Word emission goes through the `emit` callback — one call per `GenOp`, so
+//! the multi-word forms (`SLP`, `MOV` 32-bit, V1 `ZERO`) emit in the C's
+//! order.
+
+#![forbid(unsafe_code)]
+
+use crate::diag::{Diagnostics, Level, Location};
+use crate::expr::{Endianness, LabelLookup};
+use crate::isa::ArgType;
+use crate::isa::Field;
+use crate::isa::OP_ADD;
+use crate::isa::PruArg;
+use crate::isa::TokenType;
+use crate::isa::check_opcode;
+use crate::isa::check_token_type;
+use crate::isa::get_constant;
+use crate::isa::get_im_value;
+use crate::isa::get_jmp_offset;
+use crate::isa::get_loop_offset;
+use crate::isa::get_r0offset;
+use crate::isa::get_register;
+use crate::isa::offset2_reg;
+
+/// `OP_NOT` (`pru_ins.h` 110): the arithmetic group's 2-or-3-operand member.
+const OP_NOT: usize = 12;
+/// `OP_CLR` (`pru_ins.h` 115).
+const OP_CLR: usize = 15;
+/// `OP_SET` (`pru_ins.h` 116).
+const OP_SET: usize = 16;
+/// `OP_LMBD` (`pru_ins.h` 141).
+const OP_LMBD: usize = 35;
+/// `OP_MOV` (`pru_ins.h` 145).
+const OP_MOV: usize = 39;
+/// `OP_MVIB` (`pru_ins.h` 146).
+const OP_MVIB: usize = 40;
+/// `OP_MVIW` (`pru_ins.h` 147).
+const OP_MVIW: usize = 41;
+/// `OP_MVID` (`pru_ins.h` 148).
+const OP_MVID: usize = 42;
+/// `OP_SCAN` (`pru_ins.h` 149).
+const OP_SCAN: usize = 43;
+/// `OP_SLP` (`pru_ins.h` 151).
+const OP_SLP: usize = 45;
+/// `OP_RET` (`pru_ins.h` 152).
+const OP_RET: usize = 46;
+/// `OP_ZERO` (`pru_ins.h` 153).
+const OP_ZERO: usize = 47;
+/// `OP_FILL` (`pru_ins.h` 154).
+const OP_FILL: usize = 48;
+/// `OP_XIN` (`pru_ins.h` 155).
+const OP_XIN: usize = 49;
+/// `OP_XOUT` (`pru_ins.h` 156).
+const OP_XOUT: usize = 50;
+/// `OP_XCHG` (`pru_ins.h` 157).
+const OP_XCHG: usize = 51;
+/// `OP_SXIN` (`pru_ins.h` 158).
+const OP_SXIN: usize = 52;
+/// `OP_SXOUT` (`pru_ins.h` 159).
+const OP_SXOUT: usize = 53;
+/// `OP_SXCHG` (`pru_ins.h` 160).
+const OP_SXCHG: usize = 54;
+/// `OP_LOOP` (`pru_ins.h` 161).
+const OP_LOOP: usize = 55;
+/// `OP_ILOOP` (`pru_ins.h` 162).
+const OP_ILOOP: usize = 56;
+/// `OP_NOP0` (`pru_ins.h` 163): the start of the NOP block.
+const OP_NOP0: usize = 57;
+/// `OP_NOPF` (`pru_ins.h` 178): the end of the NOP block.
+const OP_NOPF: usize = 72;
+/// `OP_AND` — `MOV`/`MVIx` register forms rewrite to it (`pasmop.c` 519).
+const OP_AND: usize = 9;
+
+/// The per-instruction environment `ProcessOp` reads from the globals:
+/// `Core`, `OPTION_BIGENDIAN`, `Pass`, `CodeOffset` and the `.setcallreg`
+/// state (`RetRegValue`/`RetRegField`, `pasm.h` 149–150).
+#[expect(
+    missing_debug_implementations,
+    reason = "holds a closure reference; there is nothing to debug-print"
+)]
+pub struct OpEnv<'a> {
+    /// The `-V#` target: 0 = V0 … 3 = V3.
+    pub core: u8,
+    /// `-E`.
+    pub endianness: Endianness,
+    /// 1 or 2.
+    pub pass: u8,
+    /// `CodeOffset` at this instruction — branch offsets are relative to it.
+    pub code_offset: u32,
+    /// `RetRegValue`.
+    pub ret_reg_value: u32,
+    /// `RetRegField`.
+    pub ret_reg_field: Field,
+    /// The label/equate lookup `Expression` consults.
+    pub lookup: &'a LabelLookup<'a>,
+}
+
+/// Reports `message` at `location` — the `Report(); return 0;` pair.
+fn fail(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) {
+    diags.report(pass, Level::Error, Some(location.clone()), message);
+}
+
+/// The token text of `terms[i]`, losslessly — terms are ASCII in practice,
+/// and only `check_*`/`get_*` read them.
+fn term(terms: &[Vec<u8>], i: usize) -> String {
+    String::from_utf8_lossy(&terms[i]).into_owned()
+}
+
+/// `ProcessOp` (`pasmop.c` 250–1618). Returns false when the line failed;
+/// the caller then emits the `0xFFFFFFFF` filler.
+///
+/// Every error is reported through `diags`; words reach the caller through
+/// `emit`, one `GenOp` per call.
+#[expect(
+    clippy::too_many_lines,
+    reason = "one-to-one with the C's single 1368-line switch"
+)]
+pub fn process_op(
+    env: &OpEnv<'_>,
+    terms: &[Vec<u8>],
+    location: &Location,
+    diags: &mut Diagnostics,
+    emit: &mut dyn FnMut(u32),
+) -> bool {
+    let op = check_opcode(&term(terms, 0));
+    if op == 0 {
+        fail(diags, env.pass, location, "Invalid opcode".to_owned());
+        return false;
+    }
+    let term_cnt = terms.len();
+    let loc = location;
+    let pass = env.pass;
+    let mut inst = [PruArg::default(); 4];
+
+    match op {
+        OP_NOT => {
+            if !(3..=4).contains(&term_cnt) {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 or 3 operands on NOT".to_owned(),
+                );
+                return false;
+            }
+            if !parse_arithmetic(env, terms, term_cnt, &mut inst, loc, diags) {
+                return false;
+            }
+            code_arithmetic(env, op, &inst, emit);
+            true
+        }
+        // OP_ADD..OP_MAX (1..14), LMBD, NOP0..NOPF.
+        1..=14 | OP_LMBD | OP_NOP0..=OP_NOPF => {
+            if op == OP_LMBD && env.core < 1 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if (OP_NOP0..=OP_NOPF).contains(&op) && env.core < 3 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 4 {
+                fail(diags, pass, loc, "Expected 3 operands".to_owned());
+                return false;
+            }
+            if !parse_arithmetic(env, terms, term_cnt, &mut inst, loc, diags) {
+                return false;
+            }
+            code_arithmetic(env, op, &inst, emit);
+            true
+        }
+        OP_CLR | OP_SET => {
+            // CLR/SET keep their own opcode; only the operand layout is
+            // "arithmetic".
+            if !(2..=4).contains(&term_cnt) {
+                fail(diags, pass, loc, "Expected 1 to 3 operands".to_owned());
+                return false;
+            }
+            if term_cnt == 4 {
+                if !parse_arithmetic(env, terms, term_cnt, &mut inst, loc, diags) {
+                    return false;
+                }
+            } else if term_cnt == 2 {
+                // "OPCODE Rdst.Tnn"
+                inst[0] =
+                    match get_register(&term(terms, 1), 1, true, 0, env.core, pass, loc, diags) {
+                        Some(arg) => arg,
+                        None => return false,
+                    };
+                if inst[0].ty != ArgType::RegisterBit {
+                    fail(
+                        diags,
+                        pass,
+                        loc,
+                        "Single operand mode must specify .T field".to_owned(),
+                    );
+                    return false;
+                }
+                // 2nd arg = 1st arg, move bit# to 3rd arg.
+                inst[0].ty = ArgType::Register;
+                inst[1] = inst[0];
+                inst[2] = PruArg {
+                    ty: ArgType::Immediate,
+                    value: u32::from(inst[0].bit.unwrap_or(0)),
+                    field: Field::B0,
+                    bit: None,
+                };
+            } else {
+                // "OPCODE Rdst, Rsrc.Tnn" and "OPCODE Rdst, OP(255)".
+                inst[0] =
+                    match get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags) {
+                        Some(arg) => arg,
+                        None => return false,
+                    };
+                if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                    inst[1] =
+                        match get_register(&term(terms, 2), 2, true, 0, env.core, pass, loc, diags)
+                        {
+                            Some(arg) => arg,
+                            None => return false,
+                        };
+                } else {
+                    inst[1] = match get_im_value(
+                        &term(terms, 2),
+                        2,
+                        0,
+                        31,
+                        pass,
+                        loc,
+                        diags,
+                        env.lookup,
+                        env.endianness,
+                    ) {
+                        Some(arg) => arg,
+                        None => return false,
+                    };
+                }
+                // Patch up the args to the standard arithmetic form.
+                if inst[1].ty == ArgType::RegisterBit {
+                    inst[1].ty = ArgType::Register;
+                    inst[2] = PruArg {
+                        ty: ArgType::Immediate,
+                        value: u32::from(inst[1].bit.unwrap_or(0)),
+                        field: Field::B0,
+                        bit: None,
+                    };
+                } else {
+                    // The 2nd arg is OP(255): 3rd = 2nd, 2nd = 1st.
+                    inst[2] = inst[1];
+                    inst[1] = inst[0];
+                }
+            }
+            code_arithmetic(env, op, &inst, emit);
+            true
+        }
+        17 => {
+            // OP_LDI
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let Some(dst) = dst else { return false };
+            let imm = get_im_value(
+                &term(terms, 2),
+                2,
+                0,
+                65535,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(imm) = imm else { return false };
+            let opcode = 0x24u32 << 24 | dst.value | dst.field.bits() << 5 | imm.value << 8;
+            emit(opcode);
+            true
+        }
+        OP_MOV => {
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            // If the second term is not reg, treat similar to LDI.
+            if !check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+                let Some(dst) = dst else { return false };
+                let max = match dst.field {
+                    Field::B0 | Field::B1 | Field::B2 | Field::B3 => 255,
+                    Field::W0 | Field::W1 | Field::W2 => 65535,
+                    Field::Full => u32::MAX,
+                };
+                let imm = get_im_value(
+                    &term(terms, 2),
+                    2,
+                    0,
+                    max,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                );
+                let Some(imm) = imm else { return false };
+                let mut dst_field = dst.field;
+                let mut imm_value = imm.value;
+                // A 32-bit destination with a big value: the upper half
+                // first, then the low half.
+                if dst.field == Field::Full && imm.value > 0xFFFF {
+                    emit(
+                        0x24u32 << 24 | dst.value | Field::W2.bits() << 5 | (imm.value >> 16) << 8,
+                    );
+                    dst_field = Field::W0;
+                    imm_value &= 0xFFFF;
+                }
+                emit(0x24u32 << 24 | dst.value | dst_field.bits() << 5 | imm_value << 8);
+                return true;
+            }
+            // Register to register: code as an AND.
+            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let Some(dst) = dst else { return false };
+            let src = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            let Some(src) = src else { return false };
+            inst[0] = dst;
+            inst[1] = src;
+            inst[2] = src;
+            code_arithmetic(env, OP_AND, &inst, emit);
+            true
+        }
+        OP_SCAN => {
+            if env.core != 1 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            inst[0] = match get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags) {
+                Some(arg) => arg,
+                None => return false,
+            };
+            if inst[0].field != Field::Full {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Register fields not allowed on operand 1".to_owned(),
+                );
+                return false;
+            }
+            // SCAN copies R0 to R1.
+            inst[1] = inst[0];
+            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                inst[2] =
+                    match get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags) {
+                        Some(arg) => arg,
+                        None => return false,
+                    };
+            } else {
+                inst[2] = match get_im_value(
+                    &term(terms, 2),
+                    2,
+                    0,
+                    255,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                ) {
+                    Some(arg) => arg,
+                    None => return false,
+                };
+            }
+            code_arithmetic(env, op, &inst, emit);
+            true
+        }
+        OP_MVIB | OP_MVIW | OP_MVID => code_mvi(env, op, terms, term_cnt, loc, diags, emit),
+        44 => {
+            // OP_HALT
+            if env.core < 1 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 1 {
+                fail(diags, pass, loc, "Expected no operands".to_owned());
+                return false;
+            }
+            emit(0x15u32 << 25);
+            true
+        }
+        OP_SLP => {
+            if env.core < 1 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 2 {
+                fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                return false;
+            }
+            let imm = get_im_value(
+                &term(terms, 1),
+                1,
+                0,
+                1,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(imm) = imm else { return false };
+            emit(0x1Fu32 << 25 | imm.value << 23);
+            // V1/V2 append the second word; V3 encodes it in one.
+            if env.core < 3 {
+                emit(0x8u32 << 25);
+            }
+            true
+        }
+        // SBBO(20)/LBBO(18)/SBCO(21)/LBCO(19): the burst group.
+        18..=21 => {
+            let opcode = match op {
+                20 => 0xEu32 << 28, // SBBO
+                18 => 0xFu32 << 28, // LBBO
+                21 => 0x8u32 << 28, // SBCO
+                _ => 0x9u32 << 28,  // LBCO
+            };
+            code_burst(
+                env, op, opcode, terms, term_cnt, &mut inst, loc, diags, emit,
+            )
+        }
+        OP_SXIN | OP_SXOUT | OP_SXCHG | OP_XIN | OP_XOUT | OP_XCHG => {
+            let mut opcode = match op {
+                OP_SXIN => (0x5Du32 << 23) | (1 << 14),
+                OP_SXOUT => (0x5Eu32 << 23) | (1 << 14),
+                OP_SXCHG => (0x5Fu32 << 23) | (1 << 14),
+                OP_XIN => 0x5Du32 << 23,
+                OP_XOUT => 0x5Eu32 << 23,
+                _ => 0x5Fu32 << 23,
+            };
+            // The Sx forms are V3-gated on top of the shared V2 gate.
+            if matches!(op, OP_SXIN | OP_SXOUT | OP_SXCHG) && env.core < 3 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if env.core < 2 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 4 {
+                fail(diags, pass, loc, "Expected 3 operands".to_owned());
+                return false;
+            }
+            let id = get_im_value(
+                &term(terms, 1),
+                1,
+                0,
+                253,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(id) = id else { return false };
+            inst[0] = id;
+            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+                let Some(arg) = arg else { return false };
+                if arg.value == 31 {
+                    fail(diags, pass, loc, "Operand 2 R31 is illegal".to_owned());
+                    return false;
+                }
+                inst[1] = arg;
+            } else {
+                let arg = get_im_value(
+                    &term(terms, 2),
+                    2,
+                    0,
+                    123,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                );
+                let Some(arg) = arg else { return false };
+                inst[1] = arg;
+            }
+            if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+                let arg = get_r0offset(&term(terms, 3), 3, pass, loc, diags);
+                let Some(arg) = arg else { return false };
+                inst[2] = arg;
+            } else {
+                let arg = get_im_value(
+                    &term(terms, 3),
+                    3,
+                    1,
+                    124,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                );
+                let Some(arg) = arg else { return false };
+                inst[2] = arg;
+            }
+            // A register destination: the number in bits 4:0 plus the
+            // byte-offset bits from its field.
+            if inst[1].ty == ArgType::Immediate {
+                opcode |= (inst[1].value >> 2) & 0x1F;
+                opcode |= (inst[1].value & 3) << 5;
+            } else {
+                opcode |= inst[1].value;
+                opcode |= byte_offset_bits(inst[1], env.endianness);
+            }
+            opcode |= inst[0].value << 15;
+            let count = if inst[2].ty == ArgType::R0Byte {
+                inst[2].value + 124
+            } else {
+                inst[2].value.wrapping_sub(1)
+            };
+            opcode |= count << 7;
+            emit(opcode);
+            true
+        }
+        22 => {
+            // OP_LFC — V0 only.
+            if env.core != 0 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let Some(dst) = dst else { return false };
+            let imm = get_im_value(
+                &term(terms, 2),
+                2,
+                0,
+                255,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(imm) = imm else { return false };
+            emit(0xBu32 << 28 | dst.value | dst.field.bits() << 5 | imm.value << 8 | 1 << 24);
+            true
+        }
+        23 => {
+            // OP_STC — V0 only.
+            if env.core != 0 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 3 && term_cnt != 4 {
+                fail(diags, pass, loc, "Expected 2 or 3 operands".to_owned());
+                return false;
+            }
+            let src = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let Some(src) = src else { return false };
+            inst[0] = src;
+            let imm = get_im_value(
+                &term(terms, 2),
+                2,
+                0,
+                255,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(imm) = imm else { return false };
+            inst[1] = imm;
+            if term_cnt == 4 {
+                if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+                    let arg =
+                        get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+                    let Some(arg) = arg else { return false };
+                    inst[2] = arg;
+                } else {
+                    let arg = get_im_value(
+                        &term(terms, 3),
+                        3,
+                        0,
+                        255,
+                        pass,
+                        loc,
+                        diags,
+                        env.lookup,
+                        env.endianness,
+                    );
+                    let Some(arg) = arg else { return false };
+                    inst[2] = arg;
+                }
+            }
+            let mut opcode =
+                0xAu32 << 28 | inst[0].value | inst[0].field.bits() << 5 | inst[1].value << 8;
+            if term_cnt == 4 {
+                if inst[2].ty == ArgType::Register {
+                    opcode |= inst[2].value << 16 | inst[2].field.bits() << 21;
+                } else {
+                    opcode |= inst[2].value << 16 | 1 << 24;
+                }
+            } else if inst[0].field == Field::Full {
+                // A 32-bit source contributes its 8 MS bits.
+                opcode |= inst[0].value << 16 | Field::B3.bits() << 21;
+            } else {
+                // Less than 32 bits: clear the 8 MS bits via #0.
+                opcode |= 1 << 24;
+            }
+            emit(opcode);
+            true
+        }
+        24 => {
+            // OP_JAL
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let Some(dst) = dst else { return false };
+            inst[0] = dst;
+            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+                let Some(arg) = arg else { return false };
+                inst[1] = arg;
+            } else {
+                let arg = get_im_value(
+                    &term(terms, 2),
+                    2,
+                    0,
+                    65535,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                );
+                let Some(arg) = arg else { return false };
+                inst[1] = arg;
+            }
+            code_jal(&inst, emit);
+            true
+        }
+        OP_RET => {
+            if term_cnt != 1 {
+                fail(diags, pass, loc, "Expected no operands".to_owned());
+                return false;
+            }
+            inst[1] = PruArg {
+                ty: ArgType::Register,
+                value: env.ret_reg_value,
+                field: env.ret_reg_field,
+                bit: None,
+            };
+            code_jmp(&inst, emit);
+            true
+        }
+        25 | 36 => {
+            // OP_JMP | OP_CALL
+            if term_cnt != 2 {
+                fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                return false;
+            }
+            if check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
+                let arg = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+                let Some(arg) = arg else { return false };
+                inst[1] = arg;
+            } else {
+                let arg = get_im_value(
+                    &term(terms, 1),
+                    1,
+                    0,
+                    65535,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                );
+                let Some(arg) = arg else { return false };
+                inst[1] = arg;
+            }
+            if op == 36 {
+                // OP_CALL: JAL with the return register as destination.
+                inst[0] = PruArg {
+                    ty: ArgType::Register,
+                    value: env.ret_reg_value,
+                    field: env.ret_reg_field,
+                    bit: None,
+                };
+                code_jal(&inst, emit);
+            } else {
+                code_jmp(&inst, emit);
+            }
+            true
+        }
+        OP_ILOOP | OP_LOOP => {
+            let mut opcode = 3u32 << 28;
+            if op == OP_ILOOP {
+                opcode |= 1 << 15;
+            }
+            if env.core < 3 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            let off = get_loop_offset(
+                &term(terms, 1),
+                1,
+                env.code_offset,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(off) = off else { return false };
+            inst[0] = off;
+            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+                let Some(arg) = arg else { return false };
+                inst[1] = arg;
+            } else {
+                let arg = get_im_value(
+                    &term(terms, 2),
+                    2,
+                    0,
+                    256,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                );
+                let Some(arg) = arg else { return false };
+                if arg.value == 0 {
+                    fail(diags, pass, loc, "Null loop count".to_owned());
+                    return false;
+                }
+                inst[1] = arg;
+            }
+            opcode |= inst[0].value & 0xFF;
+            if inst[1].ty == ArgType::Register {
+                opcode |= inst[1].value << 16 | inst[1].field.bits() << 21;
+            } else {
+                opcode |= (inst[1].value - 1) << 16 | 1 << 24;
+            }
+            emit(opcode);
+            true
+        }
+        // QBGT/QBLT/QBEQ/QBGE/QBLE/QBNE: 26..31.
+        26..=31 => {
+            let opcode = match op {
+                26 => 0xCu32 << 27, // QBGT
+                27 => 0x9u32 << 27, // QBLT
+                28 => 0xAu32 << 27, // QBEQ
+                29 => 0xEu32 << 27, // QBGE
+                30 => 0xBu32 << 27, // QBLE
+                _ => 0xDu32 << 27,  // QBNE
+            };
+            if term_cnt != 4 {
+                fail(diags, pass, loc, "Expected 3 operands".to_owned());
+                return false;
+            }
+            let off = get_jmp_offset(
+                &term(terms, 1),
+                1,
+                env.code_offset,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(off) = off else { return false };
+            inst[0] = off;
+            let left = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            let Some(left) = left else { return false };
+            inst[1] = left;
+            if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+                let arg = get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+                let Some(arg) = arg else { return false };
+                inst[2] = arg;
+            } else {
+                let arg = get_im_value(
+                    &term(terms, 3),
+                    3,
+                    0,
+                    255,
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                );
+                let Some(arg) = arg else { return false };
+                inst[2] = arg;
+            }
+            code_qb(opcode, &inst, emit);
+            true
+        }
+        32 => {
+            // OP_QBA
+            if term_cnt != 2 {
+                fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                return false;
+            }
+            let off = get_jmp_offset(
+                &term(terms, 1),
+                1,
+                env.code_offset,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(off) = off else { return false };
+            inst[0] = off;
+            let mut opcode = 0xFu32 << 27;
+            opcode |= inst[0].value & 0xFF;
+            opcode |= (inst[0].value & 0x300) << 17;
+            opcode |= 1 << 24;
+            emit(opcode);
+            true
+        }
+        33 | 34 => {
+            // OP_QBBS | OP_QBBC
+            let opcode = if op == 33 {
+                0x1Au32 << 27
+            } else {
+                0x19u32 << 27
+            };
+            if term_cnt != 3 && term_cnt != 4 {
+                fail(diags, pass, loc, "Expected 2 to 3 operands".to_owned());
+                return false;
+            }
+            let off = get_jmp_offset(
+                &term(terms, 1),
+                1,
+                env.code_offset,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(off) = off else { return false };
+            inst[0] = off;
+            let test = get_register(&term(terms, 2), 2, true, 0, env.core, pass, loc, diags);
+            let Some(test) = test else { return false };
+            inst[1] = test;
+            if !bittest_tail(env, terms, term_cnt, &mut inst, loc, diags, 3) {
+                return false;
+            }
+            code_qb(opcode, &inst, emit);
+            true
+        }
+        37 | 38 => {
+            // OP_WBC | OP_WBS
+            let opcode = if op == 37 {
+                0x1Au32 << 27
+            } else {
+                0x19u32 << 27
+            };
+            if !(2..=3).contains(&term_cnt) {
+                fail(diags, pass, loc, "Expected 1 to 2 operands".to_owned());
+                return false;
+            }
+            // WBC/WBS force a zero offset.
+            inst[0] = PruArg {
+                ty: ArgType::Offset,
+                value: 0,
+                field: Field::B0,
+                bit: None,
+            };
+            let test = get_register(&term(terms, 1), 1, true, 0, env.core, pass, loc, diags);
+            let Some(test) = test else { return false };
+            inst[1] = test;
+            if !bittest_tail(env, terms, term_cnt, &mut inst, loc, diags, 2) {
+                return false;
+            }
+            code_qb(opcode, &inst, emit);
+            true
+        }
+        OP_FILL => {
+            if env.core < 2 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            let start = get_im_value(
+                &term(terms, 1),
+                1,
+                0,
+                123,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(start) = start else { return false };
+            let len = get_im_value(
+                &term(terms, 2),
+                2,
+                0,
+                124,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(len) = len else { return false };
+            if start.value + len.value > 124 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Length exceeds register file length".to_owned(),
+                );
+                return false;
+            }
+            if len.value == 0 {
+                fail(diags, pass, loc, "Zero length fill".to_owned());
+                return false;
+            }
+            // Implement with XIN.
+            emit(
+                0x5Du32 << 23
+                    | (start.value >> 2) & 0x1F
+                    | (start.value & 3) << 5
+                    | 254 << 15
+                    | (len.value - 1) << 7,
+            );
+            true
+        }
+        OP_ZERO => {
+            if env.core < 1 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            let start = get_im_value(
+                &term(terms, 1),
+                1,
+                0,
+                123,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(start) = start else { return false };
+            let len = get_im_value(
+                &term(terms, 2),
+                2,
+                0,
+                124,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(len) = len else { return false };
+            if start.value + len.value > 124 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Clear length exceeds register file length".to_owned(),
+                );
+                return false;
+            }
+            if len.value == 0 {
+                fail(diags, pass, loc, "Zero length clear".to_owned());
+                return false;
+            }
+            if env.core >= 2 {
+                // Implement with XIN.
+                emit(
+                    0x5Du32 << 23
+                        | (start.value >> 2) & 0x1F
+                        | (start.value & 3) << 5
+                        | 255 << 15
+                        | (len.value - 1) << 7,
+                );
+                return true;
+            }
+            // V1: LDI 0 over the widest fitting field until done.
+            let mut start = start.value;
+            let mut len = len.value;
+            while len > 0 {
+                let reg = start / 4;
+                let (field, size) = zero_field(start & 3, len, env.endianness);
+                start += size;
+                len -= size;
+                emit(0x24u32 << 24 | reg | field.bits() << 5);
+            }
+            true
+        }
+        _ => {
+            fail(diags, pass, loc, "Invalid opcode".to_owned());
+            false
+        }
+    }
+}
+
+/// `PARSE_ARITHMETIC` (`pasmop.c` 313–335): three register/immediate
+/// operands; a 3-term line (only `NOT`) leaves the third at `#0`.
+fn parse_arithmetic(
+    env: &OpEnv<'_>,
+    terms: &[Vec<u8>],
+    term_cnt: usize,
+    inst: &mut [PruArg; 4],
+    loc: &Location,
+    diags: &mut Diagnostics,
+) -> bool {
+    let dst = get_register(&term(terms, 1), 1, false, 0, env.core, env.pass, loc, diags);
+    let Some(dst) = dst else { return false };
+    inst[0] = dst;
+    let src = get_register(&term(terms, 2), 2, false, 0, env.core, env.pass, loc, diags);
+    let Some(src) = src else { return false };
+    inst[1] = src;
+    if term_cnt == 4 {
+        if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+            let arg = get_register(&term(terms, 3), 3, false, 0, env.core, env.pass, loc, diags);
+            let Some(arg) = arg else { return false };
+            inst[2] = arg;
+        } else {
+            let arg = get_im_value(
+                &term(terms, 3),
+                3,
+                0,
+                255,
+                env.pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(arg) = arg else { return false };
+            inst[2] = arg;
+        }
+    } else {
+        inst[2] = PruArg {
+            ty: ArgType::Immediate,
+            value: 0,
+            field: Field::B0,
+            bit: None,
+        };
+    }
+    true
+}
+
+/// `CODE_ARITHMETIC` (`pasmop.c` 338–360): the shared ALU word.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "op is a CheckOpcode index, at most OP_MAXIDX (72)"
+)]
+#[expect(
+    clippy::as_conversions,
+    reason = "the same bounded index casts, documented above"
+)]
+fn code_arithmetic(env: &OpEnv<'_>, op: usize, inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
+    let _ = env;
+    let op_index = op as u32;
+    let opcode = if (OP_NOP0..=OP_NOPF).contains(&op) {
+        (0x50u32 + op_index - OP_NOP0 as u32) << 25
+    } else if op == OP_LMBD {
+        0x13u32 << 25
+    } else if op == OP_SCAN {
+        0x14u32 << 25
+    } else {
+        op_index.wrapping_sub(OP_ADD as u32) << 25
+    };
+    let mut opcode = opcode
+        | inst[0].value
+        | inst[0].field.bits() << 5
+        | inst[1].value << 8
+        | inst[1].field.bits() << 13;
+    if inst[2].ty == ArgType::Register {
+        opcode |= inst[2].value << 16 | inst[2].field.bits() << 21;
+    } else {
+        opcode |= inst[2].value << 16 | 1 << 24;
+    }
+    emit(opcode);
+}
+
+/// The `CODE_MVI`/`CODE_MVI_PLUS` pair (`pasmop.c` 568–731): the register
+/// form (rewritten to `AND`, V1+) and the pointer form (V2+).
+#[expect(
+    clippy::too_many_lines,
+    reason = "one-to-one with the CODE_MVI/CODE_MVI_PLUS pair"
+)]
+fn code_mvi(
+    env: &OpEnv<'_>,
+    op: usize,
+    terms: &[Vec<u8>],
+    term_cnt: usize,
+    loc: &Location,
+    diags: &mut Diagnostics,
+    emit: &mut dyn FnMut(u32),
+) -> bool {
+    let size: u32 = match op {
+        OP_MVIB => 1,
+        OP_MVIW => 2,
+        _ => 4, // OP_MVID
+    };
+    let pass = env.pass;
+    if env.core < 1 {
+        fail(
+            diags,
+            pass,
+            loc,
+            "Instruction illegal with specified core version".to_owned(),
+        );
+        return false;
+    }
+    if term_cnt == 4 {
+        fail(
+            diags,
+            pass,
+            loc,
+            "3 operand mode not supported on this core".to_owned(),
+        );
+        return false;
+    }
+    if term_cnt != 3 {
+        fail(diags, pass, loc, "Expected 2 operands".to_owned());
+        return false;
+    }
+    let mut inst = [PruArg::default(); 4];
+    let mut simple = true;
+    for i in 1..=2usize {
+        // Params must be a register in this version.
+        let argtype = check_token_type(&term(terms, i));
+        if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
+            // `*&addr`: an immediate register-file address.
+            let num = u32::try_from(i).unwrap_or(0); // i is the 1..=2 loop counter
+            let addr = get_im_value(
+                &term(terms, i)[1..],
+                num,
+                0,
+                127,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(addr) = addr else { return false };
+            let arg = offset2_reg(num, addr.value, size, env.endianness, pass, loc, diags);
+            let Some(arg) = arg else { return false };
+            inst[i - 1] = arg;
+        } else if argtype.bits() == TokenType::REG_BASE.bits() {
+            let num = u32::try_from(i).unwrap_or(0); // i is the 1..=2 loop counter
+            let arg = get_register(&term(terms, i), num, false, 0, env.core, pass, loc, diags);
+            let Some(arg) = arg else { return false };
+            inst[i - 1] = arg;
+        } else {
+            // The C falls through to CODE_MVI_PLUS, which re-parses both
+            // operands from scratch.
+            simple = false;
+            break;
+        }
+    }
+    if simple {
+        // Arg[1] must not be larger than the move size.
+        if size == 1 && inst[1].ty == ArgType::Register {
+            inst[1].field = match inst[1].field {
+                Field::W0 | Field::Full => Field::B0,
+                Field::W2 => Field::B2,
+                other => other,
+            };
+        } else if size == 2 && inst[1].ty == ArgType::Register && inst[1].field == Field::Full {
+            inst[1].field = Field::W0;
+        }
+        // Code as an AND.
+        inst[2] = inst[1];
+        code_arithmetic(env, OP_AND, &inst, emit);
+        return true;
+    }
+
+    // CODE_MVI_PLUS.
+    if env.core < 2 {
+        fail(
+            diags,
+            pass,
+            loc,
+            "This form of MVIx illegal with specified core version".to_owned(),
+        );
+        return false;
+    }
+    let mut itype = 0u32;
+    let argtype = check_token_type(&term(terms, 1));
+    let mut term_c = 0u8;
+    let mut idx = 0usize;
+    if argtype.contains(TokenType::REG_PTR) && !argtype.contains(TokenType::REG_ADDR) {
+        itype = 4;
+        idx = 1;
+        if argtype.contains(TokenType::REG_POSTINC) {
+            itype = 8;
+            term_c = b'+';
+        } else if argtype.contains(TokenType::REG_PREDEC) {
+            itype = 12;
+            idx = 3;
+        }
+    }
+    if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
+        let addr = get_im_value(
+            &term(terms, 1)[1..],
+            1,
+            0,
+            127,
+            pass,
+            loc,
+            diags,
+            env.lookup,
+            env.endianness,
+        );
+        let Some(addr) = addr else { return false };
+        let arg = offset2_reg(1, addr.value, size, env.endianness, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        inst[0] = arg;
+    } else {
+        let arg = get_register(
+            &term(terms, 1)[idx..],
+            1,
+            false,
+            term_c,
+            env.core,
+            pass,
+            loc,
+            diags,
+        );
+        let Some(arg) = arg else { return false };
+        inst[0] = arg;
+    }
+
+    let argtype = check_token_type(&term(terms, 2));
+    term_c = 0;
+    idx = 0;
+    if argtype.contains(TokenType::REG_PTR) && !argtype.contains(TokenType::REG_ADDR) {
+        itype += 1;
+        idx = 1;
+        if argtype.contains(TokenType::REG_POSTINC) {
+            itype += 1;
+            term_c = b'+';
+        } else if argtype.contains(TokenType::REG_PREDEC) {
+            itype += 2;
+            idx = 3;
+        }
+    }
+    if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
+        let addr = get_im_value(
+            &term(terms, 2)[1..],
+            2,
+            0,
+            127,
+            pass,
+            loc,
+            diags,
+            env.lookup,
+            env.endianness,
+        );
+        let Some(addr) = addr else { return false };
+        let arg = offset2_reg(2, addr.value, size, env.endianness, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        inst[1] = arg;
+    } else {
+        let arg = get_register(
+            &term(terms, 2)[idx..],
+            2,
+            false,
+            term_c,
+            env.core,
+            pass,
+            loc,
+            diags,
+        );
+        let Some(arg) = arg else { return false };
+        inst[1] = arg;
+    }
+
+    if term_cnt == 4 {
+        let arg = get_r0offset(&term(terms, 3), 3, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        inst[2] = arg;
+    }
+
+    // Validate pointers are R1.b0 to R1.b3.
+    if (itype >= 4 && (inst[0].value != 1 || inst[0].field.bits() > Field::B3.bits()))
+        || (!itype.is_multiple_of(4)
+            && (inst[1].value != 1 || inst[1].field.bits() > Field::B3.bits()))
+    {
+        fail(
+            diags,
+            pass,
+            loc,
+            "RegFile pointers must be R1.b0 through R1.b3".to_owned(),
+        );
+        return false;
+    }
+    if itype == 0 {
+        fail(
+            diags,
+            pass,
+            loc,
+            "No indirection specified (use MOV)".to_owned(),
+        );
+        return false;
+    }
+
+    let mut opcode = 0x16u32 << 25 | itype << 21;
+    if term_cnt == 4 {
+        opcode |= 1 << 20 | inst[2].value << 18;
+    }
+    opcode |= (size / 2) << 16;
+    opcode |= inst[0].value;
+    opcode |= inst[0].field.bits() << 5;
+    opcode |= inst[1].value << 8;
+    opcode |= inst[1].field.bits() << 13;
+    emit(opcode);
+    true
+}
+
+/// `BURST_OPCODE` (`pasmop.c` 773–894): SBBO/LBBO/SBCO/LBCO.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "mirrors the C's BURST_OPCODE goto block"
+)]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one-to-one with BURST_OPCODE's scan-and-pack sequence"
+)]
+fn code_burst(
+    env: &OpEnv<'_>,
+    op: usize,
+    opcode: u32,
+    terms: &[Vec<u8>],
+    term_cnt: usize,
+    inst: &mut [PruArg; 4],
+    loc: &Location,
+    diags: &mut Diagnostics,
+    emit: &mut dyn FnMut(u32),
+) -> bool {
+    let pass = env.pass;
+    if term_cnt != 5 {
+        fail(diags, pass, loc, "Expected 4 operands".to_owned());
+        return false;
+    }
+    if check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
+        let arg = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        inst[0] = arg;
+    } else {
+        let arg = get_im_value(
+            &term(terms, 1),
+            1,
+            0,
+            127,
+            pass,
+            loc,
+            diags,
+            env.lookup,
+            env.endianness,
+        );
+        let Some(arg) = arg else { return false };
+        inst[0] = arg;
+    }
+    if op == 20 || op == 18 {
+        // SBBO/LBBO: the base register, no fields.
+        let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        if arg.field != Field::Full {
+            fail(
+                diags,
+                pass,
+                loc,
+                "Register fields not allowed on operand 2".to_owned(),
+            );
+            return false;
+        }
+        inst[1] = arg;
+    } else {
+        let arg = get_constant(&term(terms, 2), 2, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        inst[1] = arg;
+    }
+    if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+        let arg = get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        inst[2] = arg;
+    } else {
+        let arg = get_im_value(
+            &term(terms, 3),
+            3,
+            0,
+            255,
+            pass,
+            loc,
+            diags,
+            env.lookup,
+            env.endianness,
+        );
+        let Some(arg) = arg else { return false };
+        inst[2] = arg;
+    }
+    if check_token_type(&term(terms, 4)).contains(TokenType::REG_BASE) {
+        let arg = get_r0offset(&term(terms, 4), 4, pass, loc, diags);
+        let Some(arg) = arg else { return false };
+        inst[3] = arg;
+    } else {
+        let arg = get_im_value(
+            &term(terms, 4),
+            4,
+            1,
+            124,
+            pass,
+            loc,
+            diags,
+            env.lookup,
+            env.endianness,
+        );
+        let Some(arg) = arg else { return false };
+        inst[3] = arg;
+    }
+
+    let mut opcode = opcode;
+    if inst[0].ty == ArgType::Immediate {
+        opcode |= (inst[0].value >> 2) & 0x1F;
+        opcode |= (inst[0].value & 3) << 5;
+    } else {
+        opcode |= inst[0].value;
+        opcode |= byte_offset_bits(inst[0], env.endianness);
+    }
+    opcode |= inst[1].value << 8;
+    if inst[2].ty == ArgType::Register {
+        opcode |= inst[2].value << 16 | inst[2].field.bits() << 21;
+    } else {
+        opcode |= inst[2].value << 16 | 1 << 24;
+    }
+    let count = if inst[3].ty == ArgType::R0Byte {
+        inst[3].value + 124
+    } else {
+        inst[3].value.wrapping_sub(1)
+    };
+    opcode |= (count & 0x70) << 21;
+    opcode |= (count & 0x0E) << 12;
+    opcode |= (count & 0x01) << 7;
+    emit(opcode);
+    true
+}
+
+/// The byte-offset bits (6:5) selected from a destination register's field —
+/// the endian remap `pasmop.c` 838–875 (burst) and 969–1008 (XFR) share.
+fn byte_offset_bits(arg: PruArg, endianness: Endianness) -> u32 {
+    if endianness == Endianness::Little {
+        match arg.field {
+            Field::B1 | Field::W1 => 1 << 5,
+            Field::B2 | Field::W2 => 2 << 5,
+            Field::B3 => 3 << 5,
+            _ => 0,
+        }
+    } else {
+        match arg.field {
+            Field::B2 | Field::W1 => 1 << 5,
+            Field::W0 | Field::B1 => 2 << 5,
+            Field::B0 => 3 << 5,
+            _ => 0,
+        }
+    }
+}
+
+/// `CODE_JAL` (`pasmop.c` 1130–1142).
+fn code_jal(inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
+    let mut opcode = 0x11u32 << 25 | inst[0].value | inst[0].field.bits() << 5;
+    if inst[1].ty == ArgType::Register {
+        opcode |= inst[1].value << 16 | inst[1].field.bits() << 21;
+    } else {
+        opcode |= inst[1].value << 8 | 1 << 24;
+    }
+    emit(opcode);
+}
+
+/// `CODE_JMP` (`pasmop.c` 1183–1192).
+fn code_jmp(inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
+    let mut opcode = 0x10u32 << 25;
+    if inst[1].ty == ArgType::Register {
+        opcode |= inst[1].value << 16 | inst[1].field.bits() << 21;
+    } else {
+        opcode |= inst[1].value << 8 | 1 << 24;
+    }
+    emit(opcode);
+}
+
+/// `CODE_QB` (`pasmop.c` 1280–1293): the quick-branch tail.
+fn code_qb(opcode: u32, inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
+    let mut opcode = opcode;
+    opcode |= inst[0].value & 0xFF;
+    opcode |= inst[1].value << 8 | inst[1].field.bits() << 13;
+    if inst[2].ty == ArgType::Register {
+        opcode |= inst[2].value << 16 | inst[2].field.bits() << 21;
+    } else {
+        opcode |= inst[2].value << 16 | 1 << 24;
+    }
+    opcode |= (inst[0].value & 0x300) << 17;
+    emit(opcode);
+}
+
+/// The `.T`-vs-`#bit` tail `QBBS`/`QBBC` and `WBC`/`WBS` share
+/// (`pasmop.c` 1332–1362, 1383–1412): the bit-number term and its position
+/// (`term_idx`) differ between the two.
+fn bittest_tail(
+    env: &OpEnv<'_>,
+    terms: &[Vec<u8>],
+    term_cnt: usize,
+    inst: &mut [PruArg; 4],
+    loc: &Location,
+    diags: &mut Diagnostics,
+    term_idx: usize,
+) -> bool {
+    let pass = env.pass;
+    if term_cnt == term_idx {
+        // "OPCODE …, Rtest.Tnn"
+        if inst[1].ty != ArgType::RegisterBit {
+            fail(
+                diags,
+                pass,
+                loc,
+                "Two operand mode must specify .T field".to_owned(),
+            );
+            return false;
+        }
+        // Move bit# to the next arg.
+        inst[1].ty = ArgType::Register;
+        inst[2] = PruArg {
+            ty: ArgType::Immediate,
+            value: u32::from(inst[1].bit.unwrap_or(0)),
+            field: Field::B0,
+            bit: None,
+        };
+    } else {
+        // "OPCODE …, Rtest, OP(255)"
+        if inst[1].ty != ArgType::Register {
+            fail(
+                diags,
+                pass,
+                loc,
+                "Three operand mode may not use .T field".to_owned(),
+            );
+            return false;
+        }
+        if check_token_type(&term(terms, term_idx)).contains(TokenType::REG_BASE) {
+            let num = u32::try_from(term_idx).unwrap_or(0);
+            let arg = get_register(
+                &term(terms, term_idx),
+                num,
+                false,
+                0,
+                env.core,
+                pass,
+                loc,
+                diags,
+            );
+            let Some(arg) = arg else { return false };
+            inst[2] = arg;
+        } else {
+            let num = u32::try_from(term_idx).unwrap_or(0);
+            let arg = get_im_value(
+                &term(terms, term_idx),
+                num,
+                0,
+                31,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(arg) = arg else { return false };
+            inst[2] = arg;
+        }
+    }
+    true
+}
+
+/// The V1 `ZERO` field table (`pasmop.c` 1489–1548 LE / 1549–1608 BE): the
+/// widest field that fits at `start % 4` for the remaining length.
+fn zero_field(start_mod4: u32, len: u32, endianness: Endianness) -> (Field, u32) {
+    if endianness == Endianness::Little {
+        match start_mod4 {
+            0 => {
+                if len >= 4 {
+                    (Field::Full, 4)
+                } else if len >= 2 {
+                    (Field::W0, 2)
+                } else {
+                    (Field::B0, 1)
+                }
+            }
+            1 => {
+                if len >= 2 {
+                    (Field::W1, 2)
+                } else {
+                    (Field::B1, 1)
+                }
+            }
+            2 => {
+                if len >= 2 {
+                    (Field::W2, 2)
+                } else {
+                    (Field::B2, 1)
+                }
+            }
+            _ => (Field::B3, 1),
+        }
+    } else {
+        match start_mod4 {
+            0 => {
+                if len >= 4 {
+                    (Field::Full, 4)
+                } else if len >= 2 {
+                    (Field::W2, 2)
+                } else {
+                    (Field::B3, 1)
+                }
+            }
+            1 => {
+                if len >= 2 {
+                    (Field::W1, 2)
+                } else {
+                    (Field::B2, 1)
+                }
+            }
+            2 => {
+                if len >= 2 {
+                    (Field::W0, 2)
+                } else {
+                    (Field::B1, 1)
+                }
+            }
+            _ => (Field::B0, 1),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![expect(
+        clippy::unreadable_literal,
+        reason = "oracle words are recorded as bare 8-digit hex, like the .bin dumps"
+    )]
+
+    use super::*;
+    use crate::srcline::parse_source_line;
+
+    fn loc() -> Location {
+        Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        }
+    }
+
+    /// Assembles one source line at `code_offset` and returns
+    /// (ok, words, messages).
+    fn assemble(
+        core: u8,
+        endianness: Endianness,
+        code_offset: u32,
+        line: &str,
+    ) -> (bool, Vec<u32>, Vec<String>) {
+        assemble_with_lookup(core, endianness, code_offset, line, &|_| Ok(0))
+    }
+
+    fn assemble_with_lookup(
+        core: u8,
+        endianness: Endianness,
+        code_offset: u32,
+        line: &str,
+        lookup: &dyn Fn(&str) -> Result<u32, ()>,
+    ) -> (bool, Vec<u32>, Vec<String>) {
+        let env = OpEnv {
+            core,
+            endianness,
+            pass: 2,
+            code_offset,
+            ret_reg_value: 30,
+            ret_reg_field: Field::W0,
+            lookup,
+        };
+        let location = loc();
+        let mut diags = Diagnostics::new();
+        let Some(sl) = parse_source_line(line.as_bytes(), 2, &location, &mut diags) else {
+            let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+            return (false, Vec::new(), messages);
+        };
+        let terms: Vec<Vec<u8>> = sl.term[..sl.terms].to_vec();
+        let mut words = Vec::new();
+        let ok = process_op(&env, &terms, &location, &mut diags, &mut |word| {
+            words.push(word);
+        });
+        let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+        (ok, words, messages)
+    }
+
+    fn one(core: u8, line: &str) -> u32 {
+        let (ok, words, messages) = assemble(core, Endianness::Little, 0, line);
+        assert!(ok, "{line}: {messages:?}");
+        assert_eq!(words.len(), 1, "{line}");
+        words[0]
+    }
+
+    fn err(core: u8, line: &str) -> String {
+        let (ok, _, messages) = assemble(core, Endianness::Little, 0, line);
+        assert!(!ok, "{line}");
+        assert_eq!(messages.len(), 1, "{line}: {messages:?}");
+        messages[0].clone()
+    }
+
+    const V0: u8 = 0;
+    const V1: u8 = 1;
+    const V2: u8 = 2;
+    const V3: u8 = 3;
+
+    #[test]
+    fn arithmetic_words_match_the_oracle() {
+        assert_eq!(one(V1, "add r1, r2, r3"), 0x00e3e2e1);
+        assert_eq!(one(V1, "add r1.b2, r2.w1, r3.b1"), 0x0023a241);
+        assert_eq!(one(V1, "add r1, r2, r3.w0"), 0x0083e2e1);
+        assert_eq!(one(V1, "add r1.w0.b1, r2, 3"), 0x0103e221);
+        assert_eq!(one(V1, "add r1, r2, 255"), 0x01ffe2e1);
+        assert_eq!(one(V1, "add r1, r2, &r3"), 0x010ce2e1);
+        // NOT with two operands: an implicit #0 with the immediate flag.
+        assert_eq!(one(V1, "not r1, r2"), 0x1700e2e1);
+        assert_eq!(one(V3, "nop0 r1, r2, r3"), 0xa0e3e2e1);
+        assert_eq!(one(V1, "scan r1, 100"), 0x2964e1e1);
+    }
+
+    #[test]
+    fn clr_set_rewrite_to_the_arithmetic_layout() {
+        assert_eq!(one(V1, "clr r1, 5"), 0x1d05e1e1);
+        assert_eq!(one(V1, "clr r1, r2.t5"), 0x1d05e2e1);
+        // Single-operand: the bit number rides as the third operand.
+        assert_eq!(one(V1, "clr r1.t4"), 0x1d04e1e1);
+        assert_eq!(one(V1, "set r1.t3"), 0x1f03e1e1);
+        // The 3-argument variant parses as plain arithmetic.
+        assert_eq!(one(V1, "clr r1, r2, r3"), 0x1ce3e2e1);
+    }
+
+    #[test]
+    fn ldi_words_match_the_oracle() {
+        assert_eq!(one(V1, "ldi r1, 0x1234"), 0x241234e1);
+        assert_eq!(one(V1, "ldi r1, &r5"), 0x240014e1);
+    }
+
+    #[test]
+    fn mov_picks_ldi_or_and_like_the_oracle() {
+        assert_eq!(one(V1, "mov r1, r2"), 0x10e2e2e1);
+        assert_eq!(one(V1, "mov r1.b0, 5"), 0x24000501);
+        // A 32-bit destination with a big value: high half first.
+        let (ok, words, messages) = assemble(V1, Endianness::Little, 0, "mov r1, 0x12345678");
+        assert!(ok, "{messages:?}");
+        assert_eq!(words, vec![0x241234c1, 0x24567881]);
+        // And a small value stays one word.
+        let (_, words, _) = assemble(V1, Endianness::Little, 0, "mov r1, 0xFFFF");
+        assert_eq!(words, vec![0x24FFFFE1]);
+    }
+
+    #[test]
+    fn mvi_register_forms_rewrite_to_and() {
+        // The source field is clipped to the move size.
+        assert_eq!(one(V1, "mvib r1.b0, r2.b1"), 0x10222201);
+        // MVIB narrows w*/full sources to their byte.
+        assert_eq!(one(V1, "mvib r1.b0, r2"), 0x10020201);
+        // MVIW narrows a full source to w0.
+        assert_eq!(one(V1, "mviw r1.w0, r2"), 0x10828281);
+        // MVID does not narrow.
+        assert_eq!(one(V1, "mvid r1, r2"), 0x10e2e2e1);
+        // `*&addr` forms convert through Offset2Reg.
+        assert_eq!(one(V1, "mvid *&r4, r2"), 0x10e2e2e4);
+    }
+
+    #[test]
+    fn mvi_pointer_forms_match_the_oracle() {
+        assert_eq!(one(V2, "mvib *r1.b0++, *r1.b1++"), 0x2d402101);
+        assert_eq!(one(V2, "mvib *r1.b0++, *r1.b3"), 0x2d206101);
+        assert_eq!(one(V2, "mvib *r1.b2, *--r1.b0"), 0x2ce00141);
+    }
+
+    #[test]
+    fn burst_words_match_the_oracle() {
+        assert_eq!(one(V1, "lbco r1, c31, 0, 4"), 0x91003f81);
+        assert_eq!(one(V1, "lbbo r1.b3, r2, 0, b0"), 0xff00c261);
+        assert_eq!(one(V1, "sbbo r1.b1, r2, 3, 4"), 0xe10322a1);
+        // The BE remap of the destination field bits.
+        assert_eq!(one(V1, "lbbo r1.b0, r2, 0, 4"), 0xf1002281);
+        let (ok, words, messages) =
+            assemble_with_lookup(V1, Endianness::Big, 0, "lbbo r1.b0, r2, 0, 4", &|_| Ok(0));
+        assert!(ok, "{messages:?}");
+        assert_eq!(words, vec![0xf10022e1]);
+    }
+
+    #[test]
+    fn xfr_words_match_the_oracle() {
+        assert_eq!(one(V2, "xin 253, r1, 124"), 0x2efebd81);
+        assert_eq!(one(V3, "sxin 3, r1, 2"), 0x2e81c081);
+        // An `&rN` destination folds into the address bits.
+        assert_eq!(one(V2, "xin 253, &r8, 4"), 0x2efe8188);
+    }
+
+    #[test]
+    fn lfc_stc_words_match_the_oracle() {
+        assert_eq!(one(V0, "lfc r1, 5"), 0xb10005e1);
+        assert_eq!(one(V0, "stc r1, 5"), 0xa06105e1);
+        assert_eq!(one(V0, "stc r1.w0, 5"), 0xa1000581);
+        // The 3-operand form writes the source register as the third field.
+        assert_eq!(one(V0, "stc r1, 5, r2"), 0xa0e205e1);
+    }
+
+    #[test]
+    fn jump_words_match_the_oracle() {
+        // Absolute immediates, register forms, and the return-register forms.
+        assert_eq!(one(V1, "jmp #65535"), 0x21ffff00);
+        assert_eq!(one(V1, "jmp r5.w2"), 0x20c50000);
+        assert_eq!(one(V1, "jmp 10"), 0x21000a00);
+        assert_eq!(one(V1, "jal r3, r4.w0"), 0x228400e3);
+        assert_eq!(one(V1, "jal r3, 65535"), 0x23ffffe3);
+        assert_eq!(one(V1, "ret"), 0x209e0000);
+        assert_eq!(one(V1, "call 10"), 0x23000a9e);
+    }
+
+    #[test]
+    fn quick_branches_are_relative_to_their_own_address() {
+        let (ok, words, messages) = assemble(V1, Endianness::Little, 0, "qba 10");
+        assert!(ok, "{messages:?}");
+        assert_eq!(words, vec![0x7900000a]);
+        let (ok, words, _) = assemble(V1, Endianness::Little, 1, "qba 10");
+        assert!(ok);
+        assert_eq!(words, vec![0x79000009]);
+        // A negative offset: −3 & 0x3FF = 0x1FD with its high bits at 25.
+        let (ok, words, _) = assemble(V1, Endianness::Little, 3, "qba 0");
+        assert!(ok);
+        assert_eq!(words, vec![0x7f0000fd]);
+        assert_eq!(one(V1, "qbne 8, r1, r2"), 0x68e2e108);
+        assert_eq!(one(V1, "qbbs 252, r1.t5"), 0xd105e1fc);
+        assert_eq!(one(V1, "wbs r1.t3"), 0xc903e100);
+        // WBC/WBS force a zero offset.
+        assert_eq!(one(V1, "wbc r1.t2"), 0xd102e100);
+    }
+
+    #[test]
+    fn loops_are_relative_with_a_register_or_immediate_count() {
+        // ILOOP at offset 0, back-edge at 5, count in r2.
+        assert_eq!(one(V3, "iloop 5, r2"), 0x30e28005);
+        // LOOP with an immediate count: count−1 with the imm flag.
+        assert_eq!(one(V3, "loop 5, 100"), 0x31630005);
+    }
+
+    #[test]
+    fn slp_halt_and_zero_fill_words_match_the_oracle() {
+        assert_eq!(one(V1, "halt"), 0x2a000000);
+        // V1/V2: two words; V3: one.
+        let (ok, words, messages) = assemble(V1, Endianness::Little, 0, "slp 1");
+        assert!(ok, "{messages:?}");
+        assert_eq!(words, vec![0x3e800000, 0x10000000]);
+        let (ok, words, _) = assemble(V3, Endianness::Little, 0, "slp 1");
+        assert!(ok);
+        assert_eq!(words, vec![0x3e800000]);
+        // FILL/ZERO on V2+ are single XIN words.
+        assert_eq!(one(V2, "fill 4, 4"), 0x2eff0181);
+        assert_eq!(one(V2, "zero 0, 122"), 0x2effbc80);
+        assert_eq!(one(V2, "zero 2, 2"), 0x2eff80c0);
+    }
+
+    #[test]
+    fn v1_zero_emits_the_ldi_ladder_from_the_oracle() {
+        let (ok, words, messages) = assemble(V1, Endianness::Little, 0, "zero 1, 122");
+        assert!(ok, "{messages:?}");
+        let mut expected = vec![0x240000a0, 0x24000060];
+        // regs 1..29 fully, then r30.w0 and r30.b2.
+        for reg in 1..=0x1Du32 {
+            expected.push(0x24000000 | reg | Field::Full.bits() << 5);
+        }
+        expected.push(0x24000000 | 0x1E | Field::W0.bits() << 5);
+        expected.push(0x24000000 | 0x1E | Field::B2.bits() << 5);
+        assert_eq!(words.len(), 33);
+        assert_eq!(words, expected);
+        // BE mirrors the field inside the register.
+        let (ok, words, _) = assemble(V1, Endianness::Big, 0, "zero 0, 122");
+        assert!(ok);
+        let mut expected = Vec::new();
+        for reg in 0..=0x1Du32 {
+            expected.push(0x24000000 | reg | Field::Full.bits() << 5);
+        }
+        expected.push(0x24000000 | 0x1E | Field::W2.bits() << 5);
+        assert_eq!(words.len(), 31);
+        assert_eq!(words, expected);
+    }
+
+    #[test]
+    fn version_gates_report_the_shared_message() {
+        for (core, line) in [
+            (V0, "lmbd r1, r2, 5"),
+            (V2, "nopf r1, r2, r3"),
+            (V0, "scan r1, 100"),
+            (V2, "scan r1, 100"),
+            (V0, "mvib r1.b0, r2.b1"),
+            (V0, "halt"),
+            (V0, "slp 1"),
+            (V0, "zero 0, 4"),
+            (V1, "xin 5, r1, 4"),
+            (V2, "sxin 3, r1, 2"),
+            (V2, "loop 5, 4"),
+            (V2, "iloop 5, 4"),
+            (V1, "lfc r1, 5"),
+            (V1, "stc r1, 5"),
+            (V1, "fill 0, 4"),
+        ] {
+            assert_eq!(
+                err(core, line),
+                "Instruction illegal with specified core version",
+                "{line}"
+            );
+        }
+        // The indirect MVIx form has its own wording.
+        assert_eq!(
+            err(V1, "mvib *r1.b0, r2"),
+            "This form of MVIx illegal with specified core version"
+        );
+        assert_eq!(one(V2, "mvib *r1.b0, *r1.b1"), 0x2ca02101);
+    }
+
+    #[test]
+    fn operand_count_checks_match_the_oracle() {
+        assert_eq!(err(V1, "add r1, r2"), "Expected 3 operands");
+        assert_eq!(err(V1, "not r1"), "Expected 2 or 3 operands on NOT");
+        assert_eq!(err(V1, "ldi r1"), "Expected 2 operands");
+        assert_eq!(err(V1, "mov r1"), "Expected 2 operands");
+        assert_eq!(err(V1, "jmp"), "Expected 1 operand");
+        assert_eq!(err(V1, "halt r1"), "Expected no operands");
+        assert_eq!(err(V1, "ret r1"), "Expected no operands");
+        assert_eq!(err(V1, "qba"), "Expected 1 operand");
+        assert_eq!(err(V1, "qbne 8, r1"), "Expected 3 operands");
+        assert_eq!(err(V1, "clr r1, r2, r3, r4"), "Expected 1 to 3 operands");
+        assert_eq!(err(V1, "zero 1"), "Expected 2 operands");
+        assert_eq!(err(V2, "xin 5, r1"), "Expected 3 operands");
+        assert_eq!(err(V1, "lbbo r1, r2, 0"), "Expected 4 operands");
+        assert_eq!(
+            err(V1, "qbbs 8, r1, r2, r3, r4"),
+            "Expected 2 to 3 operands"
+        );
+        assert_eq!(err(V1, "wbc"), "Expected 1 to 2 operands");
+        assert_eq!(err(V0, "stc r1"), "Expected 2 or 3 operands");
+        assert_eq!(
+            err(V1, "mvib r1, r2, b0"),
+            "3 operand mode not supported on this core"
+        );
+    }
+
+    #[test]
+    fn instruction_specific_checks_match_the_oracle() {
+        assert_eq!(
+            err(V1, "scan r1.b0, 100"),
+            "Register fields not allowed on operand 1"
+        );
+        assert_eq!(
+            err(V1, "lbbo r1.b0, r2.w0, 0, 4"),
+            "Register fields not allowed on operand 2"
+        );
+        assert_eq!(err(V2, "xin 5, r31, 4"), "Operand 2 R31 is illegal");
+        assert_eq!(
+            err(V2, "mvib *r2.b0, *r1.b1"),
+            "RegFile pointers must be R1.b0 through R1.b3"
+        );
+        // itype == 0: no indirection anywhere.
+        assert_eq!(
+            err(V2, "mvib r001, r2"),
+            "No indirection specified (use MOV)"
+        );
+        assert_eq!(
+            err(V1, "zero 120, 5"),
+            "Clear length exceeds register file length"
+        );
+        assert_eq!(
+            err(V2, "fill 120, 5"),
+            "Length exceeds register file length"
+        );
+        assert_eq!(err(V1, "zero 0, 0"), "Zero length clear");
+        assert_eq!(err(V2, "fill 0, 0"), "Zero length fill");
+        assert_eq!(err(V3, "loop 5, 0"), "Null loop count");
+        assert_eq!(
+            err(V1, "clr r1"),
+            "Single operand mode must specify .T field"
+        );
+        assert_eq!(
+            err(V1, "qbbs 8, r1"),
+            "Two operand mode must specify .T field"
+        );
+        assert_eq!(
+            err(V1, "qbbs 8, r1.t5, 5"),
+            "Three operand mode may not use .T field"
+        );
+        assert_eq!(err(V1, "zzz r1"), "Invalid opcode");
+    }
+
+    #[test]
+    fn label_targets_flow_through_the_expression() {
+        // A quick branch to a forward label, as the engine resolves it.
+        let (ok, words, messages) =
+            assemble_with_lookup(V1, Endianness::Little, 0, "qba target", &|name| {
+                if name == "target" { Ok(10) } else { Err(()) }
+            });
+        assert!(ok, "{messages:?}");
+        assert_eq!(words, vec![0x7900000a]);
+    }
+}
