@@ -97,7 +97,7 @@ follow-ups go to `PORTING.md`. Where pasm prints under `-z`, emit a `tracing` ev
       absolute and drive-letter rules, include-depth and open-file limits, the empty `-I`
       directory; verify against the recorded include entries, including the `10 open files`
       warning
-- [ ] 3.4 `preprocess`: the ten `#` commands, the global conditional stack, skipping inside a
+- [x] 3.4 `preprocess`: the ten `#` commands, the global conditional stack, skipping inside a
       false block, text equates with whole-word case-sensitive substitution, redefinition as an
       error; verify one test per command plus the cross-file `#endif` cases, expected output
       copied from recorded entries

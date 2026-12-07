@@ -7,6 +7,7 @@
 
 pub mod diag;
 pub mod include;
+pub mod preprocess;
 pub mod source;
 
 pub use diag::{Diagnostic, Diagnostics, Level, Location};
