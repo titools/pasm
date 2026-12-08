@@ -98,3 +98,4 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 3.16 | `cargo clippy --all-targets` | Pass — no warnings outside the stale-dependency manifest note |
 | 4.1  | `PASM_ORACLE=/tmp/pasm-oracle/pasm.mac cargo test --test differential` | Pass — 99 inputs compared, 0 with differences |
 | 4.2  | `PASM_ORACLE=… cargo test --test property` | Pass — 40 seeded generated programs, 0 differences; a planted `.bin` byte-order flip failed and proptest reported the shrunk program |
+| 4.3  | Corpus additions | None — 4.1 and 4.2 found no difference to pin |

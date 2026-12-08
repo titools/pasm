@@ -62,6 +62,11 @@ fn instruction() -> impl Strategy<Value = String> {
 }
 
 /// A nested expression for `.codeword`, without division or shifts.
+// The tuple strategies need one clone per `prop_oneof!` arm.
+#[expect(
+    clippy::redundant_clone,
+    reason = "each prop_oneof arm owns its clone of the inner strategy"
+)]
 fn expression(depth: u32) -> BoxedStrategy<String> {
     if depth == 0 {
         prop_oneof![
@@ -106,6 +111,10 @@ fn program() -> impl Strategy<Value = String> {
 }
 
 /// Lays the generated pieces out as one source file.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "one flag per optional generated section"
+)]
 fn build(
     expr: Option<String>,
     conditional: bool,
