@@ -85,6 +85,8 @@ Improvements found while porting. None ships before parity is proven.
 | --------- | -------- |
 | Confirm the oracle's shift-count masking on Linux x86_64/aarch64 with a real oracle run (the recorded expectations were produced on macOS arm64) | 4.4 |
 | Compare macOS, Linux x86_64 and Linux aarch64 artifact bytes directly once the CI matrix has run; the shared recorded corpus already makes this a byte gate | 4.4 |
+| Decide the public API surface before 0.1.0: the internal modules (`include`, `isa`, `encode`, `dot`, `structs`, `macro`, `preprocess`, `source`, `srcline`, `assemble`, `artifacts`) are `pub` because the binary and tests use them; hide or make them crate-private where possible | 4.5 |
+| `-z` emits a subset of the oracle's trace points (output base, labels, operand decisions); the contract accepts trace differences, but the remaining driver/PP points could be added | 4.5 |
 
 ## Verification
 
@@ -103,3 +105,4 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 4.4  | `cargo test --test conformance repeated_runs_are_byte_identical` | Pass — 99 entries run twice, identical streams and files |
 | 4.4  | Linux x86_64 / aarch64 | Not run locally; the CI matrix (5.1) runs the byte-gated corpus on both |
 | 4.4  | Oracle shift mask on Linux | Pending a Linux oracle run; see Follow-ups |
+| 4.5  | `rust-code-review` (standards + spec passes) | Approve — 0 blocking; 2 panic-safety findings fixed (`encode::term`, `argv[1..]`); API-surface notes go to Follow-ups |

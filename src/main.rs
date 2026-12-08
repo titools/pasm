@@ -338,7 +338,7 @@ fn main() -> ExitCode {
 
     write_stdout(format!("\n\npasm {}\n\n", env!("CARGO_PKG_VERSION")).as_bytes());
 
-    let parsed = match parse(&args[1..]) {
+    let parsed = match parse(args.get(1..).unwrap_or(&[])) {
         Ok(parsed) => parsed,
         Err(CliError::Usage) => {
             write_stderr(&usage(program));

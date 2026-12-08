@@ -114,7 +114,11 @@ fn fail(diags: &mut Diagnostics, pass: u8, location: &Location, message: String)
 /// The token text of `terms[i]`, losslessly — terms are ASCII in practice,
 /// and only `check_*`/`get_*` read them.
 fn term(terms: &[Vec<u8>], i: usize) -> String {
-    String::from_utf8_lossy(&terms[i]).into_owned()
+    // Every caller checks its operand count first; the `None` arm keeps a
+    // malformed line from panicking the library if one ever does not.
+    terms.get(i).map_or_else(String::new, |term| {
+        String::from_utf8_lossy(term).into_owned()
+    })
 }
 
 /// `ProcessOp` (`pasmop.c` 250–1618). Returns false when the line failed;

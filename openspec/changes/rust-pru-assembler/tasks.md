@@ -165,7 +165,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
 - [x] 4.4 Verify determinism: run the binary twice on every entry and compare all outputs; run
       on Linux x86_64 and Linux aarch64 and compare against the macOS artifacts; confirm the
       oracle masks shift counts to 5 bits on both Linux targets; verify byte-identical results
-- [ ] 4.5 Review the ported code with `rust-code-review` and resolve every blocking finding;
+- [x] 4.5 Review the ported code with `rust-code-review` and resolve every blocking finding;
       verify the report leads with a verdict
 - [ ] 4.6 Run `rust-supply-chain` over the dependency tree and record the result in
       `dependencies.md`; verify no dependency has an unresolved advisory

@@ -327,6 +327,7 @@ impl Assembler {
         if !self.check_name_report(name, location) {
             return false;
         }
+        tracing::debug!(name, offset = value, "label");
         self.labels.push(Label {
             name: name.to_owned(),
             offset: value,
