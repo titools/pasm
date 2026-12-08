@@ -33,6 +33,7 @@ pub mod include;
 pub mod isa;
 pub mod r#macro;
 pub mod preprocess;
+pub mod render;
 pub mod source;
 pub mod srcline;
 pub mod structs;

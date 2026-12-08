@@ -7,7 +7,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::io::{self, Write as _};
+use std::io::{self, IsTerminal as _, Write as _};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -314,9 +314,17 @@ fn install_trace() {
         .try_init();
 }
 
-/// One pass's diagnostics, on their exact streams.
+/// One pass's diagnostics, on their exact streams, in the rustc-style format
+/// with colors only on a terminal.
 fn render(diagnostics: &Diagnostics, pass: u8) {
-    let (stdout, stderr) = diagnostics.rendered_for_pass(pass);
+    let colors = if io::stderr().is_terminal() {
+        pasm::render::Colors::On
+    } else {
+        pasm::render::Colors::Off
+    };
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    pasm::render::render_for_pass(diagnostics, pass, colors, &mut stdout, &mut stderr);
     write_stdout(&stdout);
     write_stderr(&stderr);
 }

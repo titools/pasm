@@ -469,6 +469,8 @@ impl Assembler {
                         file: reader.basename().to_owned(),
                         line: logical.line,
                     };
+                    self.diags
+                        .note_source_line(&location.file, location.line, &logical.text);
                     // Process any `#` directive.
                     if logical.text.first() == Some(&b'#') {
                         match self.pp_dispatch(&logical.text, ctx, &location) {
@@ -671,6 +673,8 @@ impl Assembler {
         // location, like the C's `goto REPEAT`.
         let mut src = src.to_vec();
         loop {
+            self.diags
+                .note_source_line(&location.file, location.line, &src);
             let Some(sl) = srcline::parse_source_line(&src, self.pass, location, &mut self.diags)
             else {
                 return false;

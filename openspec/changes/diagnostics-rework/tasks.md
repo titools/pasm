@@ -40,19 +40,19 @@ and then passing. Commands run with a timeout, always.
 
 ## 3. Rendering
 
-- [ ] 3.1 Extend `Diagnostics` with a source-line registry: the engine registers each
+- [x] 3.1 Extend `Diagnostics` with a source-line registry: the engine registers each
       expanded line; a diagnostic with a location resolves its line and span at render
       time; driver-level diagnostics stay spanless. …and verify: unit test captures the
       line for a known error and `None` for a driver-level one.
-- [ ] 3.2 Add the rustc-style renderer on `ariadne`: level + message, `-->`
+- [x] 3.2 Add the rustc-style renderer on `ariadne`: level + message, `-->`
       `basename:line:column`, source line, caret span, notes grouped; colors only on a
       terminal; fixed width and no wrapping differences in tests. …and verify: snapshot
       tests for an error, a warning with notes, and a driver-level error; no `\x1b` when
       piped.
-- [ ] 3.3 Wire the renderer into the CLI and remove the old renderer; keep streams and
+- [x] 3.3 Wire the renderer into the CLI and remove the old renderer; keep streams and
       `Aborting...`. …and verify: assembling one program twice (piped vs terminal) leaves
       `.bin`/`.lst` byte-identical, and the full corpus stays green.
-- [ ] 3.4 CLI check: no grammar change. …and verify: the existing CLI unit tests pass
+- [x] 3.4 CLI check: no grammar change. …and verify: the existing CLI unit tests pass
       unchanged, including `-h` → `Unknown flag 'h'`.
 
 ## 4. UI tests
