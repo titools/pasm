@@ -1,9 +1,8 @@
 //! `#include` parsing and path resolution: the port of `LoadInclude`
-//! (`pasmpp.c` 773–854), `InitSourceFile`'s path part (140–199),
-//! `get_absolute`/`add_include_dir`/`is_definite` (`path_utils.c`), and the
+//! the include resolution and the
 //! POSIX `dirname`/`basename` behaviour `get_dirname`/`get_basename` rely on.
 //!
-//! The oracle's rules, preserved exactly:
+//! The resolution rules, preserved exactly:
 //!
 //! - `#include "x"` is prefixed with the including file's directory and never
 //!   consults `-I`; `#include <x>` searches the `-I` directories in order and
@@ -11,29 +10,29 @@
 //!   search).
 //! - A name starting with `/` (or `\`) resets any prefix already built.
 //! - A `:` in the name is treated as a drive-letter separator and mangles the
-//!   name on POSIX — ported as is (`PARITY-CONTRACT.md` keeps the oracle's
+//!   name on POSIX — kept as is (`PARITY-CONTRACT.md` keeps the
 //!   behaviour here).
 //! - `-I` strips trailing `/` (never `\`); an empty directory is allowed and
-//!   yields `/name` (the oracle reads before its buffer here — see the
+//!   yields `/name` (the legacy read before its buffer here — see the
 //!   contract's "Not reproduced").
 
 #![forbid(unsafe_code)]
 
 use crate::diag::{Diagnostics, Level, Location};
 
-/// `SOURCE_BASE_DIR` (`pasm.h` 78): the include-name buffer, including NUL.
+/// The include-name buffer bound, including NUL.
 pub const SOURCE_BASE_DIR: usize = 256;
 
-/// `pasm.h` 79: the longest basename (including NUL) before
+/// The longest basename (including NUL) before
 /// `base filename too long`.
 pub const SOURCE_NAME: usize = 64;
 
-/// The parsed `#include` operand. The set is closed: the oracle knows exactly
+/// The parsed `#include` operand. The set is closed: the parser knows exactly
 /// two forms.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the two forms are fixed by the oracle and must stay closed"
+    reason = "the two forms are fixed by the language and must stay closed"
 )]
 pub enum IncludeSpec {
     /// `#include "x"` — relative to the including file's directory.
@@ -62,10 +61,10 @@ impl IncludeSpec {
     }
 }
 
-/// What `LoadInclude` found wrong with the operand (the exact oracle wording).
+/// What the include parser found wrong with the operand (the exact wording).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IncludeParseError {
-    /// The exact oracle diagnostic text.
+    /// The exact diagnostic text.
     pub message: String,
 }
 
@@ -81,10 +80,10 @@ fn report_include_error(
 
 /// Port of `LoadInclude`'s operand parsing (773–838). `line_after` is the
 /// text after `#include`; diagnostics are reported at `location`.
-/// Parses the text after `#include` and reports the oracle's diagnostics.
+/// Parses the text after `#include` and reports the malformed-operand diagnostics.
 ///
 /// # Errors
-/// Returns the exact oracle wording when the operand is malformed; the same
+/// Returns the exact wording when the operand is malformed; the same
 /// diagnostic is recorded into `diags` at `location`.
 pub fn parse_include_operand(
     line_after: &[u8],
@@ -93,7 +92,7 @@ pub fn parse_include_operand(
     pass: u8,
     diags: &mut Diagnostics,
 ) -> Result<IncludeSpec, IncludeParseError> {
-    // Remove leading white space. The source is non-empty here in the oracle
+    // Remove leading white space. The source is non-empty here for every
     // (the dispatcher saw `#include …`); a missing operand hits the same
     // `Expected " or <` branch as a wrong one.
     let mut idx = 0usize;
@@ -205,15 +204,15 @@ pub fn parse_include_operand(
     })
 }
 
-/// `is_definite` (`path_utils.c`): the name carries its own directory, so the
+/// A definite path: the name carries its own directory, so the
 /// `-I` search is skipped.
-/// `is_definite` (`path_utils.c`): the name carries its own directory, so the
+/// A definite path: the name carries its own directory, so the
 /// `-I` search is skipped.
 pub fn is_definite(name: &str) -> bool {
     name.starts_with('/') || name.starts_with('.')
 }
 
-/// `add_include_dir`: strips trailing `/` (never `\`). The oracle's read
+/// Adds an include directory: strips trailing `/` (never `\`). The legacy read
 /// before its buffer on an empty directory is a "Not reproduced" row; the
 /// port keeps the empty directory.
 /// The `-I` include directories, in option order.
@@ -277,7 +276,7 @@ pub fn posix_dirname(path: &str) -> String {
     if trimmed.is_empty() {
         // All slashes (or empty): POSIX gives `/` for all slashes and `.` for
         // the empty string; `dirname("")` is implementation-defined and the
-        // oracle never sees an empty main path, so `. ` is the pinned result.
+        // reference never sees an empty main path, so `. ` is the pinned result.
         return if path.starts_with('/') {
             "/".to_owned()
         } else {
@@ -321,7 +320,7 @@ pub struct SourceFile {
 }
 
 /// The path part of `InitSourceFile`: the resolved name split into the
-/// (un-normalized) base directory and the basename, with the oracle's bounds.
+/// (un-normalized) base directory and the basename, with the legacy bounds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResolvedSource {
     /// The name as it should be opened.
@@ -333,11 +332,11 @@ pub struct ResolvedSource {
 }
 
 /// Why `InitSourceFile`'s path part failed; the variants carry the name for
-/// the exact oracle message.
+/// the exact message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the failure set is fixed by the oracle and must stay closed"
+    reason = "the failure set is fixed by the resolver contract and must stay closed"
 )]
 pub enum ResolveError {
     /// `Could not find '%s' in include paths`
@@ -354,7 +353,7 @@ pub enum ResolveError {
 /// includes that are not definite, then the `dirname`/`basename` split.
 ///
 /// # Errors
-/// The oracle's four path failures: not found in include paths, the
+/// The four path failures: not found in include paths, the
 /// `dir/name` join too long, the dirname too long, or the basename too long.
 // The two `clone`s inside `map_err` look redundant to clippy, but `name`
 // is moved into `Ok(ResolvedSource)` on the success path — the clone is
@@ -491,7 +490,7 @@ mod tests {
     }
 
     #[test]
-    fn include_operand_too_long_matches_the_oracle() {
+    fn include_operand_too_long_matches_the_reference() {
         let long = "a".repeat(255);
         assert_eq!(
             parse(format!(r#""{long}""#).as_bytes(), ""),
@@ -547,7 +546,7 @@ mod tests {
     }
 
     #[test]
-    fn resolve_reports_the_oracle_bounds() {
+    fn resolve_reports_the_reference_bounds() {
         let dirs = IncludeDirs::new();
         let long_dir = format!("/{}", "d".repeat(300));
         let err = resolve_source(&format!("{long_dir}/x.p"), &spec_quoted(), &dirs).unwrap_err();

@@ -1,7 +1,6 @@
-//! Reading source bytes and assembling logical lines: the port of
-//! `ReadCharacter` and `GetTextLine` (`pasmpp.c` 502–643).
+//! Reading source bytes and assembling logical lines.
 //!
-//! Every observable quirk of the oracle is preserved:
+//! Every observable quirk of the reference is preserved:
 //!
 //! - `\r` is invisible: dropped before line tracking, so CRLF files count
 //!   correctly.
@@ -25,7 +24,7 @@
 //!   line; reading resumes inside the same line, so a long line yields a
 //!   `Dropped` per its remaining characters. A line that ends with an open
 //!   quote reports `Open Quotes` and **is** returned.
-//! - An unterminated `/*` would loop forever in the oracle; the port reports
+//! - An unterminated `/*` loops forever in the reference; this reader reports
 //!   `Unterminated comment` on the line where the comment opened and stops
 //!   reading (`PARITY-CONTRACT.md`, "Not reproduced").
 
@@ -38,7 +37,7 @@ use std::path::Path;
 use crate::diag::{Diagnostics, Level, Location};
 use std::fmt;
 
-/// The raw logical-line limit (`pasmpp.c` 287). Reaching it reports
+/// The raw logical-line limit. Reaching it reports
 /// `Line too long` and drops the line. The caller's own 8192/255 limit
 /// applies later, when equates are expanded (the preprocessor).
 pub const RAW_SOURCE_MAX: usize = 16384;
@@ -58,7 +57,7 @@ pub struct LogicalLine {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the oracle and must stay closed"
+    reason = "the outcome set is fixed by the reader contract and must stay closed"
 )]
 pub enum GetLine {
     /// A logical line was assembled.
@@ -80,7 +79,7 @@ enum Stream {
 /// The outcome of one pass through the `GetTextLine` main loop.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Inner {
-    /// `Line too long` was reported: the oracle's `GetTextLine` returned 0 and
+    /// `Line too long` was reported: the reader returned 0 and
     /// `GetSourceLine` returned −1 immediately — the rest of the physical line
     /// is abandoned.
     TooLong,
@@ -209,7 +208,7 @@ impl SourceReader {
             match self.get_text_line_inner(max_len, pass, diags) {
                 // `Line too long` reported: GetTextLine returned 0, GetSourceLine
                 // returned -1, and the rest of the physical line is abandoned
-                // (its next character would have been lost in the oracle too).
+                // (its next character would have been lost in the reference too).
                 Inner::TooLong => return GetLine::Dropped,
                 // An empty logical line that did not end at end of input makes
                 // the caller read again (`while (!len && !eof)`).
@@ -221,10 +220,10 @@ impl SourceReader {
     }
 
     // The body mirrors the C control flow of `GetTextLine` (534–643); splitting
-    // it would hide the oracle's exact fall-through order.
+    // it would hide the exact fall-through order.
     #[expect(clippy::too_many_lines, reason = "one-to-one with the C function")]
     fn get_text_line_inner(&mut self, max_len: usize, pass: u8, diags: &mut Diagnostics) -> Inner {
-        // Remove leading white space — no EOF check here, matching the oracle:
+        // Remove leading white space — no EOF check here, matching the reference:
         // an EOF byte (-1) leaves the loop and breaks the main loop below with
         // an empty line, which the caller reads as end of input.
         let Some(mut c) = self.read_char() else {
@@ -243,7 +242,7 @@ impl SourceReader {
         let mut continue_flag = false;
 
         let (stream, mut assembled) = loop {
-            // Process quotes and comments — in the oracle's exact order.
+            // Process quotes and comments — in the reference's exact order.
             if c == b'"' {
                 quote_flag = !quote_flag;
             }
@@ -275,7 +274,7 @@ impl SourceReader {
                 };
                 break (stream, line);
             } else if comment_flag && c == b'*' {
-                // `/* … */`: may span lines; tokens join across it. The oracle
+                // `/* … */`: may span lines; tokens join across it. The reference
                 // loops forever at EOF — the port reports and stops instead
                 // (`PARITY-CONTRACT.md`, "Not reproduced"), on the line where
                 // the comment opened.
@@ -289,7 +288,7 @@ impl SourceReader {
                             break;
                         }
                     }
-                    // EOF inside the comment: the oracle never returns.
+                    // EOF inside the comment: the reference never returns.
                     let Some(closing) = self.read_char() else {
                         diags.report(
                             pass,
@@ -345,7 +344,7 @@ impl SourceReader {
                 break (Stream::Reading, line);
             }
 
-            // The oracle's dead condition (`!(continueFlag && c=='\n')`) is
+            // The legacy dead condition (`!(continueFlag && c=='\n')`) is
             // not replicated: a `\n` never reaches this point.
             if out.len() < max_len.saturating_sub(1) {
                 out.push(c);
@@ -370,7 +369,7 @@ impl SourceReader {
             };
         };
 
-        // The oracle's tail of `GetTextLine`: trim trailing spaces and tabs,
+        // The reader's tail: trim trailing spaces and tabs,
         // then report open quotes (the line stands).
         while matches!(assembled.text.last(), Some(b' ' | 0x09)) {
             assembled.text.pop();
@@ -498,7 +497,7 @@ mod tests {
     fn ff_byte_cuts_the_line_but_not_the_file() {
         // `ReadCharacter` returns -1 for the 0xFF byte, which terminates the
         // current logical line; a later `GetTextLine` call keeps reading after
-        // it, because `fread` never rewinds. Verified against the oracle
+        // it, because `fread` never rewinds. Verified against the reference
         // contract row: byte 0xFF is end of *that* read.
         let (lines, _) = lines(b"one\ntwo\xFFfive\n");
         assert_eq!(
@@ -540,7 +539,7 @@ mod tests {
         assert_eq!(reported.message, "Line too long");
         assert_eq!(reported.location.as_ref().unwrap().line, 1);
         // The 4th `a` was sitting in `c` when the error fired, so it is lost
-        // in the oracle too; the next call reads `\n`, which the leading-skip
+        // in the reference too; the next call reads `\n`, which the leading-skip
         // eats, and finds end of input.
         let second = reader.get_text_line(4, 1, &mut diags);
         assert_eq!(second, GetLine::Eof);

@@ -1,4 +1,4 @@
-//! Dot commands — the port of `pasmdot.c`.
+//! The dot commands.
 //!
 //! `DotCommand` (139–416): a case-insensitive scan over [`DOT_CMDS`] and an
 //! if/else ladder. Six classes: compatibility no-ops (`.main`, `.end`),
@@ -42,7 +42,7 @@ pub struct DotEnv<'a> {
 }
 
 /// The assembler state the commands touch: `CodeOffset`, `EntryPoint`,
-/// `HaveEntry` and the `.setcallreg` registers (`pasm.h` 129–150).
+/// `HaveEntry` and the `.setcallreg` registers.
 #[derive(Debug, Clone)]
 pub struct DotState {
     /// `CodeOffset`: −1 until the first word is placed or `.origin` runs.
@@ -51,9 +51,9 @@ pub struct DotState {
     pub entry_point: i32,
     /// `HaveEntry`: set only by `.entrypoint`.
     pub have_entry: bool,
-    /// `RetRegValue` (default 30, `pasm.h` 150).
+    /// The default return register (30).
     pub ret_reg_value: u32,
-    /// `RetRegField` (default `FIELDTYPE_15_0`, `pasm.h` 149).
+    /// The default return field (`15_0`).
     pub ret_reg_field: Field,
     /// `OPTION_RETREGSET`.
     pub ret_reg_set: bool,
@@ -98,7 +98,7 @@ pub enum DotResult {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the delegate set is fixed by the oracle and must stay closed"
+    reason = "the delegate set is fixed by the dispatch contract and must stay closed"
 )]
 pub enum DotRequest {
     /// `.struct NAME` → `StructNew`.
@@ -203,7 +203,7 @@ fn term(terms: &[Vec<u8>], i: usize) -> String {
     String::from_utf8_lossy(&terms[i]).into_owned()
 }
 
-/// `DotCommand` (`pasmdot.c` 139–416).
+/// Runs one dot command.
 ///
 /// # Errors
 /// Every failing check reports through `diags` and returns
@@ -711,14 +711,14 @@ fn main_no_match(
     DotResult::Done
 }
 
-/// `DotInitialize` (`pasmdot.c` 426–429): the struct tables for one pass.
+/// Builds the struct tables for one pass.
 /// The per-pass endianness and core ride with the caller's construction.
 pub fn dot_initialize(endianness: Endianness, core: u8) -> crate::structs::Structs {
     // `StructInit()` creates the `_ROOT_` scope.
     crate::structs::Structs::new(endianness, core)
 }
 
-/// `DotCleanup` (`pasmdot.c` 440–444): free the struct and macro tables.
+/// Drops the struct and macro tables.
 /// `MacroCleanup` also resets `MacroId`, so pass 2 re-numbers identically.
 pub fn dot_cleanup(
     structs: &mut crate::structs::Structs,
@@ -1056,7 +1056,7 @@ mod tests {
     #[test]
     #[expect(
         clippy::too_many_lines,
-        reason = "one oracle case per field/register/redefinition row"
+        reason = "one case per field/register/redefinition row"
     )]
     fn setcallreg_sets_the_return_register_with_strict_fields() {
         let mut state = DotState::default();

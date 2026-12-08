@@ -1,6 +1,6 @@
 //! Structs: a compile-time name-substitution mechanism over the PRU register
-//! file — the port of `pasmstruct.c` plus the `GetRegister` slices the struct
-//! paths call into (`pasmop.c`).
+//! file: struct templates, instances, scopes and the `SIZE`/`OFFSET`
+//! operand rewrite.
 //!
 //! A `.struct … .ends` block defines a **template**: ordered named elements of
 //! size 4/2/1 with packed byte offsets — no alignment, padding, nesting,
@@ -17,10 +17,10 @@
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::Endianness;
 
-/// `STRUCT_MAX_ELEM` (`pasmstruct.c` 74).
+/// The element bound per template.
 pub const STRUCT_MAX_ELEM: usize = 64;
 
-/// `TOKEN_MAX_LEN` (`pasm.h` 65): term and rewritten-term bound.
+/// Term and rewritten-term bound.
 const STRUCT_NAME_LEN: usize = 128;
 
 /// The `StructXxx` handlers' failure signal — `-1` in the C source. It tells
@@ -29,13 +29,13 @@ const STRUCT_NAME_LEN: usize = 128;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StructError;
 
-// `Field` moved to `isa` (it is `pru_ins.h` data); re-exported so this
+// `Field` lives in `isa`; re-exported so this
 // module's public surface keeps its shape.
 pub use crate::isa::Field;
 
 impl Field {
     /// The element size `RegisterOperand` returns: `.b#`→1, `.w#`→2, full→4
-    /// (`pasmstruct.c` 1087–1102). `CmdType` is ignored — `OFFSET(r9)` is 4.
+    /// `CmdType` is ignored — `OFFSET(r9)` is 4.
     #[must_use]
     pub fn size(self) -> u32 {
         match self {
@@ -45,7 +45,7 @@ impl Field {
         }
     }
 
-    /// The `.assign` start addend (`pasmstruct.c` 367–381 LE / 427–439 BE).
+    /// The `.assign` start addend.
     #[expect(
         clippy::match_same_arms,
         reason = "a full table mirrors the C switch; merging arms would obscure it"
@@ -72,7 +72,7 @@ impl Field {
     }
 
     /// The `.assign` end addend: one past the last byte the field covers
-    /// (`pasmstruct.c` 385–403 LE / 443–461 BE).
+    ///
     #[expect(
         clippy::match_same_arms,
         reason = "a full table mirrors the C switch; merging arms would obscure it"
@@ -99,7 +99,7 @@ impl Field {
     }
 }
 
-/// `LabelChar` (`pasm.c` 1118–1133): `[A-Za-z_]` first, then also digits.
+/// Label characters: `[A-Za-z_]` first, then also digits.
 /// ASCII-only: bytes ≥ 0x80 are never label characters.
 fn is_label_char(c: u8, first: bool) -> bool {
     match c {
@@ -109,7 +109,7 @@ fn is_label_char(c: u8, first: bool) -> bool {
     }
 }
 
-/// The struct paths' slice of `GetRegister` (`pasmop.c` 1638–1765):
+/// The struct paths' register parser:
 /// `fBitOk = 0`, `termC = 0` — no `.T`, no pointer terminators. Reports
 /// through `isa::get_register`, which owns the full port.
 fn get_register(
@@ -124,7 +124,7 @@ fn get_register(
     Some((arg.value, arg.field))
 }
 
-/// `GetRegname` (`pasmstruct.c` 776–807) without the alignment check: the
+/// Parses a register name, without the alignment check: the
 /// register/field text for byte `off`, size 4/2/1. The suffix is the raw byte
 /// offset within the register — `w0`/`w2` for halfwords at 0/2, never a
 /// normalized halfword index. Big-endian mirrors the byte; the arithmetic is
@@ -153,7 +153,7 @@ pub fn get_regname(off: u32, size: u32, endianness: Endianness) -> String {
     }
 }
 
-/// `GetFinalSize` (`pasmstruct.c` 1119–1143): the `SIZE(X.ELEM.ext)` value.
+/// Computes the `SIZE(X.ELEM.ext)` value.
 /// `ext` is LabelChar/dot only, so a non-digit final byte always fails the
 /// bound test, exactly as the C's unchecked `ext[1]-'0'` does.
 fn get_final_size(ext: &[u8], size: u32) -> Result<u32, StructError> {
@@ -168,7 +168,7 @@ fn get_final_size(ext: &[u8], size: u32) -> Result<u32, StructError> {
     }
 }
 
-/// `GetFinalOffset` (`pasmstruct.c` 1149–1180): the `OFFSET(X.ELEM.ext)`
+/// Computes the `OFFSET(X.ELEM.ext)`
 /// value. Big-endian counts the sub-field from the element's last byte.
 fn get_final_offset(
     ext: &[u8],
@@ -201,7 +201,7 @@ fn get_final_offset(
     Ok(offset.wrapping_add(rel))
 }
 
-/// The external half of `CheckName` (`pasm.c` 1225–1239): the label, equate,
+/// The external name checks: the label, equate,
 /// macro and token-type tables live outside this module, so the caller probes
 /// them and hands over the flags. `CheckName`'s ordering — reserved, label,
 /// equate, **struct**, macro — is applied here, around this module's own
@@ -231,7 +231,7 @@ pub struct NameFlags {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the command pair is fixed by the oracle and must stay closed"
+    reason = "the command pair is fixed by the language and must stay closed"
 )]
 pub enum ValueKind {
     /// `SIZE(...)` — the `SVO_SIZEOF` command.
@@ -276,7 +276,7 @@ struct Scope {
 }
 
 /// The whole struct subsystem, rebuilt per pass: one open `_ROOT_` scope, no
-/// templates (`StructInit`, `pasmstruct.c` 212–215).
+/// templates (the root scope is pre-created).
 #[derive(Debug)]
 pub struct Structs {
     templates: Vec<Template>,
@@ -317,7 +317,7 @@ impl Structs {
         self.scopes.iter().position(|s| s.name == name)
     }
 
-    /// `CheckStruct` (`pasmstruct.c` 670–675): templates, visible assignments
+    /// Looks up a name among templates, visible assignments
     /// and scopes — any state, open or closed. Feeds `CheckName`.
     pub fn check_struct(&self, name: &str) -> bool {
         self.find_template(name).is_some()
@@ -339,7 +339,7 @@ impl Structs {
         self.assignments().find(|a| a.name == name)
     }
 
-    /// `CheckName` (`pasm.c` 1225–1239): the caller's external flags and this
+    /// Name validation: the caller's external flags and this
     /// module's own tables, in the C's exact order — reserved, label, equate,
     /// struct/scope/assignment, macro. Reports and returns false on a hit.
     fn check_name(
@@ -622,7 +622,7 @@ impl Structs {
             let tmp = start_off.wrapping_add(template.total_size);
             if tmp != end_off {
                 // The suggestion names the last register/field holding struct
-                // data (`pasmstruct.c` 407–415 LE / 466–474 BE).
+                // data.
                 let suggestion = if tmp.trailing_zeros() >= 2 {
                     get_regname(tmp.wrapping_sub(4), 4, self.endianness)
                 } else if tmp.trailing_zeros() >= 1 {
@@ -844,7 +844,7 @@ impl Structs {
             },
         };
         // An assignment found but the element missing is a hard failure; the
-        // template is not consulted (`pasmstruct.c` 1027–1035).
+        // template is not consulted.
         let found = match (assignment, template) {
             (Some(a), _) => a
                 .elements
@@ -893,7 +893,7 @@ impl Structs {
     /// parsing — instance names to registers, `SIZE()`/`OFFSET()` to a
     /// decimal number wrapped in spaces. Reports its own failures and returns
     /// `Err`; the caller then adds `Error in struct parsing parameter %d`
-    /// (pasm.c 838–841). A rewritten term ≥ 128 bytes fails silently, also
+    /// A rewritten term ≥ 128 bytes fails silently, also
     /// like the C (654–656).
     ///
     /// # Errors
@@ -1123,7 +1123,7 @@ mod tests {
             ("R5.W1", 5, Field::W1),
             ("r5.b0", 5, Field::B0),
             ("r5.b3", 5, Field::B3),
-            // Offsets accumulate: `w1.b0` is byte 1 again, i.e. B1. Oracle:
+            // Offsets accumulate: `w1.b0` is byte 1 again, i.e. B1. Reference:
             // `mov r5.w1.b0, r6` encodes identically to `mov r5.b1, r6`.
             ("r5.w1.b0", 5, Field::B1),
             ("r5.w0.b1", 5, Field::B1),
@@ -1138,7 +1138,7 @@ mod tests {
     }
 
     #[test]
-    fn register_rejects_bad_forms_with_the_oracle_message() {
+    fn register_rejects_bad_forms_with_the_reference_message() {
         let loc = loc();
         let mut diags = Diagnostics::new();
         for src in [
@@ -1676,7 +1676,7 @@ mod tests {
         assert_eq!(last(&diags), "'h' is already a label");
     }
 
-    // --- mapping tables (HDR at r5, oracle values from the porting notes) ---
+    // --- mapping tables (HDR at r5, values from the porting notes) ---
 
     #[test]
     fn hdr_maps_little_endian() {
@@ -1710,7 +1710,7 @@ mod tests {
         assert_eq!(st.value_operand(off, "HDR"), Ok(Some(0)));
         assert_eq!(st.value_operand(sz, "HDR.flag"), Ok(Some(2)));
         assert_eq!(st.value_operand(off, "HDR.flag"), Ok(Some(4)));
-        // Oracle: `OFFSET(HDR.flag.w1)` is an error — the W bound check is
+        // Reference: `OFFSET(HDR.flag.w1)` is an error — the W bound check is
         // identical to SIZE's, and `flag` is 2 bytes (3 > 2).
         assert_eq!(st.value_operand(off, "HDR.flag.w1"), Err(StructError));
         assert_eq!(st.value_operand(off, "HDR.flag.b0"), Ok(Some(4)));
@@ -1818,12 +1818,12 @@ mod tests {
     }
 
     #[test]
-    fn the_oracle_three_diagnostics_size_case() {
+    fn the_three_diagnostics_size_case() {
         let loc = loc();
         let (st, mut diags) = hdr(Endianness::Little);
         st.param_process("SIZE(HDR.x)", 1, 1, &loc, &mut diags)
             .unwrap_err();
-        // Two of the oracle's three come from here; the caller adds
+        // Two of the three come from here; the caller adds
         // `Error in struct parsing parameter 1`.
         let messages: Vec<_> = diags.items().iter().map(|d| d.message.clone()).collect();
         assert_eq!(
@@ -1904,7 +1904,7 @@ mod tests {
     }
 
     #[test]
-    fn scope_command_errors_match_the_oracle() {
+    fn scope_command_errors_match_the_reference() {
         let loc = loc();
         let (mut st, mut diags) = hdr(Endianness::Little);
         st.leave("NOPE", 1, &loc, &mut diags).unwrap_err();

@@ -1,4 +1,4 @@
-//! Macro definition and expansion — the port of `pasmmacro.c`.
+//! Macro definition and expansion.
 //!
 //! Exactly three directives exist: `.macro Name` ([`Macros::macro_enter`],
 //! which reads the body itself), `.mparam p[, q=default]…` (inside the body)
@@ -16,20 +16,20 @@ use crate::diag::{Diagnostics, Level, Location};
 use crate::srcline::{self, SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
 use crate::structs::NameFlags;
 
-/// `MACRO_NAME_LEN` = `TOKEN_MAX_LEN` (`pasmmacro.c` 72, `pasm.h` 65).
+/// The macro-name bound, shared with the term bound.
 const MACRO_NAME_LEN: usize = 128;
-/// `MACRO_MAX_ARGS` (`pasmmacro.c` 73). Raised from the C's 8 by
+/// The macro-argument cap. Raised from the pasm 0.87's 8 by
 /// `clpru-conditional`: the TI `icss_program_flow_macros.inc` macros carry
 /// up to 14 parameters (`m_prgm_flow_jump_on_intr`).
 pub const MACRO_MAX_ARGS: usize = 16;
-/// `MACRO_MAX_LINES` (`pasmmacro.c` 74).
+/// The macro body line cap.
 pub const MACRO_MAX_LINES: usize = 128;
-/// `MAX_SOURCE_LINE`, the local 256-byte redefinition (`pasmmacro.c` 77).
+/// The 256-byte expansion-line bound.
 pub const MACRO_LINE_MAX: usize = 256;
-/// `MACRO_MAX_LABELS` (`pasmmacro.c` 76).
+/// The body label cap.
 pub const MACRO_MAX_LABELS: usize = 32;
 
-/// One macro record — the `MACRO` struct (`pasmmacro.c` 80–96). Fields that
+/// One macro record. Fields that
 /// are fixed-size counters in the C are `Vec` lengths here.
 #[derive(Debug, Clone)]
 pub struct Macro {
@@ -56,7 +56,7 @@ pub struct Macro {
     /// `LableName` (sic): body labels, at most 32.
     label_names: Vec<String>,
     /// `SourceName`: the defining file's basename, for the cross-file form of
-    /// the `(While expanding …)` diagnostic. The oracle's `strncpy` into a
+    /// the `(While expanding …)` diagnostic. The reference `strncpy` into a
     /// 64-byte buffer is a "Not reproduced" row: the full name is kept.
     source_name: String,
 }
@@ -83,7 +83,7 @@ pub struct ExpansionHandle(usize);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the oracle and must stay closed"
+    reason = "the outcome set is fixed by the reader contract and must stay closed"
 )]
 pub enum BodyOutcome {
     /// The line was consumed or stored — read the next one.
@@ -103,26 +103,26 @@ impl Macros {
         Self::default()
     }
 
-    /// `CheckMacro` (`pasmmacro.c` 361–366): a macro with this exact name
+    /// Is there a macro with this exact name
     /// exists.
     #[must_use]
     pub fn check_macro(&self, name: &str) -> bool {
         self.macro_find(name).is_some()
     }
 
-    /// `MacroFind` (`pasmmacro.c` 407–419): head-to-tail scan, i.e. newest
+    /// Head-to-tail scan, i.e. newest
     /// first.
     fn macro_find(&self, name: &str) -> Option<&Macro> {
         self.list.iter().rev().find(|m| m.name == name)
     }
 
-    /// `MacroCleanup` (`pasmmacro.c` 347–353): free everything, `MacroId = 0`.
+    /// Drops everything and resets the id counter.
     pub fn cleanup(&mut self) {
         self.list.clear();
         self.id_counter = 0;
     }
 
-    /// `CheckName`'s macro-side half (`pasm.c` 1225–1239): the caller's
+    /// The macro-side name checks: the caller's
     /// external flags first, in the C's order — reserved, label, equate,
     /// struct — then this module's own list. Reports and returns false on a
     /// hit.
@@ -532,7 +532,7 @@ impl Macros {
         // Fewer arguments than parameters is not an error: the unsupplied
         // parameters expand to their default or to an empty string, the
         // clpru rule the TI `icss_*.inc` macros rely on. Only an excess is
-        // rejected (`ProcessMacro`, pasmmacro.c 231).
+        // rejected (the invocation count check).
         if self.list[index].arguments < term_cnt.saturating_sub(1) {
             report_error(
                 diags,
@@ -857,7 +857,7 @@ mod tests {
     }
 
     #[test]
-    fn argument_count_errors_match_the_oracle() {
+    fn argument_count_errors_match_the_reference() {
         let mut macros = Macros::new();
         let mut diags = Diagnostics::new();
         let handle = macros
@@ -1033,7 +1033,7 @@ mod tests {
 
     #[test]
     fn a_term_of_128_bytes_reports_too_long() {
-        // The oracle: a body line whose only term is 128 bytes dies at
+        // The reference: a body line whose only term is 128 bytes dies at
         // definition time (`Cmd/Opcode too long`, reported by
         // `ParseSourceLine`) and is skipped — the macro stays empty.
         let mut macros = Macros::new();

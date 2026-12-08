@@ -80,7 +80,7 @@ fn a_zero_word_program_is_no_code() {
 }
 
 #[test]
-fn a_missing_source_reports_the_oracle_message() {
+fn a_missing_source_reports_the_reference_message() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("missing.p");
 

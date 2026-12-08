@@ -19,7 +19,7 @@ use crate::expr::Endianness;
 /// The PRU core version, `-V0` … `-V3`.
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the ISA versions are a closed set fixed by the oracle"
+    reason = "the ISA versions are a closed set fixed by the hardware"
 )]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CoreVersion {
@@ -160,7 +160,7 @@ impl Assembly {
 #[derive(Debug)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the two failure modes are fixed by the oracle's exit rule"
+    reason = "the two failure modes are fixed by the exit rule"
 )]
 pub enum AssembleError {
     /// The run reported at least one error. `pass` is the last pass that ran;
@@ -267,7 +267,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
             });
         }
     };
-    // The source is opened for real before the passes, matching the oracle's
+    // The source is opened for real before the passes, matching the reference's
     // `InitSourceFile` order; the reads themselves stay lazy (`run_path`).
     if File::open(&resolved.open_path).is_err() {
         let mut diagnostics = Diagnostics::new();
@@ -330,7 +330,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
         Assembler::new(engine_config).run_path(&input_name, Path::new(&resolved.open_path));
 
     if let Some(mut file) = lst_file.take() {
-        // `fprintf` results are ignored by the oracle too.
+        // `fprintf` results are ignored by the reference too.
         let _ = file.write_all(&artifacts::listing_bytes(&summary));
     }
 
@@ -395,7 +395,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
 }
 
 /// The default output base: the input's basename up to its first dot, in the
-/// current directory (`pasm.c` 384–390).
+/// current directory.
 fn default_output_base(input: &Path) -> PathBuf {
     let name = input
         .file_name()

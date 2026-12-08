@@ -2,7 +2,7 @@
 //! logical line so diagnostics can span the offending token instead of the
 //! whole line, and so term splitting has offsets to work with.
 //!
-//! The grammar mirrors the oracle's scanner: identifiers are the `LabelChar`
+//! The grammar mirrors the language scanner: identifiers are the label
 //! alphabet, dotted words open with `.` (dot commands and clpru names),
 //! numbers carry the documented radix forms, and anything unmatched becomes
 //! an [`TokenKind::Other`] run — the tokenizer never rejects, it only labels.

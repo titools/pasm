@@ -1,9 +1,7 @@
 //! The preprocessor: the `#` commands, equate substitution and conditional
-//! assembly — the port of `pasmpp.c`'s dispatch (314–394), the per-command
-//! handlers, `ParseSource` (657–765) and the conditional stack.
+//! assembly.
 //!
-//! Facts preserved from the oracle (see
-//! `porting-notes/pasmpp.md`, "#" commands / Equates / Conditional):
+//! Language facts:
 //!
 //! - Exactly ten `#` commands; `#if`, `#elif` and `#warning` do not exist.
 //!   The command word is matched case-insensitively (ASCII).
@@ -13,13 +11,13 @@
 //! - The conditional stack is global across files, reset per pass, 8 levels
 //!   deep. The depth limit fires inside skipped blocks too.
 //! - `#define` equates are case-sensitive text; every redefinition through
-//!   `#define` is an error (`CheckName` runs first, making the oracle's
+//!   `#define` is an error (the name check runs first, making the legacy
 //!   redefinition warning dead code); values are unlimited in length; a bare
 //!   `#define A` stores `1`.
 //! - Substitution replaces whole words only, never touches a token that
 //!   starts with a digit, skips quoted text, expands nested equates, and a
 //!   self-reference expands exactly once.
-//! - `ParseSource` errors (`Line too long`, `Non-terminated string`) end the
+//! - Substitution errors (`Line too long`, `Non-terminated string`) end the
 //!   file silently — the caller treats them as EOF.
 
 #![forbid(unsafe_code)]
@@ -27,13 +25,13 @@
 use crate::diag::{Diagnostics, Level, Location};
 use crate::include::{IncludeSpec, parse_include_operand};
 
-/// `TOKEN_MAX_LEN` (`pasm.h` 65): a name or word buffer including NUL.
+/// A name or word buffer bound, including NUL.
 pub const TOKEN_MAX_LEN: usize = 128;
 
-/// `CC_MAX`: the conditional nesting limit (`pasm.h`).
+/// The conditional nesting limit.
 pub const CONDITIONAL_MAX: usize = 8;
 
-/// `EquateCreate`'s value bound (`pasm.h` 589): a `-D` value of 256 or more
+/// The equate value bound: a `-D` value of 256 or more
 /// characters reports `Equate data '%s' too long`. Source `#define` values
 /// are unlimited (the buffer grows).
 pub const EQUATE_DATA_LEN: usize = 256;
@@ -59,11 +57,11 @@ struct CondLevel {
 }
 
 /// The outcome of a directive line, for the engine. The set is closed: the
-/// oracle knows exactly these outcomes.
+/// dispatch knows exactly these outcomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the oracle and must stay closed"
+    reason = "the outcome set is fixed by the dispatch contract and must stay closed"
 )]
 pub enum Directive {
     /// `#include`: the engine opens and assembles the file inline.
@@ -74,11 +72,11 @@ pub enum Directive {
 }
 
 /// What the caller of `GetSourceLine`-equivalent should do. The set is
-/// closed: the oracle knows exactly these outcomes.
+/// closed: the dispatch knows exactly these outcomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the oracle and must stay closed"
+    reason = "the outcome set is fixed by the dispatch contract and must stay closed"
 )]
 pub enum SourceLine {
     /// An assembly line: equates expanded, `line` is the reporting line.
@@ -98,7 +96,7 @@ pub enum SourceLine {
 }
 
 /// Is `c` a legal label character? `first` restricts to a letter or `_`
-/// (`LabelChar`, pasm.c 1118–1131). ASCII only. The `first` bool mirrors the
+/// Label characters, ASCII only. The `first` bool mirrors the
 /// C signature.
 fn label_char(c: u8, first: bool) -> bool {
     match c {
@@ -127,8 +125,8 @@ struct ClpruLevel {
     taken: bool,
 }
 
-/// Is the name reserved? The reserved set is the oracle's instruction and dot
-/// command tables, supplied by the engine (see `CheckName`, pasm.c 1227).
+/// Is the name reserved? The reserved set is the instruction and dot
+/// command tables, supplied by the engine (the name check).
 pub type ReservedPredicate<'a> = &'a dyn Fn(&str) -> bool;
 
 /// Rewrites clpru-only expression syntax into the evaluator's dialect:
@@ -193,7 +191,7 @@ fn preprocess_clpru_expr(expr: &str, pp: &Preprocessor) -> String {
 
 impl Preprocessor {
     /// A fresh preprocessor: no equates, no conditional levels. Called at the
-    /// start of every pass (the oracle's `ppCleanup`).
+    /// start of every pass.
     pub fn new() -> Self {
         Self::default()
     }
@@ -340,7 +338,7 @@ impl Preprocessor {
         self.equates.iter().find(|e| e.name == name)
     }
 
-    /// Is this name a `#define`d equate? (`CheckEquate`, `pasm.c` 1233.)
+    /// Is this name a `#define`d equate?
     #[must_use]
     pub fn has(&self, name: &str) -> bool {
         self.find(name).is_some()
@@ -350,7 +348,7 @@ impl Preprocessor {
         self.equates.iter_mut().find(|e| e.name == name)
     }
 
-    /// `CheckName` (pasm.c 1225–1239): the name must be free. `reserved` is
+    /// The name must be free. `reserved` is
     /// the instruction/dot-command table; labels, structs, scopes and macros
     /// are the engine's tables, supplied as predicates.
     #[expect(
@@ -592,7 +590,7 @@ impl Preprocessor {
     }
 
     /// `#undef` (962–1008): removes the equate. An undefined name is a WARN1
-    /// (with the oracle's own typo `undfined`) and the directive still
+    /// (with the legacy typo `undfined`) and the directive still
     /// succeeds.
     pub fn undef(&mut self, args: &[u8], location: &Location, pass: u8, diags: &mut Diagnostics) {
         let Ok(name) = Self::name_operand(args, location, pass, diags) else {
@@ -867,7 +865,7 @@ impl Preprocessor {
 
     /// `ParseSource` (657–765): copy `src` into the output, substituting
     /// equates. Returns `None` on `Line too long` or `Non-terminated string` —
-    /// both silently end the file in the oracle.
+    /// both silently end the file.
     pub fn parse_source(
         &mut self,
         src: &[u8],
@@ -899,7 +897,7 @@ impl Preprocessor {
         let mut src_idx = 0usize;
 
         loop {
-            // The oracle scans a NUL-terminated buffer; reading past the end is
+            // The scanner walks a NUL-terminated buffer; reading past the end is
             // the same as reading the terminator.
             let c = src.get(src_idx).copied().unwrap_or(0);
             src_idx += 1;
@@ -1014,7 +1012,7 @@ impl Preprocessor {
     }
 }
 
-/// The `ParseSource` scanner states (`WF_*`, pasmpp.c 655–660).
+/// The substitution scanner states.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WordFlag {
     Ready,
@@ -1112,7 +1110,7 @@ mod tests {
             &no_struct,
             &no_macro,
         );
-        // `#define A` (no value) is a redefinition: the oracle errors and the
+        // `#define A` (no value) is a redefinition: the reference errors and the
         // original value stands. A bare `#define` on a fresh name would store
         // `1` (pp2).
         assert_eq!(expand(&mut pp, "A"), Some("7".to_owned()));
@@ -1214,7 +1212,7 @@ mod tests {
     }
 
     #[test]
-    fn define_name_errors_match_the_oracle() {
+    fn define_name_errors_match_the_reference() {
         let cases: [(&[u8], &str); 3] = [
             (b"1A", "Illegal label"),
             (b"A(B) x", "Illegal #define"),
@@ -1244,7 +1242,7 @@ mod tests {
     }
 
     #[test]
-    fn undef_warns_with_the_oracle_typo() {
+    fn undef_warns_with_the_legacy_typo() {
         let mut pp = Preprocessor::new();
         let mut diags = Diagnostics::new();
         pp.undef(b"GONE", &loc(), 1, &mut diags);

@@ -38,7 +38,7 @@ fn academy_dir() -> PathBuf {
 /// Runs the binary once over `sample` in a fresh directory; returns the exit
 /// code and every file the run left. The vendored `icss_*.inc` companions are
 /// copied next to the sample — quoted includes resolve through the source's
-/// own directory, never through `-I` (the oracle's `LoadInclude`).
+/// own directory, never through `-I` (the include resolution rule).
 fn run_once(exe: &str, sample: &str) -> (i32, Vec<(String, Vec<u8>)>) {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("temp dir: {e}"));
     let source = academy_dir().join(format!("{sample}.asm"));

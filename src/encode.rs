@@ -1,4 +1,4 @@
-//! The encoder — the port of `ProcessOp` (`pasmop.c` 250–1618).
+//! The encoder: one mnemonic at a time into a 32-bit instruction word.
 //!
 //! One hand-written `match` over the mnemonic index, with the C's `goto`
 //! tails as functions: `parse_arithmetic`/`code_arithmetic`, `code_mvi`,
@@ -16,62 +16,62 @@ use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
 use crate::isa::{self, ArgType, Field, OP_ADD, PruArg, TokenType};
 
-/// `OP_LSL` (`pru_ins.h` 105): shift immediate 0–31 per the guide (D1).
+/// `OP_LSL`: shift immediate 0–31 per the guide (D1).
 const OP_LSL: usize = 5;
-/// `OP_LSR` (`pru_ins.h` 106): shift immediate 0–31 per the guide (D1).
+/// `OP_LSR`: shift immediate 0–31 per the guide (D1).
 const OP_LSR: usize = 6;
-/// `OP_NOT` (`pru_ins.h` 110): the arithmetic group's 2-or-3-operand member.
+/// `OP_NOT`: the arithmetic group's 2-or-3-operand member.
 const OP_NOT: usize = 12;
-/// `OP_CLR` (`pru_ins.h` 115).
+/// `OP_CLR`.
 const OP_CLR: usize = 15;
-/// `OP_SET` (`pru_ins.h` 116).
+/// `OP_SET`.
 const OP_SET: usize = 16;
-/// `OP_LMBD` (`pru_ins.h` 141).
+/// `OP_LMBD`.
 const OP_LMBD: usize = 35;
-/// `OP_MOV` (`pru_ins.h` 145).
+/// `OP_MOV`.
 const OP_MOV: usize = 39;
-/// `OP_MVIB` (`pru_ins.h` 146).
+/// `OP_MVIB`.
 const OP_MVIB: usize = 40;
-/// `OP_MVIW` (`pru_ins.h` 147).
+/// `OP_MVIW`.
 const OP_MVIW: usize = 41;
-/// `OP_MVID` (`pru_ins.h` 148).
+/// `OP_MVID`.
 const OP_MVID: usize = 42;
-/// `OP_SCAN` (`pru_ins.h` 149).
+/// `OP_SCAN`.
 const OP_SCAN: usize = 43;
-/// `OP_SLP` (`pru_ins.h` 151).
+/// `OP_SLP`.
 const OP_SLP: usize = 45;
-/// `OP_RET` (`pru_ins.h` 152).
+/// `OP_RET`.
 const OP_RET: usize = 46;
-/// `OP_ZERO` (`pru_ins.h` 153).
+/// `OP_ZERO`.
 const OP_ZERO: usize = 47;
-/// `OP_FILL` (`pru_ins.h` 154).
+/// `OP_FILL`.
 const OP_FILL: usize = 48;
-/// `OP_XIN` (`pru_ins.h` 155).
+/// `OP_XIN`.
 const OP_XIN: usize = 49;
-/// `OP_XOUT` (`pru_ins.h` 156).
+/// `OP_XOUT`.
 const OP_XOUT: usize = 50;
-/// `OP_XCHG` (`pru_ins.h` 157).
+/// `OP_XCHG`.
 const OP_XCHG: usize = 51;
-/// `OP_SXIN` (`pru_ins.h` 158).
+/// `OP_SXIN`.
 const OP_SXIN: usize = 52;
-/// `OP_SXOUT` (`pru_ins.h` 159).
+/// `OP_SXOUT`.
 const OP_SXOUT: usize = 53;
-/// `OP_SXCHG` (`pru_ins.h` 160).
+/// `OP_SXCHG`.
 const OP_SXCHG: usize = 54;
-/// `OP_LOOP` (`pru_ins.h` 161).
+/// `OP_LOOP`.
 const OP_LOOP: usize = 55;
-/// `OP_ILOOP` (`pru_ins.h` 162).
+/// `OP_ILOOP`.
 const OP_ILOOP: usize = 56;
-/// `OP_NOP0` (`pru_ins.h` 163): the start of the NOP block.
+/// `OP_NOP0`: the start of the NOP block.
 const OP_NOP0: usize = 57;
-/// `OP_NOPF` (`pru_ins.h` 178): the end of the NOP block.
+/// `OP_NOPF`: the end of the NOP block.
 const OP_NOPF: usize = 72;
-/// `OP_AND` — `MOV`/`MVIx` register forms rewrite to it (`pasmop.c` 519).
+/// `OP_AND` — the `MOV`/`MVIx` register forms rewrite to it.
 const OP_AND: usize = 9;
 
 /// The per-instruction environment `ProcessOp` reads from the globals:
 /// `Core`, `OPTION_BIGENDIAN`, `Pass`, `CodeOffset` and the `.setcallreg`
-/// state (`RetRegValue`/`RetRegField`, `pasm.h` 149–150).
+/// state (`RetRegValue`/`RetRegField`).
 #[expect(
     missing_debug_implementations,
     reason = "holds a closure reference; there is nothing to debug-print"
@@ -108,7 +108,7 @@ fn term(terms: &[Vec<u8>], i: usize) -> String {
     })
 }
 
-/// `ProcessOp` (`pasmop.c` 250–1618). Returns false when the line failed;
+/// Encodes one parsed line. Returns false when the line failed;
 /// the caller then emits the `0xFFFFFFFF` filler.
 ///
 /// Every error is reported through `diags`; words reach the caller through
@@ -193,7 +193,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 3 operands".to_owned());
                 return false;
             }
-            // D1: the guide gives LSL/LSR `OP(31)`; the oracle accepts
+            // D1: the guide gives LSL/LSR `OP(31)`; pasm 0.87 accepts
             // 0–255. Only the immediate form is affected.
             let imm_max = if op == OP_LSL || op == OP_LSR {
                 31
@@ -1182,7 +1182,7 @@ pub fn process_op(
     }
 }
 
-/// `PARSE_ARITHMETIC` (`pasmop.c` 313–335): three register/immediate
+/// The arithmetic operand parse: three register/immediate
 /// operands; a 3-term line (only `NOT`) leaves the third at `#0`.
 fn parse_arithmetic(
     env: &OpEnv<'_>,
@@ -1231,7 +1231,7 @@ fn parse_arithmetic(
     true
 }
 
-/// `CODE_ARITHMETIC` (`pasmop.c` 338–360): the shared ALU word.
+/// The shared ALU word: the shared ALU word.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "op is a CheckOpcode index, at most OP_MAXIDX (72)"
@@ -1265,7 +1265,7 @@ fn code_arithmetic(env: &OpEnv<'_>, op: usize, inst: &[PruArg; 4], emit: &mut dy
     emit(opcode);
 }
 
-/// The `CODE_MVI`/`CODE_MVI_PLUS` pair (`pasmop.c` 568–731): the register
+/// The `CODE_MVI`/`CODE_MVI_PLUS` pair: the register
 /// form (rewritten to `AND`, V1+) and the pointer form (V2+).
 #[expect(
     clippy::too_many_lines,
@@ -1503,7 +1503,7 @@ fn code_mvi(
     true
 }
 
-/// `BURST_OPCODE` (`pasmop.c` 773–894): SBBO/LBBO/SBCO/LBCO.
+/// The burst opcodes — SBBO/LBBO/SBCO/LBCO: SBBO/LBBO/SBCO/LBCO.
 #[expect(
     clippy::too_many_arguments,
     reason = "mirrors the C's BURST_OPCODE goto block"
@@ -1632,7 +1632,7 @@ fn code_burst(
 }
 
 /// The byte-offset bits (6:5) selected from a destination register's field —
-/// the endian remap `pasmop.c` 838–875 (burst) and 969–1008 (XFR) share.
+/// the endian remap shared by the burst and XFR encoders.
 fn byte_offset_bits(arg: PruArg, endianness: Endianness) -> u32 {
     if endianness == Endianness::Little {
         match arg.field {
@@ -1651,7 +1651,7 @@ fn byte_offset_bits(arg: PruArg, endianness: Endianness) -> u32 {
     }
 }
 
-/// `CODE_JAL` (`pasmop.c` 1130–1142).
+/// The JAL word.
 fn code_jal(inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
     let mut opcode = 0x11u32 << 25 | inst[0].value | inst[0].field.bits() << 5;
     if inst[1].ty == ArgType::Register {
@@ -1662,7 +1662,7 @@ fn code_jal(inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
     emit(opcode);
 }
 
-/// `CODE_JMP` (`pasmop.c` 1183–1192).
+/// The JMP word.
 fn code_jmp(inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
     let mut opcode = 0x10u32 << 25;
     if inst[1].ty == ArgType::Register {
@@ -1673,7 +1673,7 @@ fn code_jmp(inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
     emit(opcode);
 }
 
-/// `CODE_QB` (`pasmop.c` 1280–1293): the quick-branch tail.
+/// The quick-branch tail: the quick-branch tail.
 fn code_qb(opcode: u32, inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
     let mut opcode = opcode;
     opcode |= inst[0].value & 0xFF;
@@ -1688,7 +1688,7 @@ fn code_qb(opcode: u32, inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
 }
 
 /// The `.T`-vs-`#bit` tail `QBBS`/`QBBC` and `WBC`/`WBS` share
-/// (`pasmop.c` 1332–1362, 1383–1412): the bit-number term and its position
+/// the bit-number term and its position
 /// (`term_idx`) differ between the two.
 fn bittest_tail(
     env: &OpEnv<'_>,
@@ -1764,7 +1764,7 @@ fn bittest_tail(
     true
 }
 
-/// The V1 `ZERO` field table (`pasmop.c` 1489–1548 LE / 1549–1608 BE): the
+/// The V1 `ZERO` field table: the
 /// widest field that fits at `start % 4` for the remaining length.
 fn zero_field(start_mod4: u32, len: u32, endianness: Endianness) -> (Field, u32) {
     if endianness == Endianness::Little {
@@ -1833,7 +1833,7 @@ mod tests {
     )]
     #![expect(
         clippy::unreadable_literal,
-        reason = "oracle words are recorded as bare 8-digit hex, like the .bin dumps"
+        reason = "expected words are recorded as bare 8-digit hex, like the .bin dumps"
     )]
 
     use super::*;
@@ -1908,7 +1908,7 @@ mod tests {
     const V3: u8 = 3;
 
     #[test]
-    fn arithmetic_words_match_the_oracle() {
+    fn arithmetic_words_match_the_reference() {
         assert_eq!(one(V1, "add r1, r2, r3"), 0x00e3e2e1);
         assert_eq!(one(V1, "add r1.b2, r2.w1, r3.b1"), 0x0023a241);
         assert_eq!(one(V1, "add r1, r2, r3.w0"), 0x0083e2e1);
@@ -1933,13 +1933,13 @@ mod tests {
     }
 
     #[test]
-    fn ldi_words_match_the_oracle() {
+    fn ldi_words_match_the_reference() {
         assert_eq!(one(V1, "ldi r1, 0x1234"), 0x241234e1);
         assert_eq!(one(V1, "ldi r1, &r5"), 0x240014e1);
     }
 
     #[test]
-    fn mov_picks_ldi_or_and_like_the_oracle() {
+    fn mov_picks_ldi_or_and_like_the_reference() {
         assert_eq!(one(V1, "mov r1, r2"), 0x10e2e2e1);
         assert_eq!(one(V1, "mov r1.b0, 5"), 0x24000501);
         // A 32-bit destination with a big value: high half first.
@@ -1966,14 +1966,14 @@ mod tests {
     }
 
     #[test]
-    fn mvi_pointer_forms_match_the_oracle() {
+    fn mvi_pointer_forms_match_the_reference() {
         assert_eq!(one(V2, "mvib *r1.b0++, *r1.b1++"), 0x2d402101);
         assert_eq!(one(V2, "mvib *r1.b0++, *r1.b3"), 0x2d206101);
         assert_eq!(one(V2, "mvib *r1.b2, *--r1.b0"), 0x2ce00141);
     }
 
     #[test]
-    fn burst_words_match_the_oracle() {
+    fn burst_words_match_the_reference() {
         assert_eq!(one(V1, "lbco r1, c31, 0, 4"), 0x91003f81);
         assert_eq!(one(V1, "lbbo r1.b3, r2, 0, b0"), 0xff00c261);
         assert_eq!(one(V1, "sbbo r1.b1, r2, 3, 4"), 0xe10322a1);
@@ -1986,7 +1986,7 @@ mod tests {
     }
 
     #[test]
-    fn xfr_words_match_the_oracle() {
+    fn xfr_words_match_the_reference() {
         assert_eq!(one(V2, "xin 253, r1, 124"), 0x2efebd81);
         assert_eq!(one(V3, "sxin 3, r1, 2"), 0x2e81c081);
         // An `&rN` destination folds into the address bits.
@@ -1994,7 +1994,7 @@ mod tests {
     }
 
     #[test]
-    fn lfc_stc_words_match_the_oracle() {
+    fn lfc_stc_words_match_the_reference() {
         assert_eq!(one(V0, "lfc r1, 5"), 0xb10005e1);
         assert_eq!(one(V0, "stc r1, 5"), 0xa06105e1);
         assert_eq!(one(V0, "stc r1.w0, 5"), 0xa1000581);
@@ -2003,7 +2003,7 @@ mod tests {
     }
 
     #[test]
-    fn jump_words_match_the_oracle() {
+    fn jump_words_match_the_reference() {
         // Absolute immediates, register forms, and the return-register forms.
         assert_eq!(one(V1, "jmp #65535"), 0x21ffff00);
         assert_eq!(one(V1, "jmp r5.w2"), 0x20c50000);
@@ -2042,7 +2042,7 @@ mod tests {
     }
 
     #[test]
-    fn slp_halt_and_zero_fill_words_match_the_oracle() {
+    fn slp_halt_and_zero_fill_words_match_the_reference() {
         assert_eq!(one(V1, "halt"), 0x2a000000);
         // V1/V2: two words; V3: one.
         let (ok, words, messages) = assemble(V1, Endianness::Little, 0, "slp 1");
@@ -2058,7 +2058,7 @@ mod tests {
     }
 
     #[test]
-    fn v1_zero_emits_the_ldi_ladder_from_the_oracle() {
+    fn v1_zero_emits_the_ldi_ladder_from_the_reference() {
         let (ok, words, messages) = assemble(V1, Endianness::Little, 0, "zero 1, 122");
         assert!(ok, "{messages:?}");
         let mut expected = vec![0x240000a0, 0x24000060];
@@ -2116,7 +2116,7 @@ mod tests {
     }
 
     #[test]
-    fn operand_count_checks_match_the_oracle() {
+    fn operand_count_checks_match_the_reference() {
         assert_eq!(err(V1, "add r1, r2"), "Expected 3 operands");
         assert_eq!(err(V1, "not r1"), "Expected 2 or 3 operands on NOT");
         assert_eq!(err(V1, "ldi r1"), "Expected 2 operands");
@@ -2143,7 +2143,7 @@ mod tests {
     }
 
     #[test]
-    fn instruction_specific_checks_match_the_oracle() {
+    fn instruction_specific_checks_match_the_reference() {
         assert_eq!(
             err(V1, "scan r1.b0, 100"),
             "Register fields not allowed on operand 1"

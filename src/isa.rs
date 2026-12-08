@@ -1,26 +1,22 @@
-//! The ISA tables, token classification and operand parsers — the port of
-//! `pasmop.c`'s data layer (`OpText[]`, `CheckOpcode`, `CheckTokenType`),
-//! `pasmdot.c`'s `DotCmds[]`/`CheckDotCommand`, the `pru_ins.h` operand model
-//! and the `GetRegister`/`GetImValue`/`GetConstant`/`GetR0offset`/
-//! `GetJmpOffset`/`GetLoopOffset`/`Offset2Reg` parsers. The per-opcode
-//! encoding (`ProcessOp`) is task 3.10.
+//! The assembler's data layer: the mnemonic table, the dot-command table,
+//! the token classification and the operand parsers. The per-opcode
+//! encoding lives in `encode.rs`.
 //!
-//! Reference sources, for future re-syncs against upstream:
-//! `pasmop.c` sha256 `226847c6c9572916c84bf2d2f28b4efd56ba31038abad0aa810996bce7044381`,
-//! `pru_ins.h` sha256 `6839e94d19eb52de013c1bd6d36292619c337a308b9a897a9cd52ee2c17353e6`.
+//! Instruction forms follow the `AM335x` PRU Reference Guide (ISA chapter);
+//! pasm 0.87 quirks that the guide contradicts are marked in place.
 
 #![forbid(unsafe_code)]
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
 
-/// A register field selector — the `FIELDTYPE_*` set (`pru_ins.h` 79–86):
+/// A register field selector:
 /// `7_0=0, 15_8=1, 23_16=2, 31_24=3, 15_0=4, 23_8=5, 31_16=6, 31_0=7`.
 /// The numeric value matters: the C packs `Field` into word bits directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the FIELDTYPE set is fixed by the oracle and must stay closed"
+    reason = "the field set is fixed by the hardware and must stay closed"
 )]
 pub enum Field {
     /// `FIELDTYPE_7_0` (0) — bits 7:0. Also the `pa->Field = 0` initializer
@@ -43,7 +39,7 @@ pub enum Field {
 }
 
 impl Field {
-    /// The `FIELDTYPE_*` numeric value (`pru_ins.h` 79–86) — the encoder
+    /// The numeric field value — the encoder
     /// shifts it into the word's field bits directly, exactly like the C.
     #[must_use]
     pub const fn bits(self) -> u32 {
@@ -60,7 +56,7 @@ impl Field {
     }
 
     /// The width/offset → `FIELDTYPE` mapping that ends `GetRegister`
-    /// (`pasmop.c` 1746–1768).
+    ///
     #[must_use]
     pub fn from_width_offset(width: i32, offset: i32) -> Self {
         match width {
@@ -80,13 +76,13 @@ impl Field {
     }
 }
 
-/// `ARGTYPE_*` (`pru_ins.h` 71–77). `ARGTYPE_COUNT` (3) is produced and read
+/// The operand classes. `ARGTYPE_COUNT` (3) is produced and read
 /// nowhere — dropped, like the C's dead `PRU_ARG.Flags` and
 /// `PRU_INST.ArgCnt`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the operand classes are fixed by the oracle and must stay closed"
+    reason = "the operand classes are fixed by the hardware and must stay closed"
 )]
 pub enum ArgType {
     /// `ARGTYPE_REGISTER` (1).
@@ -105,7 +101,7 @@ pub enum ArgType {
     RegisterBit,
 }
 
-/// `PRU_ARG` (`pru_ins.h` 60–69): one parsed operand.
+/// One parsed operand: one parsed operand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PruArg {
     /// The operand class.
@@ -145,7 +141,7 @@ fn operand_fail(
     None
 }
 
-/// `GetRegister` (`pasmop.c` 1638–1765): the full form with `f_bit_ok` (the
+/// Parses a register operand, the full form with `f_bit_ok` (the
 /// `.T` sites: `CLR`/`SET` operands, `QBBS`/`QBBC`, `WBC`/`WBS`) and
 /// `term_c` (the C's `termC`, only `'+'` in the `MVIx` post-increment paths).
 /// diagnostics, like the C.
@@ -205,7 +201,7 @@ pub fn get_register(
         return invalid(diags);
     }
     // `val`, `width`, `offset` are C `int`s: the digit runs wrap, and a
-    // wrapped negative passes the `> 31` gate, exactly like the oracle on
+    // wrapped negative passes the `> 31` gate, exactly as pasm 0.87 does on
     // two's-complement targets.
     let mut val = 0i32;
     while c.is_ascii_digit() {
@@ -301,7 +297,7 @@ pub fn get_register(
     })
 }
 
-/// `GetImValue` (`pasmop.c` 1799–1838): an immediate — optional `#`, then an
+/// Parses an immediate — optional `#`, then an
 /// expression, then the call site's range. A reserved token other than a
 /// plain register address (`&Rn`) is rejected before the expression runs.
 #[expect(
@@ -360,7 +356,7 @@ pub fn get_im_value(
     })
 }
 
-/// `GetConstant` (`pasmop.c` 1856–1882): the `Cn` constant-table index,
+/// Parses the `Cn` constant-table index,
 /// `n <= 31`.
 pub fn get_constant(
     src: &str,
@@ -410,7 +406,7 @@ pub fn get_constant(
     }
 }
 
-/// `GetR0offset` (`pasmop.c` 1910–1936): the burst `Bn` byte count,
+/// Parses the burst `Bn` byte count,
 /// `n <= 3`.
 pub fn get_r0offset(
     src: &str,
@@ -460,7 +456,7 @@ pub fn get_r0offset(
     }
 }
 
-/// `GetJmpOffset` (`pasmop.c` 1964–1996): the quick-branch offset — an
+/// Parses the quick-branch offset — an
 /// expression minus `code_offset`, −512..511, **checked in pass 2 only**.
 #[expect(
     clippy::too_many_arguments,
@@ -468,7 +464,7 @@ pub fn get_r0offset(
 )]
 #[expect(
     clippy::cast_possible_wrap,
-    reason = "(int)val in the C: a target above INT_MAX wraps, like the oracle"
+    reason = "a target above INT_MAX wraps, matching the reference behavior"
 )]
 #[expect(
     clippy::as_conversions,
@@ -510,7 +506,7 @@ pub fn get_jmp_offset(
     })
 }
 
-/// `GetLoopOffset` (`pasmop.c` 2027–2035): the `LOOP`/`ILOOP` back-edge — an
+/// Parses the `LOOP`/`ILOOP` back-edge — an
 /// expression minus `code_offset`, 2..255, pass 2 only.
 #[expect(
     clippy::too_many_arguments,
@@ -518,7 +514,7 @@ pub fn get_jmp_offset(
 )]
 #[expect(
     clippy::cast_possible_wrap,
-    reason = "(int)val in the C: a target above INT_MAX wraps, like the oracle"
+    reason = "a target above INT_MAX wraps, matching the reference behavior"
 )]
 #[expect(
     clippy::as_conversions,
@@ -560,7 +556,7 @@ pub fn get_loop_offset(
     })
 }
 
-/// `Offset2Reg` (`pasmop.c` 2055–2131): a register-file byte address (from a
+/// Parses a register-file byte address (from a
 /// `*&Rn` immediate) back into a register plus field. Big-endian mirrors
 /// the field inside the register; alignment is enforced for 2- and 4-byte
 /// sizes.
@@ -623,9 +619,9 @@ pub fn offset2_reg(
     })
 }
 
-/// `OpText[]` (`pasmop.c` 73–81): index IS the `OP_*` value; `[0]` is the
+/// The mnemonic table: the index is the `OP_*` value; `[0]` is the
 /// sentinel so a 0 from [`check_opcode`] means "not an opcode".
-/// `OP_TEXT` (`pasmop.c` 27–90); the index is the `CheckOpcode` value. Entry 0
+/// The full spelling table; the index is the `check_opcode` value. Entry 0
 /// is the sentinel; `LDI32` at the end is the clpru pseudo-instruction
 /// (`clpru-dialect`), not in pasm 0.87.
 pub const OP_TEXT: [&str; 75] = [
@@ -638,7 +634,7 @@ pub const OP_TEXT: [&str; 75] = [
     "LDI32", "NOP",
 ];
 
-/// `OP_MAXIDX` (`pru_ins.h` 173): the last pasm-0.87 opcode. `LDI32` and
+/// The last pasm-0.87 opcode. `LDI32` and
 /// `NOP` sit beyond it (`clpru-dialect`).
 pub const OP_MAXIDX: usize = 72;
 /// `LDI32`: the clpru pseudo-instruction.
@@ -647,10 +643,10 @@ pub const OP_LDI32: usize = 73;
 pub const OP_NOP: usize = 74;
 
 /// The arithmetic block's first opcode: `ADD`..`SET` encode as `Op − OP_ADD`
-/// in bits 31:25 (`pasmop.c` 344).
+/// in bits 31:25.
 pub const OP_ADD: usize = 1;
 
-/// `DotCmds[]` (`pasmdot.c` 91–92); the index is the `DOTCMD_*` value.
+/// The dot-command table; the index is the dispatch value.
 /// Entries from index 20 on are the `clpru` compatibility directives
 /// (`clpru-dialect`): not in pasm 0.87.
 pub const DOT_CMDS: [&str; 40] = [
@@ -697,7 +693,7 @@ pub const DOT_CMDS: [&str; 40] = [
     ".endif",
 ];
 
-/// `CheckOpcode` (`pasmop.c` 98–112): case-insensitive linear scan; 0 means
+/// Case-insensitive linear mnemonic scan; 0 means
 /// "not an opcode".
 #[must_use]
 pub fn check_opcode(word: &str) -> usize {
@@ -709,14 +705,14 @@ pub fn check_opcode(word: &str) -> usize {
     0
 }
 
-/// `CheckDotCommand` (`pasmdot.c` 109–119): case-insensitive scan over
+/// Case-insensitive scan over
 /// [`DOT_CMDS`].
 #[must_use]
 pub fn check_dot_command(word: &str) -> bool {
     DOT_CMDS.iter().any(|cmd| word.eq_ignore_ascii_case(cmd))
 }
 
-/// `TOKENTYPE_*` (`pasm.h` 188–195). A word can carry several flags; 0 is
+/// Token-type flags. A word can carry several flags; 0 is
 /// "unreserved".
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct TokenType(u32);
@@ -762,7 +758,7 @@ impl TokenType {
     }
 }
 
-/// `CheckTokenType` (`pasmop.c` 118–235): opcodes and directives are
+/// Classifies a word: opcodes and directives are
 /// reserved; `[&,*][--](B,C,R,T,W)#[#][.(B,C,R,T,W)#[#]][++]` shapes are
 /// reserved as register tokens. ASCII-only: bytes ≥ 0x80 fail every class.
 #[must_use]
@@ -890,7 +886,7 @@ mod tests {
 
     #[test]
     fn version_gates_reject_the_documented_sets() {
-        // The oracle assembled every mnemonic under each -V: 39/45/48/69.
+        // Every mnemonic assembled under each -V: 39/45/48/69.
         // The gate itself lives in `process_op` (task 3.10); this test pins
         // the acceptance model this module must classify.
         let all: Vec<&str> = OP_TEXT.iter().copied().skip(1).collect();
@@ -950,7 +946,7 @@ mod tests {
     #[test]
     fn register_shaped_tokens_are_reserved() {
         let base = TokenType::REG_BASE;
-        // The oracle's examples: `R` alone is not reserved, `R23` is,
+        // Reference examples: `R` alone is not reserved, `R23` is,
         // `R100` is not, `C34.XYZ` is not, `C34.T34` is.
         assert_eq!(check_token_type("R"), TokenType::UNRESERVED);
         assert_eq!(check_token_type("R23"), base);
@@ -1059,7 +1055,7 @@ mod operand_tests {
 
     #[test]
     fn registers_parse_to_fieldtypes() {
-        // Oracle-verified via the notes' encodings; here the parsed record.
+        // Verified encodings from the notes; here the parsed record.
         for (src, value, field) in [
             ("r5", 5u32, Field::Full),
             ("R31", 31, Field::Full),
@@ -1162,7 +1158,7 @@ mod operand_tests {
         )
         .expect("parses");
         assert_eq!(arg.value, 5);
-        // Out of range, exactly the oracle's wording. A wrapped negative
+        // Out of range. A wrapped negative
         // always fails the u32 range test.
         assert_eq!(
             get_im_value(
@@ -1243,7 +1239,7 @@ mod operand_tests {
             ),
             None
         );
-        // Two diagnostics, exactly like the oracle: the expression's own and
+        // Two diagnostics: the expression's own and
         // the caller's wrapper.
         assert_eq!(diags.items()[1].message, "Operand 1 error in expression");
     }

@@ -1,4 +1,4 @@
-//! `ParseSourceLine` (`pasm.c` 886–1002): splits one logical line into a
+//! Splits one logical line into a
 //! leading label and comma-separated terms. The result feeds dot-command
 //! dispatch, macro expansion and opcode parsing.
 //!
@@ -10,10 +10,10 @@
 
 use crate::diag::{Diagnostics, Level, Location};
 
-/// `TOKEN_MAX_LEN` (`pasm.h` 65): terms hold at most 127 bytes.
+/// Terms hold at most 127 bytes.
 const TOKEN_MAX_LEN: usize = 128;
 
-/// `MAX_TOKENS` (`pasm.h` 93): term 0 plus at most 15 parameters. Raised
+/// Term 0 plus at most 15 parameters. Raised
 /// from the C's 12 by `clpru-conditional`: the TI `icss_*.inc` macros carry
 /// up to 14 parameters (`m_prgm_flow_jump_on_intr`).
 pub const MAX_TOKENS: usize = 16;
@@ -44,7 +44,7 @@ pub struct SrcLine {
     pub term_span: Vec<(u32, u32)>,
 }
 
-/// `LabelChar` (`pasm.c` 1118–1133), ASCII-only: `[A-Za-z_]`, digits when not
+/// Label characters, ASCII-only: `[A-Za-z_]`, digits when not
 /// the first character.
 pub(crate) fn label_char(c: u8, first: bool) -> bool {
     match c {
@@ -78,7 +78,7 @@ fn fail_span(
     None
 }
 
-/// `ParseSourceLine` (`pasm.c` 886–1002): tokenizes `src` into a [`SrcLine`].
+/// Tokenizes `src` into a [`SrcLine`].
 /// Returns `None` (with a diagnostic) on any syntax error.
 #[expect(
     clippy::too_many_lines,

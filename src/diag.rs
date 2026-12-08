@@ -18,14 +18,14 @@
 
 use std::fmt::Write as _;
 
-/// pasm's report levels (`pasm.h` 447–451). `Info` is the `Note:` prefix and
+/// The report levels. `Info` is the `Note:` prefix and
 /// goes to stdout; everything else goes to stderr. The set is fixed by the
-/// oracle, which is why it is deliberately exhaustive: a new level is a
+/// reference, which is why it is deliberately exhaustive: a new level is a
 /// behaviour change, not a compatible extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the level set is fixed by the oracle and must stay closed"
+    reason = "the level set is fixed by the report contract and must stay closed"
 )]
 pub enum Level {
     /// `Note: `, stdout, no counter.
@@ -39,7 +39,7 @@ pub enum Level {
     /// `Fatal Error: `, stderr, counted, and sets the abort flag.
     Fatal,
     /// A raw stderr line with no prefix and no counter — the driver's
-    /// plain `fprintf(stderr, "Aborting...\n")` (`pasm.c` 768).
+    /// plain `Aborting...` line on stderr.
     Abort,
 }
 
@@ -91,11 +91,11 @@ enum Counter {
     Warnings,
 }
 
-/// Where a diagnostic happened. `file` is the basename as the oracle reports
+/// Where a diagnostic happened. `file` is the basename as it is reported
 /// it; pasm prints `[CommandLine]:0:` for `-D` failures.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Location {
-    /// The basename as the oracle reports it.
+    /// The basename as it is reported.
     pub file: String,
     /// The 1-based physical line (`CurrentLine`).
     pub line: u32,
@@ -148,7 +148,7 @@ impl Diagnostic {
 }
 
 /// The error count that makes the next source line abort the pass
-/// (`ProcessSourceFile`, pasm.c 764).
+/// (the file loop checks it each iteration).
 pub const ERROR_CAP: u32 = 25;
 
 /// The accumulator behind the passes: keeps every diagnostic, the cumulative
@@ -173,7 +173,7 @@ impl Diagnostics {
 
     /// `Report(ps, level, fmt)`: records the diagnostic and updates the
     /// cumulative counters. A level suppressed in this pass is dropped before
-    /// it is counted, exactly as `Report()` returns at its gate (`pasm.c`
+    /// it is counted, exactly as the report gate does.
     /// 1060–1064).
     pub fn report(&mut self, pass: u8, level: Level, location: Option<Location>, message: String) {
         if !level.printed_in(pass) {
@@ -346,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn level_prefixes_match_the_oracle() {
+    fn level_prefixes_match_the_reference() {
         for (level, prefix) in [
             (Level::Info, "Note: "),
             (Level::Warn1, "Warning: "),
@@ -401,7 +401,7 @@ mod tests {
     }
 
     #[test]
-    fn pass_filtering_follows_the_oracle_table() {
+    fn pass_filtering_follows_the_reference_table() {
         let mut d = Diagnostics::new();
         d.report(1, Level::Warn1, None, "w1".to_owned());
         d.report(2, Level::Warn1, None, "w1-in-2".to_owned());
@@ -418,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn summary_line_matches_the_oracle_framing() {
+    fn summary_line_matches_the_reference_framing() {
         let mut d = Diagnostics::new();
         d.report(1, Level::Error, None, "e".to_owned());
         assert_eq!(

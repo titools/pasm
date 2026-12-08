@@ -29,9 +29,9 @@ pub(crate) struct Entry {
     pub(crate) args: Vec<String>,
     /// Source files copied into the run directory, relative to the entry dir.
     pub(crate) sources: Vec<String>,
-    /// Documented divergences (contract, "Documentation over the oracle"): the
+    /// Documented divergences (contract, "Documentation over the reference"): the
     /// port's gate is `expected-port/` — the hand-recorded expectation the
-    /// documentation requires — while `expected/` keeps the oracle's output for
+    /// documentation requires — while `expected/` keeps the reference output for
     /// the record.
     #[serde(default)]
     pub(crate) port_expected: bool,
@@ -55,8 +55,8 @@ pub(crate) fn read_manifest() -> Manifest {
 /// Which expectation tree gates an entry.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum ExpectationSource {
-    /// The oracle's recorded output (`expected/`).
-    Oracle,
+    /// The recorded reference output (`expected/`).
+    Reference,
     /// The hand-recorded expectation the documentation requires
     /// (`expected-port/`), for documented divergences.
     Port,
@@ -65,7 +65,7 @@ pub(crate) enum ExpectationSource {
 impl ExpectationSource {
     pub(crate) fn dir_name(self) -> &'static str {
         match self {
-            Self::Oracle => "expected",
+            Self::Reference => "expected",
             Self::Port => "expected-port",
         }
     }
@@ -76,7 +76,7 @@ impl From<&Entry> for ExpectationSource {
         if entry.port_expected {
             Self::Port
         } else {
-            Self::Oracle
+            Self::Reference
         }
     }
 }

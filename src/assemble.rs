@@ -1,10 +1,6 @@
-//! The assembler engine — the port of `pasm.c`'s driver and line processing:
-//! `ProcessSourceFile` (759–786), `ProcessSourceLine` (796–878), `GenOp`
-//! (1019–1049), `ValidateOffset` (1255–1291), `LabelCreate` (1141–1175) and
-//! the two-pass loop (417–459).
-//!
-//! Both passes preprocess, evaluate, encode and report, exactly like the
-//! oracle: pass 1 creates labels (unknown labels read as 0), pass 2 alone
+//! The assembler engine: the driver and the line processing. Two full
+//! passes over every source, as the language requires: pass 1 creates labels
+//! (unknown labels read as 0), pass 2 alone
 //! writes the image, enforces branch ranges and stops the file at its first
 //! failing line. Counters are cumulative across passes; one `Pass N :`
 //! summary is printed by the CLI edge. Labels survive between passes;
@@ -25,37 +21,37 @@ use crate::source::{GetLine, RAW_SOURCE_MAX, SourceReader};
 use crate::srcline::{self, SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
 use crate::structs::{NameFlags, Structs};
 
-/// `MAX_SOURCE_LINE` (`pasm.c` 758).
+/// The longest logical line the engine accepts.
 const MAX_SOURCE_LINE: usize = 8192;
-/// The oracle's lazy default code origin when the source never sets one
-/// (`pasm.c`; the warning names it). `i32` rides the −1 unset sentinel.
+/// The lazy default code origin when the source never sets one (the
+/// warning names it). `i32` rides the −1 unset sentinel.
 const DEFAULT_CODE_ORIGIN: i32 = 8;
-/// `MAX_PROGRAM` (`pasm.c` 109).
+/// The instruction image bound.
 pub const MAX_PROGRAM: usize = 16384;
-/// `SOURCEFILE_MAX` (`pasm.h` 83): the file registry bound.
+/// The file registry bound.
 const SOURCEFILE_MAX: usize = 64;
-/// The open-file cap (`InitSourceFile`, pasmpp.c 154–158).
+/// The open-file cap.
 const OPEN_FILES_MAX: usize = 15;
-/// The default return register (`DEFAULT_RETREGVAL`, pasm.h 147).
+/// The default return register.
 pub const DEFAULT_RET_REG_VALUE: u32 = 30;
-/// The V0 default-origin filler: `JMP #0x9` (`ValidateOffset`, pasm.c 1270).
+/// The V0 default-origin filler: `JMP #0x9`.
 const V0_LEGACY_WORD: u32 = 0x2100_0900;
-/// The open-file count that warns about `#include` recursion (`pasmpp.c` 174).
+/// The open-file count that warns about `#include` recursion.
 const OPEN_FILES_WARN: usize = 10;
 
 /// Labels of 64+ bytes are rejected — the "Not reproduced" row for the
-/// `.dbg` writer's `char[64]` (`PARITY-CONTRACT.md`): the oracle hangs on
+/// The `.dbg` name field is `char[64]`: the reference hangs on
 /// them with `-d`, and the owner's decision is to reject them always.
 const LABEL_STORE_LEN: usize = 64;
 
-/// `CODEGEN_FLG_FILEINFO` (`pasm.h` 107): the record carries file/line info.
+/// The record carries file/line info.
 pub const CODEGEN_FLG_FILEINFO: u8 = 0x01;
-/// `CODEGEN_FLG_CANMAP` (`pasm.h` 108): `GenOp` produced the word, so the
+/// The word came from a real instruction, so the
 /// pView code map can attribute it.
 pub const CODEGEN_FLG_CANMAP: u8 = 0x02;
 
 /// One image word and where it came from — the `CODEGEN` record
-/// (`pasm.h` 105–114).
+///
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CodeEntry {
     /// The word.
@@ -65,7 +61,7 @@ pub struct CodeEntry {
     /// The physical line in that file.
     pub line: u32,
     /// `AddrOffset`: the word address the record was written at; zero for a
-    /// slot the passes never touched (the oracle's pre-zeroed array).
+    /// slot the passes never touched (always zero-initialized).
     pub addr: u32,
     /// `CODEGEN_FLG_*` bits: `FILEINFO` for `GenOp` and the V0 legacy word,
     /// `CANMAP` only for `GenOp`.
@@ -109,7 +105,7 @@ pub struct Label {
     pub offset: i32,
 }
 
-/// One file in the registry (`sfArray`, `pasmpp.c` 217–246): the index IS
+/// One file in the registry: the index is
 /// the `FileIndex` the `.dbg` writer prints.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct SourceRecord {
@@ -237,7 +233,7 @@ pub struct RunSummary {
     /// `-L` writers need the names, including records no longer in use.
     pub sources: Vec<SourceFile>,
     /// Labels in creation order; the `.dbg` writer reverses them, because
-    /// the oracle prepends to its list.
+    /// the writer prepends to its list.
     pub labels: Vec<Label>,
 }
 
@@ -305,7 +301,7 @@ impl Assembler {
         }
     }
 
-    /// `CheckName` (`pasm.c` 1225–1239) with the messages, for `LabelCreate`.
+    /// Name validation with the full message set, for label creation.
     /// Returns false (reporting) on a collision.
     fn check_name_report(&mut self, name: &str, location: &Location) -> bool {
         let pass = self.pass;
@@ -358,7 +354,7 @@ impl Assembler {
         true
     }
 
-    /// `LabelCreate` (`pasm.c` 1141–1175): pass-1 only, always reported at
+    /// Creates a label, pass-1 only, always reported at
     /// the label's line. Labels of 64+ bytes are rejected per the contract.
     fn label_create(&mut self, name: &str, value: i32, location: &Location) -> bool {
         let pass = self.pass;
@@ -382,7 +378,7 @@ impl Assembler {
         true
     }
 
-    /// `ValidateOffset` (`pasm.c` 1255–1291): the lazy default origin of 8
+    /// Validates the code offset: the lazy default origin of 8
     /// (warned off V0), the V0 legacy `JMP #0x9` word, and the size bound.
     fn validate_offset(&mut self, location: &Location, file_index: u32) -> bool {
         let pass = self.pass;
@@ -440,7 +436,7 @@ impl Assembler {
         self.dot.code_offset += 1;
     }
 
-    /// `GenOp` (`pasm.c` 1019–1049): validate, list (pass 2), store.
+    /// Stores one generated word: validate, list (pass 2), store.
     fn gen_op_listed(
         &mut self,
         word: u32,
@@ -482,7 +478,7 @@ impl Assembler {
         );
     }
 
-    /// `GetSourceLine` (`pasmpp.c` 289–413): one logical line, directives
+    /// Reads one logical line: directives
     /// processed, equates expanded. `#include` recurses inline, exactly as
     /// `LoadInclude` runs a nested `ProcessSourceFile`.
     fn next_line(&mut self, reader: &mut SourceReader, ctx: &FileCtx) -> LineOutcome {
@@ -582,7 +578,7 @@ impl Assembler {
         }
     }
 
-    /// `LoadInclude` (`pasmpp.c` 773–857) plus the nested
+    /// Resolves and opens an include, plus the nested
     /// `ProcessSourceFile`: resolve, open, register, recurse, close.
     fn do_include(&mut self, spec: &IncludeSpec, location: &Location) -> IncludeOutcome {
         let pass = self.pass;
@@ -688,7 +684,7 @@ impl Assembler {
         }
     }
 
-    /// `ProcessSourceFile` (`pasm.c` 759–786): the line loop with the
+    /// The per-file line loop with the
     /// disaster check; a failing line ends the file in pass 2.
     fn process_source_file(&mut self, reader: &mut SourceReader, ctx: &FileCtx) -> bool {
         loop {
@@ -709,7 +705,7 @@ impl Assembler {
         }
     }
 
-    /// `ProcessSourceLine` (`pasm.c` 796–878): parse, label, the struct-term
+    /// One source line: parse, label, the struct-term
     /// rewrite, then the dot-command / macro / opcode dispatch.
     #[expect(
         clippy::too_many_lines,
@@ -955,7 +951,7 @@ impl Assembler {
     }
 
     /// One expanded line back through the full line processor — the
-    /// re-entrant `ProcessSourceLine` of the C (`pasmmacro.c` 320). The
+    /// the re-entrant line processor. The
     /// reader stays with the invocation site: a `.macro` inside an expansion
     /// reads its body from there too. A false clpru conditional swallows the
     /// expanded lines except the four directives, like `next_line` does for
@@ -1130,7 +1126,7 @@ impl Assembler {
         )
     }
 
-    /// `MacroEnter` (`pasmmacro.c` 119–201) with the engine's line loop:
+    /// Opens a macro definition, with the engine's line loop:
     /// `macro_start`, an optional synthetic `.mparam` prelude (the clpru
     /// `name .macro params` orientation), the body through `next_line`,
     /// `Missing .endm` at EOF, `.endm` to finish.

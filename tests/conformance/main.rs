@@ -5,7 +5,7 @@
 //!
 //! The corpus lives in `tests/fixtures/corpus/`: one directory per entry
 //! (sources + manifest entry) plus the recorded `expected/` trees produced by
-//! the oracle via `examples/record.rs`. See `PARITY-CONTRACT.md` for what may
+//! the reference assembler via `examples/record.rs`. See `PARITY-CONTRACT.md` for what may
 //! differ. Shared manifest/normalization code: `tests/common/mod.rs`.
 
 #![allow(
@@ -28,7 +28,7 @@ use common::{ExpectationSource, compare, read_expectation, run_process};
 /// match the recorded expectation exactly, modulo the contract's rules.
 /// Red until the port lands (tasks 3.x) — that is the design, not a defect.
 #[test]
-fn corpus_matches_oracle_expectations() {
+fn corpus_matches_reference_expectations() {
     let manifest = common::read_manifest();
     let pasm_exe = env!("CARGO_BIN_EXE_pasm");
 

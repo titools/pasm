@@ -1,7 +1,7 @@
-//! Expression evaluation: the port of `pasmexp.c` — `Expression`,
+//! Expression evaluation.
 //! `EXP_getValue`, `EXP_getOperation` and `GetRegisterOffset`.
 //!
-//! The oracle's algorithm is preserved one-to-one: a flat scan fills two
+//! The algorithm: a flat scan fills two
 //! parallel arrays (values and operators), then a reduction loop applies the
 //! left-most highest-precedence operator until one value remains. Unary `-`/`~`
 //! and parentheses are part of the value scanner, so they bind tighter than
@@ -18,16 +18,16 @@
 //! the division. An unknown label returns "end of expression" on pass 2 (one
 //! diagnostic, the rest is not examined) and `0` on pass 1 (scan continues).
 //! Parenthesised sub-expressions evaluate with no location, exactly as the
-//! oracle's `ps == NULL` — do not thread the location through.
+//! reference's location-less inner reports — do not thread the location through.
 
 #![forbid(unsafe_code)]
 
 use crate::diag::{Diagnostics, Level, Location};
 
-/// `MAXTERM` (`pasmexp.c` 74): 32 values, 31 operators.
+/// 32 values, 31 operators.
 pub const MAXTERM: usize = 32;
 
-/// The binary operators, in the oracle's enum order (`pasmexp.c` 77–97).
+/// The binary operators.
 /// The comparison tier is the clpru dialect's extension
 /// (`clpru-conditional`): the pasm dialect never produces it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,12 +72,12 @@ impl Op {
 }
 
 /// Why an expression failed. `Reported` diagnostics are already recorded;
-/// `Silent` matches the oracle's message-less −1 returns (the caller adds its
+/// `Silent` matches the message-less −1 failures (the caller adds its
 /// own wrapper diagnostic).
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the failure set is fixed by the oracle and must stay closed"
+    reason = "the failure set is fixed by the evaluator contract and must stay closed"
 )]
 pub enum ExprError {
     /// `Max term count exceeded`
@@ -105,7 +105,7 @@ pub enum Endianness {
     Big,
 }
 
-/// The oracle masks every shift count to its low five bits (`pasmexp.c`).
+/// Every shift count is masked to its low five bits.
 const SHIFT_MASK: u32 = 31;
 
 /// The PRU register file holds `R0`–`R31`.
@@ -114,7 +114,7 @@ const REGISTER_COUNT: u32 = 32;
 /// Evaluates `text` (one term, `#` already stripped) into `result`.
 ///
 /// `pass` is 1 or 2; `location` is attached to diagnostics — except inside
-/// parentheses, where the oracle reports without a location.
+/// parentheses, where the report carries no location.
 ///
 /// # Errors
 /// `ExprError::MaxTermCount` (`Max term count exceeded`) or
@@ -163,7 +163,7 @@ pub fn expression_clpru(
     )
 }
 
-/// Which operator set `exp_get_operation` accepts: the oracle's ten, or the
+/// Which operator set the scanner accepts: the pasm ten, or the
 /// clpru extension with the comparison tier.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Dialect {
@@ -171,7 +171,7 @@ enum Dialect {
     Clpru,
 }
 
-/// `Expression` with the oracle's `ps` as an `Option`: `None` is the
+/// The evaluator with the location as an `Option`: `None` is the
 /// `Expression(0, …)` call that evaluates a parenthesised sub-expression, so
 /// every diagnostic it raises is unlocated.
 fn expression_at(
@@ -185,7 +185,7 @@ fn expression_at(
 ) -> Result<u32, ExprError> {
     let bytes = text.as_bytes();
     let mut values = [0u32; MAXTERM];
-    // Entries above `opidx` are never read (the oracle leaves garbage there).
+    // Entries above `opidx` are never read.
     let mut ops = [Op::Or; MAXTERM];
     let mut validx = 0usize;
     let mut opidx = 0usize;
@@ -291,7 +291,7 @@ fn apply(
         location: Option<&Location>,
         what: &str,
     ) -> Result<u32, ExprError> {
-        // Inside parentheses the oracle's `ps` is NULL, so the report carries
+        // Inside parentheses the report carries
         // no location.
         if pass == 2 {
             diags.report(pass, Level::Error, location.cloned(), what.to_owned());
@@ -332,7 +332,7 @@ fn apply(
 }
 
 /// `EXP_getValue` (248–412). Returns 0 = end of string, 1 = a value was
-/// stored, −1 = silent error. `idx` always advances like the oracle's
+/// stored, −1 = silent error. `idx` always advances like the reference's
 /// `*pIdx`.
 #[expect(
     clippy::too_many_lines,
@@ -449,7 +449,7 @@ fn exp_get_value(
             // NUL before the matching `)`.
             return -1;
         };
-        // The oracle overwrites the `)` with NUL and evaluates the inside
+        // The reference overwrites the `)` with NUL and evaluates the inside
         // recursively with `ps == NULL` — inner diagnostics carry no location.
         let inner = String::from_utf8_lossy(&src[*idx + 1..close]).into_owned();
         match expression_at(&inner, pass, None, diags, lookup, endianness, dialect) {
@@ -458,7 +458,7 @@ fn exp_get_value(
                 *idx = close + 1;
                 1
             }
-            // The inner diagnostics are already recorded; the oracle
+            // The inner diagnostics are already recorded; the reference
             // propagates a plain -1 and leaves `*pIdx` meaningless.
             Err(_) => -1,
         }
@@ -574,7 +574,7 @@ fn exp_get_operation(src: &[u8], idx: &mut usize, op: &mut Op, dialect: Dialect)
             } else {
                 Op::RightShift
             };
-            // `<<`/`>>`: the second char must match; on failure the oracle
+            // `<<`/`>>`: the second char must match; on failure the scanner
             // leaves `*pIdx` after the first char.
             if src.get(*idx + 1) == Some(&c) {
                 *idx += 1;
@@ -602,7 +602,7 @@ fn skip_blanks(src: &[u8], idx: &mut usize) {
     }
 }
 
-/// `LabelChar` (pasm.c 1118–1131), ASCII only; `first` restricts to a letter
+/// Label characters, ASCII only; `first` restricts to a letter
 /// or `_`.
 fn label_char(c: u8, first: bool) -> bool {
     // `?` extends the C's `LabelChar` for the TI local-label convention
@@ -783,7 +783,7 @@ mod tests {
     }
 
     #[test]
-    fn oracle_operator_examples() {
+    fn reference_operator_examples() {
         assert_eq!(eval("20-5-3", 2), Ok(12));
         assert_eq!(eval("64/4/2", 2), Ok(8));
         assert_eq!(eval("100/10*10", 2), Ok(100));
@@ -1035,7 +1035,7 @@ mod tests {
 
     #[test]
     fn digit_at_least_base_is_an_error() {
-        // `1abc`: `a` is a hex digit at decimal base 10 — the oracle's number
+        // `1abc`: `a` is a hex digit at decimal base 10 — the reference's number
         // loop reports a silent failure (the C code, not the note's guess).
         let (r, unknown) = eval_with("1abc", 2, &[]);
         assert_eq!(r, Err(ExprError::Silent));

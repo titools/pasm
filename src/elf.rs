@@ -222,8 +222,8 @@ pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
     out.flush()
 }
 
-/// The word count of the image, clamped at zero (`CodeOffset` is an int in the
-/// oracle and -1 means "nothing").
+/// The word count of the image, clamped at zero (`code_offset` is an `i32`
+/// and −1 means "nothing").
 fn word_count(summary: &RunSummary) -> usize {
     summary.code_offset.max(0) as usize
 }

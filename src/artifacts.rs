@@ -1,8 +1,6 @@
-//! The output-artifact writers — the port of `pasm.c` 469–739 and its
-//! `ListFile` / `PrintLine` helpers (1299–1411).
-//!
-//! The gate is the caller's: with errors or zero words nothing but the
-//! already-streamed `.lst` is written (`pasm.c` 463–464). Everything here is
+//! The output-artifact writers. Every artifact is deterministic: the same
+//! input, flags and version give byte-identical output. The already-streamed
+//! `.lst` is written first. Everything here is
 //! deterministic: same summary and options give the same bytes.
 
 #![forbid(unsafe_code)]
@@ -13,9 +11,9 @@ use std::path::{Path, PathBuf};
 
 use crate::assemble::{CodeEntry, RunSummary};
 
-/// `DBGFILE_FILEID_VER3` (`pasmdbg.h` 70).
+/// The `.dbg` file-id version 3 marker.
 const DBGFILE_FILEID_VER3: u32 = 0x1015_0003;
-/// `DBGFILE_HEADER` size (`pasmdbg.h` 68–78).
+/// The `.dbg` header size.
 const DBGFILE_HEADER_LEN: u32 = 36;
 /// `DBGFILE_LABEL` size.
 const DBGFILE_LABEL_LEN: u32 = 68;
@@ -23,7 +21,7 @@ const DBGFILE_LABEL_LEN: u32 = 68;
 const DBGFILE_FILE_LEN: u32 = 64;
 /// The fixed NUL-padded name fields of the `.dbg` records.
 const DBGFILE_NAMELEN: usize = 64;
-/// `PROCESSOR_NAME_STRING` (`pasm.c` 105).
+/// The processor name string in the `.dbg` header.
 const PROCESSOR_NAME: &str = "PRU";
 /// The default C/FreeBasic symbol: `PROCESSOR_NAME_STRING` + `"code"`.
 const DEFAULT_SYMBOL: &str = "PRUcode";
@@ -121,8 +119,8 @@ fn word_at(summary: &RunSummary, index: usize) -> u32 {
     entry_at(summary, index).word
 }
 
-/// Runs the six post-pass writers in the oracle's order: `_bin.h`, `.bi`,
-/// `.img`, `.dbg`, `.txt`, `.bin`, `.bib` (`pasm.c` 469–739).
+/// Runs the six post-pass writers in the fixed order: `_bin.h`, `.bi`,
+/// `.img`, `.dbg`, `.txt`, `.bin`, `.bib`.
 ///
 /// The `.lst` is not here: it is opened before the passes and written from
 /// [`RunSummary::listing`] by the driver.
@@ -202,7 +200,7 @@ pub fn listing_bytes(summary: &RunSummary) -> Vec<u8> {
 /// `.bib`.
 #[expect(
     clippy::exhaustive_enums,
-    reason = "the two layouts are fixed by the oracle and must stay closed"
+    reason = "the two layouts are fixed by the consumers and must stay closed"
 )]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOrder {
@@ -212,8 +210,7 @@ pub enum BinaryOrder {
     Big,
 }
 
-/// `<base>.bin` or `<base>.bib`: four bytes per word, no header (`pasm.c`
-/// 686–739).
+/// `<base>.bin` or `<base>.bib`: four bytes per word, no header./// 686–739).
 ///
 /// # Errors
 /// The file cannot be created or written.
@@ -230,8 +227,7 @@ pub fn write_binary(summary: &RunSummary, path: &Path, order: BinaryOrder) -> io
     out.flush()
 }
 
-/// `<base>.img`: one lowercase `%08x` word per line, no header
-/// (`pasm.c` 519–533).
+/// `<base>.img`: one lowercase `%08x` word per line, no header.
 ///
 /// # Errors
 /// The file cannot be created or written.
@@ -243,8 +239,7 @@ pub fn write_image(summary: &RunSummary, path: &Path) -> io::Result<()> {
     out.flush()
 }
 
-/// `<base>_bin.h`: the C array with the three comment lines (`pasm.c`
-/// 469–493).
+/// `<base>_bin.h`: the C array with the three comment lines./// 469–493).
 ///
 /// # Errors
 /// The file cannot be created or written.
@@ -276,7 +271,7 @@ pub fn write_c_array(summary: &RunSummary, path: &Path, symbol: &str) -> io::Res
     out.flush()
 }
 
-/// `<base>.bi`: the `FreeBasic` array (`pasm.c` 494–518).
+/// `<base>.bi`: the `FreeBasic` array.
 ///
 /// # Errors
 /// The file cannot be created or written.
@@ -308,7 +303,7 @@ pub fn write_fb_array(summary: &RunSummary, path: &Path, symbol: &str) -> io::Re
     out.flush()
 }
 
-/// `<base>.dbg`: the pView debug file (`pasm.c` 534–650).
+/// `<base>.dbg`: the pView debug file.
 ///
 /// # Errors
 /// The file cannot be created or written.
@@ -357,7 +352,7 @@ pub fn write_debug(
     out.flush()
 }
 
-/// The `.dbg` file-name rule (`pasm.c` 615–624): the basename alone when the
+/// The `.dbg` file-name rule: the basename alone when the
 /// base directory is `"."`/`"./."` or the joined name would not fit the
 /// 64-byte field.
 fn debug_file_name(file: &crate::include::SourceFile) -> String {
@@ -392,10 +387,10 @@ pub(crate) fn open_sink(path: &Path) -> io::Result<BufWriter<File>> {
     Ok(BufWriter::new(File::create(path)?))
 }
 
-/// `<base>.txt`: the annotated source listing (`pasm.c` 651–685, 1299–1411).
+/// `<base>.txt`: the annotated source listing.
 ///
 /// Re-reads every registered source file at write time, exactly like the
-/// oracle; a file that is gone prints its `(File Not Found …)` line instead.
+/// the reference assembler; a file that is gone prints its `(File Not Found …)` line instead.
 ///
 /// # Errors
 /// The output file cannot be created or written.
@@ -417,7 +412,7 @@ pub fn write_source_listing(summary: &RunSummary, path: &Path) -> io::Result<()>
     out.flush()
 }
 
-/// `ListFile` (`pasm.c` 1345–1411) for one file.
+/// The per-file annotated listing.
 fn list_source(
     out: &mut impl io::Write,
     summary: &RunSummary,
@@ -477,7 +472,7 @@ fn list_source(
     }
 }
 
-/// `PrintLine` (`pasm.c` 1299–1321): copies bytes until LF, dropping CR,
+/// Copies bytes until LF, dropping CR,
 /// counting lines.
 struct SourceCursor<'a, S: io::BufRead> {
     source: &'a mut S,
@@ -521,7 +516,7 @@ mod tests {
     use std::sync::Mutex;
 
     /// The writers embed paths relative to the process cwd (`SourceBaseDir`),
-    /// exactly like the oracle, so the recorded-entry test must run from the
+    /// exactly as the reference does, so the recorded-entry test must run from the
     /// entry's directory. Unit tests do not otherwise depend on the cwd.
     static CWD: Mutex<()> = Mutex::new(());
 

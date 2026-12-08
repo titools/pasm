@@ -2,7 +2,7 @@
 //! output, over the library's assembler.
 //!
 //! Everything printed here is the compatibility contract, so the strings are
-//! built byte for byte from the oracle's `printf`/`fprintf` calls. The only
+//! fixed byte-for-byte console lines. The only
 //! intended difference is the banner (`pasm <version>`, no TI copyright).
 
 #![forbid(unsafe_code)]
@@ -13,16 +13,16 @@ use std::process::ExitCode;
 
 use pasm::{AssembleError, CoreVersion, Diagnostics, Endianness, Level, Options, Outputs};
 
-/// `EQUATE_NAME_LEN` = `TOKEN_MAX_LEN` (`pasm.h`).
+/// The `-D`/`-C` name bound, shared with the term bound.
 const EQUATE_NAME_LEN: usize = 128;
-/// `EQUATE_DATA_LEN` (`pasm.h` 589).
+/// The `-D` value bound.
 const EQUATE_DATA_LEN: usize = 256;
-/// `MAX_CMD_EQUATE` (`pasm.h` 587).
+/// The command-line equate cap.
 const MAX_CMD_EQUATE: usize = 8;
-/// `MAXFILE` = 256 (`pasm.c` 108); the base may not exceed `MAXFILE - 5`.
+/// The output-base path bound; the base may not exceed `MAXFILE - 5`.
 const MAX_OUTFILE: usize = 251;
 
-/// A command-line failure, in the oracle's three shapes.
+/// A command-line failure, in its three shapes.
 #[derive(Debug)]
 enum CliError {
     /// No message: `Usage:` block only (`argc < 2`, no input, third positional).
@@ -50,7 +50,7 @@ fn framed(message: &[u8]) -> Vec<u8> {
     out
 }
 
-/// `argv[0]` after its last `/` or `\` (`pasm.c` 170–179).
+/// `argv[0]` after its last `/` or `\`.
 fn program_name(argv0: &str) -> &str {
     match argv0.rfind(['/', '\\']) {
         Some(index) => &argv0[index + 1..],
@@ -58,7 +58,7 @@ fn program_name(argv0: &str) -> &str {
     }
 }
 
-/// The usage block, byte for byte (`pasm.c` 190–210).
+/// The usage block, byte for byte.
 fn usage(program: &str) -> Vec<u8> {
     let mut out = format!(
         "Usage: {program} [-V#EBbcemLldfz] [-Idir] [-Dname=value] [-Cname] InFile [OutFileBase]\n\n"
@@ -86,7 +86,7 @@ fn usage(program: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
-/// A `.` is legal only as part of `..` (`pasm.c` 364–375).
+/// A `.` is legal only as part of `..`.
 fn has_single_dot(outfile: &[u8]) -> bool {
     let mut index = 0;
     while index < outfile.len() {
@@ -102,10 +102,10 @@ fn has_single_dot(outfile: &[u8]) -> bool {
     false
 }
 
-/// `argv[1..]` through the two scans of `pasm.c` 214–350.
+/// `argv[1..]` through the two flag scans.
 #[expect(
     clippy::too_many_lines,
-    reason = "two linear scans, ported statement by statement from the oracle"
+    reason = "two linear scans, one per flag family, in flag order"
 )]
 fn parse(args: &[String]) -> Result<Parsed, CliError> {
     if args.is_empty() {
@@ -182,7 +182,7 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
                     if name.len() >= EQUATE_DATA_LEN {
                         return Err(CliError::Framed(framed(b"CArray name too long")));
                     }
-                    // The oracle copies into a zeroed 256-byte global without
+                    // The reference copies into a zeroed 256-byte global without
                     // clearing it: a repeated `-C` leaves the earlier tail.
                     c_name[..name.len()].copy_from_slice(name);
                     c_name_set = true;
@@ -283,8 +283,8 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
     })
 }
 
-/// The output base as the oracle derives it: `OutFileBase`, else the input's
-/// basename up to its first dot (`pasm.c` 384–390).
+/// The output base: `OutFileBase` when given, else the input's basename
+/// up to its first dot.
 fn output_base(options: &Options) -> PathBuf {
     options.output_base.clone().unwrap_or_else(|| {
         let input = options.input.to_string_lossy();
@@ -494,7 +494,7 @@ mod tests {
     }
 
     #[test]
-    fn outfile_dots_follow_the_oracle() {
+    fn outfile_dots_follow_the_reference() {
         assert!(parse(&args(&["m.p", "a..b"])).is_ok());
         assert!(matches!(
             parse(&args(&["m.p", "a.b"])),

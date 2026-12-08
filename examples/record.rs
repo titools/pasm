@@ -1,9 +1,10 @@
-//! Records the conformance corpus: runs the pasm 0.87 oracle over every
+//! Records the conformance corpus: runs the reference assembler (pasm 0.87)
 //! manifest entry in a fresh directory and stores stdout, stderr, the exit code
 //! and every produced file under `tests/fixtures/corpus/<name>/expected/`.
 //!
-//! The oracle binary is never rebuilt here and never committed. Point
-//! `PASM_ORACLE` at the build of the upstream `pasm_source` (see
+//! over every corpus entry and writes the expected artifacts next to it.
+//! The reference binary is never rebuilt here and never committed. Point
+//! `PASM_ORACLE` points at the reference build (see
 //! `macbuild`), e.g.:
 //!
 //! ```sh
@@ -11,7 +12,7 @@
 //! ```
 //!
 //! The recorded bytes are the definition of done; they are committed and never
-//! regenerated on CI. Never feed the oracle an input with an unterminated
+//! regenerated on CI. Never feed the reference an input with an unterminated
 //! `/*` comment — it loops forever (see `PARITY-CONTRACT.md`).
 
 #![allow(
@@ -32,7 +33,7 @@ use serde::Deserialize;
 
 const CORPUS_DIR: &str = "tests/fixtures/corpus";
 const MANIFEST: &str = "tests/fixtures/corpus/manifest.toml";
-const ORACLE_TIMEOUT: Duration = Duration::from_secs(15);
+const REFERENCE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// One corpus entry; must stay in sync with the runner in
 /// `tests/conformance/main.rs`.
@@ -51,7 +52,7 @@ struct Entry {
         reason = "the runner reads this field; the recorder only parses it"
     )]
     no_stdout_compare: bool,
-    /// Documented divergences: the recorder still records the oracle's output
+    /// Documented divergences: the recorder still records the reference output
     /// into `expected/` (for the record); the hand-written gate lives in
     /// `expected-port/` and is read by the runner only.
     #[serde(default)]
@@ -81,14 +82,12 @@ struct RunOutput {
 // A maintainer tool, not a test: it prints its progress and installs no
 // subscriber, so the printing lints are expected on the whole file.
 fn main() {
-    let Some(oracle) = std::env::var_os("PASM_ORACLE").map(PathBuf::from) else {
-        eprintln!(
-            "set PASM_ORACLE to the pasm 0.87 oracle binary (built from upstream via macbuild)"
-        );
+    let Some(reference) = std::env::var_os("PASM_ORACLE").map(PathBuf::from) else {
+        eprintln!("set PASM_ORACLE to the reference pasm 0.87 binary");
         std::process::exit(2);
     };
-    if !oracle.is_file() {
-        eprintln!("PASM_ORACLE={} is not a file", oracle.display());
+    if !reference.is_file() {
+        eprintln!("PASM_ORACLE={} is not a file", reference.display());
         std::process::exit(2);
     }
 
@@ -99,7 +98,7 @@ fn main() {
 
     let mut recorded = 0usize;
     for entry in &manifest.entry {
-        record_entry(&oracle, entry);
+        record_entry(&reference, entry);
         recorded += 1;
         println!("recorded {}", entry.name);
     }
@@ -110,7 +109,7 @@ fn main() {
     }
 }
 
-fn record_entry(oracle: &Path, entry: &Entry) {
+fn record_entry(reference: &Path, entry: &Entry) {
     let run_dir = tempfile::tempdir().unwrap_or_else(|e| panic!("temp dir: {e}"));
     for source in &entry.sources {
         let from = Path::new(CORPUS_DIR).join(&entry.name).join(source);
@@ -122,7 +121,7 @@ fn record_entry(oracle: &Path, entry: &Entry) {
         fs::copy(&from, &to).unwrap_or_else(|e| panic!("copy {source}: {e}"));
     }
 
-    let output = run_oracle(oracle, &entry.args, run_dir.path(), &entry.name);
+    let output = run_reference(reference, &entry.args, run_dir.path(), &entry.name);
 
     let expected = Path::new(CORPUS_DIR).join(&entry.name).join("expected");
     fs::create_dir_all(expected.join("files"))
@@ -143,27 +142,27 @@ fn record_entry(oracle: &Path, entry: &Entry) {
     }
 }
 
-/// Runs the oracle with a hard timeout. The oracle loops forever on malformed
+/// Runs the reference binary with a hard timeout. It loops forever on malformed
 /// input, so a run without a timeout is a bug in this recorder.
-fn run_oracle(oracle: &Path, args: &[String], cwd: &Path, name: &str) -> RunOutput {
-    let mut child = Command::new(oracle)
+fn run_reference(reference: &Path, args: &[String], cwd: &Path, name: &str) -> RunOutput {
+    let mut child = Command::new(reference)
         .args(args)
         .current_dir(cwd)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .unwrap_or_else(|e| panic!("spawn oracle for {name}: {e}"));
+        .unwrap_or_else(|e| panic!("spawn the reference for {name}: {e}"));
 
-    let deadline = Instant::now() + ORACLE_TIMEOUT;
+    let deadline = Instant::now() + REFERENCE_TIMEOUT;
     loop {
         match child
             .try_wait()
-            .unwrap_or_else(|e| panic!("wait oracle for {name}: {e}"))
+            .unwrap_or_else(|e| panic!("wait for the reference on {name}: {e}"))
         {
             Some(status) => {
                 let output = child
                     .wait_with_output()
-                    .unwrap_or_else(|e| panic!("collect oracle output for {name}: {e}"));
+                    .unwrap_or_else(|e| panic!("collect reference output for {name}: {e}"));
                 let mut files = Vec::new();
                 collect_files(cwd, &mut files);
                 files.sort();
@@ -177,7 +176,9 @@ fn run_oracle(oracle: &Path, args: &[String], cwd: &Path, name: &str) -> RunOutp
             None if Instant::now() >= deadline => {
                 let _ = child.kill();
                 let _ = child.wait();
-                panic!("oracle for {name} did not finish within {ORACLE_TIMEOUT:?}: killed");
+                panic!(
+                    "the reference on {name} did not finish within {REFERENCE_TIMEOUT:?}: killed"
+                );
             }
             None => std::thread::sleep(Duration::from_millis(20)),
         }

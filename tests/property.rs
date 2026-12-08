@@ -1,5 +1,5 @@
 //! Property harness: generated, valid PRU programs, checked for
-//! implementation invariants without an oracle.
+//! implementation invariants without a reference tool.
 //!
 //! The seed is fixed, so a failure is reproducible. For every generated
 //! program the port must assemble twice with byte-identical artifacts and an
