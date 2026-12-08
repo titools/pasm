@@ -54,6 +54,9 @@ pub struct CodeEntry {
     pub file: u32,
     /// The physical line in that file.
     pub line: u32,
+    /// `AddrOffset`: the word address the record was written at; zero for a
+    /// slot the passes never touched (the oracle's pre-zeroed array).
+    pub addr: u32,
     /// `CODEGEN_FLG_*` bits: `FILEINFO` for `GenOp` and the V0 legacy word,
     /// `CANMAP` only for `GenOp`.
     pub flags: u8,
@@ -81,6 +84,7 @@ impl Default for CodeEntry {
             word: 0,
             file: 0,
             line: 0,
+            addr: 0,
             flags: 0,
         }
     }
@@ -384,6 +388,7 @@ impl Assembler {
             word,
             file: file_index,
             line: location.line,
+            addr: u32::try_from(offset).unwrap_or(u32::MAX),
             flags,
         };
         self.dot.code_offset += 1;

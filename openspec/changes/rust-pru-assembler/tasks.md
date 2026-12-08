@@ -134,7 +134,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       dispatch, the 25-error abort, pass-2 file abort and `Offset changed`; verify the
       forward-branch, pass-asymmetry and abort entries pass, and that labels survive between
       passes while equates do not
-- [ ] 3.13 `artifacts`: `.bin`, `.bib`, `.img`, `_bin.h`, `.bi`, `.lst`, `.txt`, `.dbg` with the
+- [x] 3.13 `artifacts`: `.bin`, `.bib`, `.img`, `_bin.h`, `.bi`, `.lst`, `.txt`, `.dbg` with the
       write order; verify each writer's bytes against the recorded artifact for the same entry,
       including the default-origin leading zeros, the `_bin.h` punctuation, the `.txt` one-line
       over-run, and the 36-byte `.dbg` header
