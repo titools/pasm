@@ -27,6 +27,9 @@ use crate::structs::{NameFlags, Structs};
 
 /// `MAX_SOURCE_LINE` (`pasm.c` 758).
 const MAX_SOURCE_LINE: usize = 8192;
+/// The oracle's lazy default code origin when the source never sets one
+/// (`pasm.c`; the warning names it). `i32` rides the −1 unset sentinel.
+const DEFAULT_CODE_ORIGIN: i32 = 8;
 /// `MAX_PROGRAM` (`pasm.c` 109).
 pub const MAX_PROGRAM: usize = 16384;
 /// `SOURCEFILE_MAX` (`pasm.h` 83): the file registry bound.
@@ -384,9 +387,9 @@ impl Assembler {
     fn validate_offset(&mut self, location: &Location, file_index: u32) -> bool {
         let pass = self.pass;
         if self.dot.code_offset == -1 {
-            self.dot.code_offset = 8;
+            self.dot.code_offset = DEFAULT_CODE_ORIGIN;
             if self.dot.entry_point < 0 {
-                self.dot.entry_point = 8;
+                self.dot.entry_point = DEFAULT_CODE_ORIGIN;
             }
             if self.config.core != 0 {
                 self.diags.report(

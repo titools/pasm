@@ -105,6 +105,12 @@ pub enum Endianness {
     Big,
 }
 
+/// The oracle masks every shift count to its low five bits (`pasmexp.c`).
+const SHIFT_MASK: u32 = 31;
+
+/// The PRU register file holds `R0`–`R31`.
+const REGISTER_COUNT: u32 = 32;
+
 /// Evaluates `text` (one term, `#` already stripped) into `result`.
 ///
 /// `pass` is 1 or 2; `location` is attached to diagnostics — except inside
@@ -310,8 +316,8 @@ fn apply(
         }
         Op::Add => left.wrapping_add(right),
         Op::Subtract => left.wrapping_sub(right),
-        Op::LeftShift => left.wrapping_shl(right & 31),
-        Op::RightShift => left.wrapping_shr(right & 31),
+        Op::LeftShift => left.wrapping_shl(right & SHIFT_MASK),
+        Op::RightShift => left.wrapping_shr(right & SHIFT_MASK),
         Op::And => left & right,
         Op::Xor => left ^ right,
         Op::Or => left | right,
@@ -633,7 +639,7 @@ fn get_register_offset(rest: &str, endianness: Endianness) -> Option<u32> {
             break;
         }
     }
-    if digits == 0 || reg > 31 {
+    if digits == 0 || reg >= REGISTER_COUNT {
         return None;
     }
 
