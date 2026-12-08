@@ -507,28 +507,38 @@ mod tests {
 
     #[test]
     fn include_dirs_strip_trailing_slash_and_search_in_order() {
-        std::fs::create_dir_all("tests/out2/inc").unwrap();
-        std::fs::write("tests/out2/inc/defs.p", b"").unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let inc = dir.path().join("inc");
+        std::fs::create_dir_all(&inc).unwrap();
+        std::fs::write(inc.join("defs.p"), b"").unwrap();
         let mut dirs = IncludeDirs::new();
-        dirs.add("tests/out2/inc/");
-        dirs.add("tests/out2/lib2");
+        // The trailing slash exercises the strip rule; the path is absolute
+        // and process-private, so parallel runs cannot collide.
+        dirs.add(&format!("{}/", inc.to_string_lossy()));
+        dirs.add(&dir.path().join("lib2").to_string_lossy());
         let found = dirs.find("defs.p", SOURCE_BASE_DIR).unwrap();
-        assert_eq!(found, "tests/out2/inc/defs.p");
+        assert_eq!(found, inc.join("defs.p").to_string_lossy().into_owned());
         assert_eq!(dirs.find("missing.p", SOURCE_BASE_DIR), Err(None));
-        std::fs::remove_dir_all("tests/out2").unwrap();
     }
 
     #[test]
     fn resolve_searches_include_dirs_for_angle_only() {
+        // A tempdir keeps the test parallel-safe: the include search joins the
+        // directory with the name relative to the process cwd, so the fixture
+        // must live under an absolute, process-private path.
+        let dir = tempfile::tempdir().unwrap();
+        let inc = dir.path().join("inc");
         let mut dirs = IncludeDirs::new();
-        dirs.add("tests/out3/inc");
-        std::fs::create_dir_all("tests/out3/inc").unwrap();
-        std::fs::write("tests/out3/inc/defs.p", b"").unwrap();
+        dirs.add(inc.to_str().unwrap());
+        std::fs::create_dir_all(&inc).unwrap();
+        std::fs::write(inc.join("defs.p"), b"").unwrap();
         let resolved = resolve_source("defs.p", &spec_angle(), &dirs).unwrap();
-        assert_eq!(resolved.open_path, "tests/out3/inc/defs.p");
-        assert_eq!(resolved.base_dir, "tests/out3/inc");
+        assert_eq!(
+            resolved.open_path,
+            inc.join("defs.p").to_string_lossy().into_owned()
+        );
+        assert_eq!(resolved.base_dir, inc.to_string_lossy().into_owned());
         assert_eq!(resolved.basename, "defs.p");
-        std::fs::remove_dir_all("tests/out3").unwrap();
     }
 
     #[test]

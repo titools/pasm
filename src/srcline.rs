@@ -37,6 +37,9 @@ pub struct SrcLine {
     /// Term 0 is the command or opcode; 1.. are parameters. Slots beyond
     /// `terms` stay empty but exist, mirroring the fixed C array.
     pub term: Vec<Vec<u8>>,
+    /// Byte ranges of each term inside `src`, parallel to `term`: the
+    /// token-granular spans diagnostics underline (`lexer-rework`).
+    pub term_span: Vec<(u32, u32)>,
 }
 
 /// `LabelChar` (`pasm.c` 1118–1133), ASCII-only: `[A-Za-z_]`, digits when not
@@ -64,6 +67,19 @@ fn fail(
     None
 }
 
+/// `fail` with a token span: the renderer underlines exactly this range.
+fn fail_span(
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: String,
+    span: (u32, u32),
+) -> Option<SrcLine> {
+    diags.report(pass, Level::Error, Some(location.clone()), message);
+    diags.annotate_last_span(span);
+    None
+}
+
 /// `ParseSourceLine` (`pasm.c` 886–1002): tokenizes `src` into a [`SrcLine`].
 /// Returns `None` (with a diagnostic) on any syntax error.
 #[expect(
@@ -78,6 +94,7 @@ pub fn parse_source_line(
 ) -> Option<SrcLine> {
     let mut pa = SrcLine {
         term: vec![Vec::new(); MAX_TOKENS],
+        term_span: vec![(0, 0); MAX_TOKENS],
         ..SrcLine::default()
     };
 
@@ -86,6 +103,7 @@ pub fn parse_source_line(
     // command scan; model it as a loop whose body always starts there.
     'line: loop {
         // Make sure character 1 is legal.
+        let word_start = src_idx;
         let mut c = *src.get(src_idx).unwrap_or(&0);
         src_idx += 1;
         if !label_char(c, true) && c != b'.' {
@@ -111,15 +129,17 @@ pub fn parse_source_line(
             }
         }
         pa.term[0] = word;
+        pa.term_span[0] = (word_start as u32, (word_start + pa.term[0].len()) as u32);
 
         // See if it is a label.
         if c == b':' {
             if pa.flags & SRC_FLG_LABEL != 0 {
-                return fail(
+                return fail_span(
                     diags,
                     pass,
                     location,
                     "Two labels found on the same line".to_owned(),
+                    pa.term_span[0],
                 );
             }
             pa.flags |= SRC_FLG_LABEL;
@@ -167,6 +187,7 @@ pub fn parse_source_line(
                 src_idx += 1;
                 c = *src.get(src_idx).unwrap_or(&0);
             }
+            let parm_start = src_idx;
 
             if !label_char(c, false)
                 && c != b'.'
@@ -177,11 +198,12 @@ pub fn parse_source_line(
                 && c != b'&'
                 && c != b'*'
             {
-                return fail(
+                return fail_span(
                     diags,
                     pass,
                     location,
                     format!("Syntax error in parameter {parm_cnt}"),
+                    (parm_start as u32, src_idx as u32),
                 );
             }
 
@@ -190,11 +212,12 @@ pub fn parse_source_line(
             if parm_cnt == 1 && c == b'.' {
                 while c != 0 && c != b',' && c != b' ' && c != 0x09 {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
-                        return fail(
+                        return fail_span(
                             diags,
                             pass,
                             location,
                             format!("Parameter {parm_cnt} too long"),
+                            (parm_start as u32, src_idx as u32),
                         );
                     }
                     word.push(c);
@@ -208,11 +231,12 @@ pub fn parse_source_line(
             } else {
                 while c != 0 && c != b',' {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
-                        return fail(
+                        return fail_span(
                             diags,
                             pass,
                             location,
                             format!("Parameter {parm_cnt} too long"),
+                            (parm_start as u32, src_idx as u32),
                         );
                     }
                     word.push(c);
@@ -230,6 +254,7 @@ pub fn parse_source_line(
                 }
                 term.pop();
             }
+            pa.term_span[parm_cnt] = (parm_start as u32, (parm_start + term.len()) as u32);
             pa.term[parm_cnt] = term;
 
             // This character must be a comma or NUL.
@@ -237,11 +262,12 @@ pub fn parse_source_line(
                 src_idx += 1;
                 c = *src.get(src_idx).unwrap_or(&0);
             } else if c != 0 {
-                return fail(
+                return fail_span(
                     diags,
                     pass,
                     location,
                     format!("Syntax error in parameter {parm_cnt}"),
+                    pa.term_span[parm_cnt],
                 );
             }
         }

@@ -2127,10 +2127,12 @@ and their names SHALL be usable as operands and as register names.
 - **WHEN** `.asg R2, TEMP_REG` precedes `mov TEMP_REG, r3`
 - **THEN** the line assembles as `mov r2, r3`
 
-#### Scenario: A duplicate set is an error
+#### Scenario: A set name is expanded on later lines
 
 - **WHEN** `x .set 1` appears twice
-- **THEN** the second line reports a duplicate-name error and the run exits 1
+- **THEN** the second line reads `1 .set 1` (the equate expands before
+  parsing, exactly as `#define` does) and reports `Syntax error in
+  Cmd/Opcode`; the run exits 1
 
 ### Requirement: Word data emission
 
@@ -2164,3 +2166,20 @@ imm[15:0]` — when it does not, mirroring the clpru pseudo-instruction.
 
 - **WHEN** `ldi32 r5, 0x00123456` is assembled
 - **THEN** two words are emitted, loading the upper half first
+
+### Requirement: Lexical structure
+
+A logical line SHALL be tokenized into a stream of tokens with byte offsets:
+identifiers, numbers (decimal, `0x`, `0b`, octal), register-and-field forms
+(`Rn.wN.bN`), `&`/`#` immediates, commas, colons, operators, quoted strings and
+whitespace, feeding the same diagnostics with token byte ranges attached.
+
+#### Scenario: Terms keep their quirks
+
+- **WHEN** a first term starts with `.` and contains no comma but a space
+- **THEN** the term ends at the whitespace, exactly as the byte scanner did
+
+#### Scenario: Tokens carry ranges
+
+- **WHEN** `add r1, r2, 999` fails on operand 3
+- **THEN** the diagnostic's span covers exactly the token range of `999`

@@ -32,6 +32,7 @@ pub mod encode;
 pub mod expr;
 pub mod include;
 pub mod isa;
+pub mod lexer;
 pub mod r#macro;
 pub mod preprocess;
 pub mod render;

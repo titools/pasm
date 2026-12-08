@@ -33,6 +33,9 @@ pub struct DotEnv<'a> {
     pub lookup: &'a LabelLookup<'a>,
     /// The basename of the file being read — `.main` compares against it.
     pub source_name: &'a str,
+    /// Byte ranges of the terms inside the line, parallel to `terms`: value
+    /// failures annotate the failing operand's token span (`lexer-rework`).
+    pub spans: &'a [(u32, u32)],
 }
 
 /// The assembler state the commands touch: `CodeOffset`, `EntryPoint`,
@@ -697,6 +700,7 @@ mod tests {
             endianness: Endianness::Little,
             lookup: &|_| Ok(0),
             source_name,
+            spans: &[],
         };
         let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
         let location = loc();
@@ -1134,6 +1138,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
                 source_name: "t.p",
+                spans: &[],
             },
             &[b".macro".to_vec(), b"M".to_vec()],
             None,
@@ -1183,6 +1188,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
                 source_name: "t.p",
+                spans: &[],
             },
             &[b".codeword".to_vec(), b"0x1234".to_vec()],
             None,
@@ -1223,6 +1229,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
                 source_name: "t.p",
+                spans: &[],
             },
             &[b".CODEWORD".to_vec(), b"1".to_vec()],
             None,
@@ -1252,6 +1259,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Err(()),
                 source_name: "t.p",
+                spans: &[],
             },
             &[b".origin".to_vec(), b"abc".to_vec()],
             None,
@@ -1309,6 +1317,7 @@ mod clpru_tests {
             endianness: Endianness::Little,
             lookup: &|_| Ok(0),
             source_name: "t.p",
+            spans: &[],
         };
         let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
         let location = loc();

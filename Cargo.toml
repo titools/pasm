@@ -15,6 +15,7 @@ cli = ["dep:tracing-subscriber"]
 
 [dependencies]
 ariadne = "0.6.0"
+logos = "0.16.2"
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", optional = true, default-features = false, features = [
     "fmt",

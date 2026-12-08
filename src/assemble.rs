@@ -787,6 +787,7 @@ impl Assembler {
                         endianness: self.config.endianness,
                         lookup: &lookup,
                         source_name: location.file.as_str(),
+                        spans: &sl.term_span,
                     };
                     dot::dot_command(
                         &mut self.dot,
@@ -821,6 +822,22 @@ impl Assembler {
                     self.gen_op_listed(word, &terms, location, ctx.file_index);
                 }
                 return true;
+            }
+            // Token-granular spans: an `Operand N` failure underlines term N,
+            // everything else underlines the command word (`lexer-rework`).
+            if let Some(last) = self.diags.items().last() {
+                let operand = last
+                    .message
+                    .split_whitespace()
+                    .next()
+                    .and_then(|word| word.strip_prefix("Operand"))
+                    .and_then(|rest| rest.trim().split([',', ' ']).next())
+                    .and_then(|num| num.parse::<usize>().ok());
+                let span = operand
+                    .and_then(|n| sl.term_span.get(n).copied())
+                    .filter(|span| span.1 > span.0)
+                    .unwrap_or_else(|| sl.term_span[0]);
+                self.diags.annotate_last_span(span);
             }
             self.gen_op_listed(0xFFFF_FFFF, &terms, location, ctx.file_index);
             return false;

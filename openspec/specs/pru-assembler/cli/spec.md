@@ -607,26 +607,26 @@ Code Image` line is printed and the exit code is 1
 ### Requirement: Diagnostic rendering
 
 Diagnostics SHALL keep their streams: `Error`, `Warning` and `Fatal Error` on stderr,
-`Note:` on stdout; an aborted run SHALL print `Aborting...` on stderr and stop.
+`Note:` on stdout; an aborted run SHALL print `Aborting...` on stderr and stop. Rendering
+never alters artifacts, the banner, the summary line, or the exit code.
 
 Rendering SHALL be rustc-style and the only format: level and message, a `-->` line, the
-source line, a caret span, notes grouped, colors only on a terminal. Message text SHALL be
-owned by pasm and pinned by a UI test in `tests/ui/`.
-
-Rendering SHALL NOT alter any artifact byte, the banner, the summary line, or the exit
-code.
+source line, a caret span, notes grouped, colors only on a terminal. The caret span SHALL
+be token-granular — the operand's token range, not the whole line.
 
 #### Scenario: Located error uses the basename
 
 - **WHEN** line 2 of `dir/prog.p` contains an unrecognized dot command and the run is
   captured through a pipe
-- **THEN** stderr contains the level and message, a `-->` line naming `prog.p:2:<column>`,
-  and the source line with a caret span, with no ANSI color escapes
+- **THEN** stderr contains the level and message, a `-->` line naming `prog.p:2:<column>`
+  of the offending token, and the source line with a caret span over that token, with no
+  ANSI color escapes
 
 #### Scenario: Located warning
 
 - **WHEN** the only instruction of a program without `.origin` is on line 1
-- **THEN** stderr renders the warning with the source line and a span on line 1
+- **THEN** stderr contains the level, the message and a span over the instruction token on
+  line 1
 
 #### Scenario: Driver-level error
 

@@ -76,13 +76,19 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
         return format!("{}: {}\n\n", plain_kind(item.level), item.message).into_bytes();
     };
 
-    // One-line source: the trimmed logical line; the span covers it. The id
+    // One-line source: the trimmed logical line. The span is the diagnostic's
+    // token range (byte offsets in the raw line) mapped into the trimmed
+    // snippet as char offsets; without one it covers the whole line. The id
     // doubles as the `-->` label (`basename:line`).
     let text = String::from_utf8_lossy(line);
     let trimmed = text.trim_start();
-    let start = text.len() - trimmed.len();
     let source_text = trimmed.trim_end().to_owned();
-    let span = start..start + source_text.len();
+    let char_at = |byte: usize| text[..byte.min(text.len())].chars().count();
+    let (span_start, span_end) = item.span.map_or_else(
+        || (0, source_text.chars().count()),
+        |(s, e)| (char_at(s as usize), char_at(e as usize)),
+    );
+    let span = span_start..span_end.max(span_start);
     let id = location.file.clone();
 
     let kind = report_kind(item.level);

@@ -2,6 +2,6 @@ Error: Invalid opcode
    ╭─[ unknown_opcode.p:2:1 ]
    │
  1 │ bogus r1, r2
-   │ ──────┬─────  
-   │       ╰─────── Error
+   │ ──┬──  
+   │   ╰──── Error
 ───╯

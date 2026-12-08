@@ -118,6 +118,9 @@ pub struct Diagnostic {
     /// present, no trailing blank line. The driver's plain `fprintf`s
     /// (`Aborting...`) set this.
     pub raw: bool,
+    /// The token span within the location's line: the renderer underlines
+    /// exactly this range (`lexer-rework`). `None` = the whole line.
+    pub span: Option<(u32, u32)>,
 }
 
 impl Diagnostic {
@@ -190,6 +193,7 @@ impl Diagnostics {
             message,
             pass,
             raw: level.is_raw(),
+            span: None,
         });
     }
 
@@ -208,6 +212,7 @@ impl Diagnostics {
             message,
             pass,
             raw: true,
+            span: None,
         });
         self.errors += 1;
     }
@@ -245,6 +250,14 @@ impl Diagnostics {
     /// Did any error happen so far?
     pub fn has_errors(&self) -> bool {
         self.errors > 0
+    }
+
+    /// Attaches a token span to the most recent diagnostic — the renderer
+    /// underlines exactly that range instead of the whole line.
+    pub fn annotate_last_span(&mut self, span: (u32, u32)) {
+        if let Some(last) = self.items.last_mut() {
+            last.span = Some(span);
+        }
     }
 
     /// Every recorded diagnostic, in order (for tests and the final report).
@@ -296,6 +309,7 @@ mod tests {
             message: message.to_owned(),
             pass: 1,
             raw: false,
+            span: None,
         }
     }
 
@@ -321,6 +335,7 @@ mod tests {
             message: "Unable to open output file: x.img".to_owned(),
             pass: 0,
             raw: false,
+            span: None,
         };
         assert_eq!(d.rendered(), "Error: Unable to open output file: x.img\n\n");
     }
@@ -340,6 +355,7 @@ mod tests {
                 message: "m".to_owned(),
                 pass: 1,
                 raw: false,
+                span: None,
             };
             let rendered = d.rendered();
             assert!(rendered.starts_with(prefix), "{prefix:?} -> {rendered:?}");
