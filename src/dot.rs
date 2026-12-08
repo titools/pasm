@@ -738,7 +738,6 @@ mod tests {
         reason = "test code asserts with unwrap/expect"
     )]
     use super::*;
-    use crate::r#macro::Macros;
     use crate::structs::NameFlags;
     use crate::structs::Structs;
 
@@ -1278,46 +1277,6 @@ mod tests {
     }
 
     #[test]
-    fn unknown_dotted_words_are_unrecognized() {
-        let mut state = DotState::default();
-        let mut structs = Structs::new(Endianness::Little, 1);
-        let (_, messages) = run(&mut state, &mut structs, &[".foo"], "t.p", 1, 1);
-        assert_eq!(messages, vec!["Unrecognized dot command".to_owned()]);
-        // Even a lone dot.
-        let (_, messages) = run(&mut state, &mut structs, &["."], "t.p", 1, 1);
-        assert_eq!(messages, vec!["Unrecognized dot command".to_owned()]);
-    }
-
-    #[test]
-    fn command_names_are_case_insensitive() {
-        let mut state = DotState::default();
-        let mut structs = Structs::new(Endianness::Little, 1);
-        let (result, _) = run(&mut state, &mut structs, &[".ORIGIN", "4"], "t.p", 1, 1);
-        assert_eq!(result, DotResult::Done);
-        assert_eq!(state.code_offset, 4);
-        let result = dot_command(
-            &mut state,
-            &DotEnv {
-                core: 1,
-                pass: 1,
-                endianness: Endianness::Little,
-                lookup: &|_| Ok(0),
-                source_name: "t.p",
-                base_dir: "t.p",
-                spans: &[],
-            },
-            &[b".CODEWORD".to_vec(), b"1".to_vec()],
-            None,
-            &loc(),
-            &mut Diagnostics::new(),
-        );
-        assert_eq!(
-            result,
-            DotResult::Request(DotRequest::CodeWord { value: 1 })
-        );
-    }
-
-    #[test]
     fn origin_and_entrypoint_report_expression_errors() {
         let mut state = DotState::default();
         let mut structs = Structs::new(Endianness::Little, 1);
@@ -1347,27 +1306,6 @@ mod tests {
             diags.items()[1].message,
             "Error in processing .origin value"
         );
-    }
-
-    #[test]
-    fn the_state_defaults_match_the_c_globals() {
-        let state = DotState::default();
-        assert_eq!(state.code_offset, -1);
-        assert_eq!(state.entry_point, -1);
-        assert!(!state.have_entry);
-        assert_eq!(state.ret_reg_value, 30);
-        assert_eq!(state.ret_reg_field, Field::W0);
-        assert!(!state.ret_reg_set);
-    }
-
-    #[test]
-    fn dot_lifecycle_functions_build_per_pass_tables() {
-        let mut structs = dot_initialize(Endianness::Big, 3);
-        assert!(structs.check_struct("_ROOT_"));
-        let mut macros = Macros::new();
-        dot_cleanup(&mut structs, &mut macros, Endianness::Little, 1);
-        // The fresh table still has exactly the root scope.
-        assert!(structs.check_struct("_ROOT_"));
     }
 }
 

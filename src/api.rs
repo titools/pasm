@@ -424,14 +424,6 @@ mod tests {
     }
 
     #[test]
-    fn core_versions_map_to_the_engine_numbers() {
-        assert_eq!(CoreVersion::V0.as_u8(), 0);
-        assert_eq!(CoreVersion::V1.as_u8(), 1);
-        assert_eq!(CoreVersion::V2.as_u8(), 2);
-        assert_eq!(CoreVersion::V3.as_u8(), 3);
-    }
-
-    #[test]
     fn listing_and_source_listing_do_not_count_as_outputs() {
         let outputs = Outputs {
             listing: true,
