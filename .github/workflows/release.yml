@@ -1,0 +1,83 @@
+name: release
+
+# A v* tag push (or a manual run) builds the CLI for the main platforms and
+# attaches the archives to the GitHub release named after the tag.
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v0.4.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    name: build (${{ matrix.target }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+          - os: macos-latest
+            target: aarch64-apple-darwin
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The tag to release: the pushed tag, or the manual input.
+      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches Cargo.toml
+        run: |
+          version="${TAG#v}"
+          grep -q "version = \"$version\"" Cargo.toml
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      - name: Stage the archive
+        run: |
+          dir="pasm-${TAG#v}-${{ matrix.target }}"
+          mkdir "$dir"
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp "target/${{ matrix.target }}/release/pasm.exe" "$dir/"
+          else
+            cp "target/${{ matrix.target }}/release/pasm" "$dir/"
+          fi
+          cp README.md LICENSE "$dir/"
+          echo "DIR=$dir" >> "$GITHUB_ENV"
+
+      - name: Archive (Windows)
+        if: runner.os == 'Windows'
+        run: tar -a -cf "${DIR}.zip" "$DIR"
+
+      - name: Archive (Unix)
+        if: runner.os != 'Windows'
+        run: tar czf "${DIR}.tar.gz" "$DIR"
+
+      - name: Upload to the release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          generate_release_notes: true
+          files: |
+            pasm-*.tar.gz
+            pasm-*.zip
