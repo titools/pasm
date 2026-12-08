@@ -57,10 +57,10 @@ and then passing. Commands run with a timeout, always.
 
 ## 4. UI tests
 
-- [ ] 4.1 Build the `tests/ui/` runner: one `<case>.p` (+ optional `<case>.args`) per case,
+- [x] 4.1 Build the `tests/ui/` runner: one `<case>.p` (+ optional `<case>.args`) per case,
       expected colorless stderr checked in, `BLESS=1` to re-record. …and verify: the runner
       fails when a message changes and passes after `BLESS=1`.
-- [ ] 4.2 Add a UI case for every diagnostic site (dot commands, `#` commands, operands,
+- [x] 4.2 Add a UI case for every diagnostic site (dot commands, `#` commands, operands,
       macros, structs, includes, driver-level, abort). …and verify: the catalogue listing
       in `PORTING.md` maps every site to a UI case.
 

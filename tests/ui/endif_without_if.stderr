@@ -1,0 +1,7 @@
+Error: #endif without corresponding #if
+   ╭─[ endif_without_if.p:1:1 ]
+   │
+ 1 │ #endif
+   │ ───┬──  
+   │    ╰──── Error
+───╯

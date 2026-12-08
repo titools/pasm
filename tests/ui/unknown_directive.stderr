@@ -1,0 +1,7 @@
+Error: Unknown # directive
+   ╭─[ unknown_directive.p:1:1 ]
+   │
+ 1 │ #foo bar
+   │ ────┬───  
+   │     ╰───── Error
+───╯

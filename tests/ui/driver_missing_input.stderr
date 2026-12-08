@@ -1,0 +1,14 @@
+Error: Invalid opcode
+   ╭─[ driver_missing_input.p:1:1 ]
+   │
+ 1 │ nop
+   │ ─┬─  
+   │  ╰─── Error
+───╯
+Warning: Using default code origin of 8
+   ╭─[ driver_missing_input.p:1:1 ]
+   │
+ 1 │ nop
+   │ ─┬─  
+   │  ╰─── Warning
+───╯

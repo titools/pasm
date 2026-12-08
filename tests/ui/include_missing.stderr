@@ -1,0 +1,8 @@
+Error: Can't open source file './no_such_inc.p'
+   ╭─[ include_missing.p:1:1 ]
+   │
+ 1 │ #include "no_such_inc.p"
+   │ ────────────┬───────────  
+   │             ╰───────────── Fatal Error
+───╯
+Aborting...

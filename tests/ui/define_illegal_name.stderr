@@ -1,0 +1,7 @@
+Error: Illegal label
+   ╭─[ define_illegal_name.p:1:1 ]
+   │
+ 1 │ #define 1A 2
+   │ ──────┬─────  
+   │       ╰─────── Error
+───╯

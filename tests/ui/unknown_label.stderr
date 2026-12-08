@@ -1,0 +1,15 @@
+Error: Not found: 'nosuch'
+   ╭─[ unknown_label.p:1:1 ]
+   │
+ 1 │ .codeword nosuch
+   │ ────────┬───────  
+   │         ╰───────── Error
+───╯
+Error: Error in processing .codeword value
+   ╭─[ unknown_label.p:1:1 ]
+   │
+ 1 │ .codeword nosuch
+   │ ────────┬───────  
+   │         ╰───────── Error
+───╯
+Error: Offset changed between pass 1 and pass 2
