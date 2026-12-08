@@ -154,7 +154,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
 
 ## 4. Run both
 
-- [ ] 4.1 Run the side-by-side harness over the whole corpus; verify the report prints inputs
+- [x] 4.1 Run the side-by-side harness over the whole corpus; verify the report prints inputs
       compared and differences, and triage every difference to one of the three outcomes in
       `PARITY-CONTRACT.md`
 - [ ] 4.2 Add the property harness (`proptest`, explicit seed) over a generator of valid

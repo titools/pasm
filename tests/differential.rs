@@ -50,9 +50,11 @@ fn side_by_side_matches_the_oracle() {
     for entry in &manifest.entry {
         let entry_dir = Path::new(common::CORPUS_DIR).join(&entry.name);
 
-        // Documented divergences gate on the port's expectation; comparing them
-        // against the oracle would fail by design.
-        let expected = read_expectation(&entry_dir, ExpectationSource::from(entry));
+        // Documented divergences gate the port on `expected-port/`; the oracle
+        // is always checked against its own recording, so a stale recording is
+        // still caught on this machine.
+        let oracle_expected = read_expectation(&entry_dir, ExpectationSource::Oracle);
+        let port_expected = read_expectation(&entry_dir, ExpectationSource::from(entry));
 
         let oracle_dir = tempfile::tempdir().unwrap_or_else(|e| panic!("temp dir: {e}"));
         common::stage_sources(&entry_dir, entry, oracle_dir.path());
@@ -64,8 +66,8 @@ fn side_by_side_matches_the_oracle() {
 
         // The oracle against its own recording proves the recording is still
         // valid on this machine before the port is blamed for a difference.
-        let oracle_report = compare(entry, &expected, &oracle_out);
-        let port_report = compare(entry, &expected, &port_out);
+        let oracle_report = compare(entry, &oracle_expected, &oracle_out);
+        let port_report = compare(entry, &port_expected, &port_out);
 
         let mut report = String::new();
         if !oracle_report.is_empty() {
