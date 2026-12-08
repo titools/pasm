@@ -136,6 +136,7 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | dr-1 | `cargo test --test property` | Pass — seeded generated programs: determinism, well-formed artifacts, exit ∈ {0,1}; byte-soup fuzzer: no panic, no hang |
 | dr-3 | `cargo test --test ui` | Pass — 15 cases; a planted reword fails the runner, `BLESS=1` re-records |
 | dr-5 | `cargo test --all-features` | Pass — sources stream through `BufReader`, artifacts write through `BufWriter` |
+| elf | `cargo test --lib elf` + `tests/library.rs` | Pass — exact header bytes (`EM_TI_PRU` = 164), `.text` = image, labels LOCAL + `__start` GLOBAL, deterministic; `-e` suppresses the `-c` default |
 | 5.1  | `.github/workflows/ci.yml` — fmt, clippy `-D warnings`, tests on macOS arm64 / Linux x86_64 / Linux arm64, MSRV 1.88, weekly audit | Written; the first run is the push that carries it |
 | 5.1  | Planted `unwrap()` + `cargo clippy -- -D warnings` | CI step is red — clippy exit 101 |
 | 5.1  | One changed byte in a recorded artifact + conformance | CI step is red — `first difference on syn_art_all_flags` |

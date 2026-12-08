@@ -27,6 +27,7 @@ pub mod artifacts;
 pub mod assemble;
 pub mod diag;
 pub mod dot;
+pub mod elf;
 pub mod encode;
 pub mod expr;
 pub mod include;

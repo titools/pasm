@@ -121,3 +121,35 @@ fn a_failed_run_leaves_only_the_listing_file() {
     assert!(!base.with_extension("bin").exists());
     assert!(!dir.path().join("bad_bin.h").exists());
 }
+
+#[test]
+fn the_elf_flag_writes_a_linkable_object() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("prog.p");
+    fs::write(&source, ".origin 0\nstart:\nqba start\n.codeword 7\n").unwrap();
+    let base = dir.path().join("prog");
+    let options = pasm::Options {
+        output_base: Some(base.clone()),
+        outputs: pasm::Outputs {
+            elf: true,
+            ..pasm::Outputs::default()
+        },
+        ..pasm::Options::new(&source)
+    };
+
+    let assembly = pasm::assemble(&options).unwrap();
+    let elf = base.with_extension("elf");
+    assert_eq!(assembly.artifacts, vec![elf.clone()]);
+
+    let bytes = fs::read(&elf).unwrap();
+    assert_eq!(&bytes[..4], b"\x7fELF");
+    // e_machine = EM_TI_PRU = 164, little-endian.
+    assert_eq!(bytes[18], 164);
+    assert_eq!(bytes[19], 0);
+    // e_type = ET_REL.
+    assert_eq!(bytes[16], 1);
+
+    // Deterministic: a second run gives identical bytes.
+    pasm::assemble(&options).unwrap();
+    assert_eq!(fs::read(&elf).unwrap(), bytes);
+}

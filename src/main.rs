@@ -61,7 +61,7 @@ fn program_name(argv0: &str) -> &str {
 /// The usage block, byte for byte (`pasm.c` 190–210).
 fn usage(program: &str) -> Vec<u8> {
     let mut out = format!(
-        "Usage: {program} [-V#EBbcmLldfz] [-Idir] [-Dname=value] [-Cname] InFile [OutFileBase]\n\n"
+        "Usage: {program} [-V#EBbcemLldfz] [-Idir] [-Dname=value] [-Cname] InFile [OutFileBase]\n\n"
     );
     out.push_str("    V# - Specify core version (V0,V1,V2,V3). (Default is V1)\n");
     out.push_str("    E  - Assemble for big endian core\n");
@@ -73,6 +73,7 @@ fn usage(program: &str) -> Vec<u8> {
     out.push_str("    l  - Create raw listing file (*.lst)\n");
     out.push_str("    d  - Create pView debug file (*.dbg)\n");
     out.push_str("    f  - Create 'FreeBasic array' binary output (*.bi)\n");
+    out.push_str("    e  - Create ELF relocatable object (*.elf)\n");
     out.push_str("    z  - Enable debug messages\n");
     out.push_str("    I  - Add the directory dir to search path for \n");
     out.push_str("         #include <filename> type of directives (where \n");
@@ -227,6 +228,7 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
                 b'l' => outputs.listing = true,
                 b'L' => outputs.source_listing = true,
                 b'd' => outputs.debug = true,
+                b'e' => outputs.elf = true,
                 b'f' => outputs.fb_array = true,
                 b'z' => debug_trace = true,
                 other => {
@@ -471,6 +473,13 @@ mod tests {
             parse(&args(&["-q", "m.p", "o1", "o2"])),
             Err(CliError::Usage)
         ));
+    }
+
+    #[test]
+    fn the_elf_flag_selects_the_object() {
+        let parsed = parse(&args(&["-e", "m.p"])).unwrap();
+        assert!(parsed.options.outputs.elf);
+        assert!(!parsed.options.outputs.c_array);
     }
 
     #[test]

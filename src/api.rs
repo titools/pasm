@@ -70,6 +70,8 @@ pub struct Outputs {
     pub listing: bool,
     /// `-L`: `<base>.txt`.
     pub source_listing: bool,
+    /// `-e`: `<base>.elf`, the ELF relocatable object (`elf-output`).
+    pub elf: bool,
 }
 
 impl Outputs {
@@ -77,7 +79,13 @@ impl Outputs {
     /// do not count: with only those, pasm still defaults to `-c`.
     #[must_use]
     pub const fn any_artifact(&self) -> bool {
-        self.binary || self.binary_big || self.c_array || self.fb_array || self.image || self.debug
+        self.binary
+            || self.binary_big
+            || self.c_array
+            || self.fb_array
+            || self.image
+            || self.debug
+            || self.elf
     }
 }
 
@@ -350,6 +358,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
         image: outputs.image,
         debug: outputs.debug,
         source_listing: outputs.source_listing,
+        elf: outputs.elf,
         big_endian: options.endianness == Endianness::Big,
         symbol: options.c_name.clone(),
     };

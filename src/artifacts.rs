@@ -53,6 +53,8 @@ pub struct ArtifactRequest {
     pub debug: bool,
     /// `-L`: `<base>.txt`.
     pub source_listing: bool,
+    /// `-e`: `<base>.elf`, the ELF relocatable object (`elf-output`).
+    pub elf: bool,
     /// `-E`: only the `.dbg` header flag, not the file byte order.
     pub big_endian: bool,
     /// `-Cname`: the C/FreeBasic symbol; `PRUcode` when absent.
@@ -72,6 +74,7 @@ impl ArtifactRequest {
             image: false,
             debug: false,
             source_listing: false,
+            elf: false,
             big_endian: false,
             symbol: None,
         }
@@ -172,6 +175,12 @@ pub fn write_artifacts(summary: &RunSummary, request: &ArtifactRequest) -> Vec<A
         outcomes.push(write_one(
             artifact_path(&request.out_base, ".bib"),
             |path| write_binary(summary, path, BinaryOrder::Big),
+        ));
+    }
+    if request.elf {
+        outcomes.push(write_one(
+            artifact_path(&request.out_base, ".elf"),
+            |path| crate::elf::write_elf(summary, path),
         ));
     }
     outcomes
@@ -379,7 +388,7 @@ fn push_u32(out: &mut impl io::Write, value: u32) -> io::Result<()> {
 }
 
 /// Opens the streaming sink for one artifact.
-fn open_sink(path: &Path) -> io::Result<BufWriter<File>> {
+pub(crate) fn open_sink(path: &Path) -> io::Result<BufWriter<File>> {
     Ok(BufWriter::new(File::create(path)?))
 }
 

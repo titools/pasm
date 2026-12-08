@@ -42,7 +42,7 @@ original binary.
 ## Usage
 
 ```text
-pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=value]] [-Cname] InFile [OutFileBase]
+pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-e] [-z] [-Idir] [-Dname[=value]] [-Cname] InFile [OutFileBase]
 ```
 
 ```sh
@@ -62,11 +62,12 @@ Install the CLI with `cargo install pasm`; use the library with `cargo add pasm`
 | `-l` | `<base>.lst`   | raw listing                                                |
 | `-L` | `<base>.txt`   | annotated source listing                                   |
 | `-d` | `<base>.dbg`   | pView debug file                                           |
+| `-e` | `<base>.elf`   | ELF relocatable object (`EM_TI_PRU`), linkable by `pru-ld` |
 
 `-V0` … `-V3` selects the PRU core version (default `-V1`; `-x` and `-X` are aliases for `-V0`
 and `-V2`), `-E` selects a big-endian core, `-Idir` adds an include search directory, and
-`-Dname[=value]` predefines a preprocessor symbol. With none of `-b -B -c -m -d -f`, the C array
-is selected.
+`-Dname[=value]` predefines a preprocessor symbol. With none of `-b -B -c -m -d -f -e`, the
+C array is selected.
 
 The run is reported the way pasm 0.87 reports it:
 
