@@ -92,6 +92,15 @@ Error: Operand 3 immediate value out of range (0-31)
 The exit code is 0 only on success, and a failed assembly leaves behind exactly what pasm
 leaves: with `-l`, an empty or partial `.lst`.
 
+## Dialects
+
+The pasm 0.87 dialect is the native one. The TI `clpru` dialect is accepted where the two
+meet: `.set`/`.asg` equates (including register names), the declaration directives
+(`.global`, `.def`, `.ref`, `.text`, `.data`, `.sect`, `.retain`, `.retainrefs`, `.clink`,
+`.list`, `.nolist`), the `.word` data directive and the `ldi32`/`NOP` pseudo-instructions —
+enough to assemble the open-pru academy labs unmodified. clpru `.include` and `.bss` are
+not supported yet.
+
 ## Compatibility
 
 `pasm` covers PRU core versions V0–V3: the pasm 0.87 source language (preprocessing, labels,
