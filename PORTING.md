@@ -107,3 +107,6 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 4.4  | Oracle shift mask on Linux | Pending a Linux oracle run; see Follow-ups |
 | 4.5  | `rust-code-review` (standards + spec passes) | Approve — 0 blocking; 2 panic-safety findings fixed (`encode::term`, `argv[1..]`); API-surface notes go to Follow-ups |
 | 4.6  | `cargo audit` (0.23.0), `cargo tree -d` | Pass — 61 crates, 0 advisories, exit 0; no duplicates; licences permissive |
+| 5.1  | `.github/workflows/ci.yml` — fmt, clippy `-D warnings`, tests on macOS arm64 / Linux x86_64 / Linux arm64, MSRV 1.88, weekly audit | Written; the first run is the push that carries it |
+| 5.1  | Planted `unwrap()` + `cargo clippy -- -D warnings` | CI step is red — clippy exit 101 |
+| 5.1  | One changed byte in a recorded artifact + conformance | CI step is red — `first difference on syn_art_all_flags` |
