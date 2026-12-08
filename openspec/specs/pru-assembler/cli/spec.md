@@ -13,51 +13,58 @@ and the exit codes.
 
 The assembler SHALL be invoked as
 `pasm [-V#EBbcmLldfz] [-Idir] [-Dname[=value]] [-Cname] InFile [OutFileBase]`.
-Positional arguments are every argument whose first byte is not `-`: the
-first is `InFile`, the second is `OutFileBase`, a third is an error. An
-empty argument counts as positional; a bare `-` is ignored. Positionals
-SHALL be collected in a scan that precedes all flag validation.
+The arguments are parsed by `clap`: `InFile` is required, `OutFileBase` is
+optional, and a third positional SHALL be rejected as an unexpected argument.
+Unlike pasm 0.87, flag validation does not wait for the positional scan: an
+unknown flag is an error even when the positionals are well-formed.
 
 #### Scenario: Third positional argument
 
-- **WHEN** the assembler is invoked as `pasm -q a.p out extra`
-- **THEN** it prints the usage block on stderr without any flag message,
-  prints only the banner on stdout, exits 1 and creates no file
+- **WHEN** the assembler is invoked as `pasm -q a.p out extra` — an unknown
+  flag plus a third positional
+- **THEN** clap's unexpected-argument error for `-q` wins over the
+  positional count: stderr carries that error, the exit code is 1 and no
+  file is created (a deviation from pasm 0.87, where the third positional
+  won)
 
 #### Scenario: No arguments at all
 
 - **WHEN** the assembler is invoked as `pasm` with no arguments
-- **THEN** stdout carries only the banner, stderr carries only the usage
-  block, the exit code is 1 and no file is created
+- **THEN** clap reports the missing required `InFile`, the exit code is 1 and
+  no file is created
 
 #### Scenario: Flags but no input file
 
 - **WHEN** the assembler is invoked as `pasm -V3 -b`
-- **THEN** it prints the usage block on stderr, exits 1 and creates no file
+- **THEN** clap reports the missing required `InFile`, the exit code is 1 and
+  no file is created
 
 #### Scenario: Empty argument is a positional
 
 - **WHEN** the assembler is invoked as `pasm "" prog.p`
-- **THEN** the empty argument is taken as `InFile` and `prog.p` as
-  `OutFileBase`
+- **THEN** the empty argument is taken as `InFile` and fails to open
 
 #### Scenario: Bare dash is ignored
 
 - **WHEN** the assembler is invoked as `pasm - prog.p`
-- **THEN** it behaves exactly as `pasm prog.p`
+- **THEN** `-` is taken as `InFile` (a deviation from pasm 0.87, which
+  ignored it) and fails to open
 
 ### Requirement: Flag cluster syntax
 
-Every argument that starts with `-` SHALL be parsed as a cluster: each byte
-after the leading `-` is one flag letter, matched case-sensitively. `-I`,
-`-D` and `-C` take the rest of the cluster as their attached value and end
-the cluster; `-V` takes exactly the next byte and the cluster continues
-after it. No long option, help option or version option SHALL exist.
+Valueless flags SHALL be combinable into one cluster: `-bBm` sets all three.
+`-I`, `-D`, `-C` and `-V` take the rest of the cluster as their attached value
+(`-bIinc` sets `-b` and the include directory `inc`); a repeated valueless
+flag in a cluster is harmless (`-bcc` is `-bc`). Flag letters are matched
+case-sensitively. `--help` SHALL be the only long option, and no version
+option SHALL exist.
 
 #### Scenario: Cluster is equivalent to separate flags
 
-- **WHEN** the assembler is invoked as `pasm -V3bcm prog.p out`
-- **THEN** it behaves exactly as `pasm -V3 -b -c -m prog.p out`
+- **WHEN** the assembler is invoked as `pasm -bBcm prog.p out`
+- **THEN** it behaves exactly as `pasm -bB -c -m prog.p out`; a version
+  digit cannot ride in the cluster (see the `-V` scenario below), so that
+  combination is written `-V3 -bcm`
 
 #### Scenario: Flag letters are case-sensitive
 
@@ -74,8 +81,9 @@ after it. No long option, help option or version option SHALL exist.
 #### Scenario: -V takes one byte and the cluster continues
 
 - **WHEN** the assembler is invoked as `pasm -V3x prog.p`
-- **THEN** it fails with `Do not use -x with -X or -V`, because `-x` is
-  read after `-V3`
+- **THEN** it fails with the invalid-value error for `3x` — `-V` consumes
+  the whole cluster remainder (a deviation from pasm 0.87, which read `3`
+  and then the flag `x`); combine as `-V3 -x` instead
 
 #### Scenario: A repeated valueless flag is harmless
 
@@ -107,9 +115,10 @@ the `.dbg` header, but does not change the byte order of any artifact file.
 
 `-V0`, `-V1`, `-V2` and `-V3` SHALL select core version V0, V1, V2 and V3
 for instruction acceptance and encoding (see `pru-assembler/isa-encoding`).
-When no core flag is given, V1 SHALL be the default. A `-V` whose next byte
-is not `0`-`3`, including the end of the cluster, SHALL fail with `Expected a
-number (0-3) after option 'V'`.
+When no core flag is given, V1 SHALL be the default. The version may be
+attached (`-V3`) or space-separated (`-V 3`). A value that is not `0`-`3`
+SHALL fail with the invalid-value error
+`invalid value '<value>' for '-V <0-3>': expected a core version 0-3, got '<value>'`.
 
 #### Scenario: Explicit core version
 
@@ -125,16 +134,16 @@ number (0-3) after option 'V'`.
 
 - **WHEN** the assembler is invoked as `pasm -V -b program.p` or as
   `pasm -V9 -b program.p`
-- **THEN** stderr carries `\nExpected a number (0-3) after option 'V'\n\n`
-  followed by the usage block, the exit code is 1 and no file is created
+- **THEN** the first fails with clap's requires-a-value error and the second
+  with the invalid-value error for `9`; the exit code is 1 and no file is
+  created
 
 ### Requirement: Core version aliases and mutual exclusion
 
 `-x` SHALL be an alias for `-V0` and `-X` for `-V2`. At most one of `-V#`,
 `-x` and `-X` SHALL be accepted per invocation; a second one SHALL fail with
-the message of the repeated flag: `-V` gives `Do not specify more than one
-core version or use -V with -X or -x`, `-x` gives `Do not use -x with -X or
--V`, `-X` gives `Do not use -X with -x or -V`.
+clap's conflict error naming both arguments, and a repeated `-V#` SHALL fail
+with clap's cannot-be-used-multiple-times error.
 
 #### Scenario: Undocumented aliases
 
@@ -145,63 +154,58 @@ core version or use -V with -X or -x`, `-x` gives `Do not use -x with -X or
 #### Scenario: -x after -V
 
 - **WHEN** the assembler is invoked as `pasm -V3 -x program.p`
-- **THEN** stderr carries `\nDo not use -x with -X or -V\n\n` followed by
-  the usage block, the exit code is 1 and no file is created
+- **THEN** stderr carries clap's conflict error `-V <0-3>` with `-x`, the
+  exit code is 1 and no file is created
 
 #### Scenario: -V after -x
 
 - **WHEN** the assembler is invoked as `pasm -x -V3 program.p`
-- **THEN** stderr carries
-  `\nDo not specify more than one core version or use -V with -X or -x\n\n`
-  followed by the usage block, the exit code is 1 and no file is created
+- **THEN** clap reports the conflict between `-x` and `-V <0-3>`, the exit
+  code is 1 and no file is created
 
 #### Scenario: Same core flag twice
 
 - **WHEN** the assembler is invoked as `pasm -V3 -V3 program.p`
-- **THEN** it fails with
-  `Do not specify more than one core version or use -V with -X or -x`
+- **THEN** it fails with clap's cannot-be-used-multiple-times error for
+  `-V <0-3>`
 
 #### Scenario: Digit check precedes the duplicate check
 
 - **WHEN** the assembler is invoked as `pasm -V3 -V9 program.p`
-- **THEN** it fails with `Expected a number (0-3) after option 'V'`
+- **THEN** it fails with the cannot-be-used-multiple-times error — the
+  duplicate is detected before the second value is parsed
 
 ### Requirement: Unknown flags
 
-Any byte in a flag cluster that is not one of `V`, `x`, `X`, `E`, `b`, `B`,
-`c`, `m`, `l`, `L`, `d`, `f`, `z`, `I`, `D`, `C` SHALL fail with
-`Unknown flag '<byte>'`, where `<byte>` is the offending character. This
-includes `-h`, and every long option such as `--help`, whose second `-` is
-the offending byte.
+An unknown short flag letter, or any long option other than `--help`, SHALL
+fail with clap's unexpected-argument error naming the argument, followed by
+clap's short usage line and the `--help` hint.
 
 #### Scenario: Unknown flag letter
 
 - **WHEN** the assembler is invoked as `pasm -q program.p`
-- **THEN** stderr carries `\nUnknown flag 'q'\n\n` followed by the usage
-  block, stdout carries only the banner, the exit code is 1 and no file is
-  created
+- **THEN** stderr carries clap's unexpected-argument error for `-q`, stdout
+  carries only the banner, the exit code is 1 and no file is created
 
 #### Scenario: No help option and no long options
 
-- **WHEN** the assembler is invoked as `pasm -h program.p` or as
-  `pasm --help program.p`
-- **THEN** it fails with `Unknown flag 'h'` or with `Unknown flag '-'`,
-  respectively
+- **WHEN** the assembler is invoked as `pasm --foo program.p`
+- **THEN** stderr carries clap's unexpected-argument error for `--foo`, the
+  exit code is 1 and no file is created
 
 ### Requirement: Command-line error handling
 
-Every command-line error (unknown flag, bad core flag, bad `-D` or `-C`
-value, a third positional, missing `InFile`) SHALL abort before any file is
-opened. stderr SHALL get an empty line, the message line and an empty line
-(all three omitted when there is no message), then the usage block; stdout
-SHALL get only the banner; the exit code SHALL be 1 and no file SHALL be
-created.
+Every command-line parse error (unknown flag, bad core value, a conflicting
+core flag, a third positional, missing `InFile`) SHALL abort before any file
+is opened. The error text SHALL be clap's rendering on stderr — except
+`-h`/`--help`, which print clap's help on stdout — stdout SHALL get only the
+banner, the exit code SHALL be 1 and no file SHALL be created.
 
 #### Scenario: Flag error framing
 
-- **WHEN** any command-line error that has a message is raised
-- **THEN** stderr is exactly `\n<message>\n\n` followed by the usage block,
-  and stdout is exactly the banner
+- **WHEN** any command-line parse error is raised
+- **THEN** stderr carries clap's error and short usage line, and stdout is
+  exactly the banner
 
 #### Scenario: No pass runs after a command-line error
 
@@ -209,58 +213,13 @@ created.
 - **THEN** no `Pass` line is printed and no artifact or listing file is
   created
 
-### Requirement: Usage block
-
-Whenever the usage is shown it SHALL be pasm 0.87's text with this
-repository's one addition — the `e` line for the ELF object — on stderr, with
-`%s` replaced by the invocation name (`argv[0]` cut after its last `/` or
-`\`). Two lines of the `I` description end with a trailing space. It is shown
-for missing arguments, a missing `InFile`, a third positional, and after every
-command-line error message.
-
-#### Scenario: Usage block text
-
-- **WHEN** the assembler is invoked as `pasm` from a binary named `pasm`
-- **THEN** stderr is exactly this text:
-
-  ```
-  Usage: pasm [-V#EBbcemLldfz] [-Idir] [-Dname=value] [-Cname] InFile [OutFileBase]
-
-      V# - Specify core version (V0,V1,V2,V3). (Default is V1)
-      E  - Assemble for big endian core
-      B  - Create big endian binary output (*.bib)
-      b  - Create little endian binary output (*.bin)
-      c  - Create 'C array' binary output (*_bin.h)
-      m  - Create 'image' binary output (*.img)
-      L  - Create annotated source file style listing (*.txt)
-      l  - Create raw listing file (*.lst)
-      d  - Create pView debug file (*.dbg)
-      f  - Create 'FreeBasic array' binary output (*.bi)
-      e  - Create ELF relocatable object (*.elf)
-      z  - Enable debug messages
-      I  - Add the directory dir to search path for
-           #include <filename> type of directives (where
-           angled brackets are used instead of quotes).
-
-      D  - Set equate 'name' to 1 using '-Dname', or to any
-           value using '-Dname=value'
-      C  - Name the C array in 'C array' binary output
-           to 'name' using '-Cname'
-
-  ```
-
-#### Scenario: Invocation name in the usage line
-
-- **WHEN** the assembler is run as `/opt/tools/pasm -q a.p`
-- **THEN** the usage line starts with `Usage: pasm [`
-
 ### Requirement: Include search directories
 
-`-Idir` SHALL add `dir` to the `#include` search path after removing all
+`-I DIR` SHALL add `DIR` to the `#include` search path after removing all
 trailing `/` characters. Repeated `-I` options SHALL all be added, in the
-order given on the command line. The directory MUST be attached to the
-flag; the space-separated form is covered by the accepted-deviations
-requirement.
+order given on the command line. The value may be attached (`-Idir`),
+space-separated (`-I dir`) or `=`-separated (`-I=dir`, with the leading `=`
+stripped) — the space and `=` forms are documented deviations from pasm 0.87.
 
 #### Scenario: Include directories in option order
 
@@ -272,14 +231,21 @@ requirement.
 - **WHEN** the assembler is invoked as `pasm -Iinc/// program.p`
 - **THEN** the registered include directory is `inc`
 
+#### Scenario: Space-separated and equals-separated forms
+
+- **WHEN** the assembler is invoked as `pasm -I dir program.p` or as
+  `pasm -I=dir program.p`
+- **THEN** the registered include directory is `dir` in both cases
+
 ### Requirement: Command-line equates
 
 `-Dname` SHALL define equate `name` as 1, and `-Dname=value` as `value`;
-the name runs up to the first `=` and its characters are not validated. At
-most 8 equates SHALL be accepted per invocation; a 9th SHALL fail with
-`Too many command line equates`. The equates SHALL be re-created at the
-start of every pass, and a diagnostic about one SHALL be located at
-`[CommandLine]:0:`.
+the name runs up to the first `=` and its characters are not validated by
+the CLI. There is no per-invocation equate cap. The equates SHALL be
+re-created at the start of every pass, and a diagnostic about one SHALL be
+located at `[CommandLine]:0:`. Equate names beyond the `#define` name bound
+SHALL be rejected by the library as a normal pass-1 diagnostic
+(`Equate name '…' too long`).
 
 #### Scenario: Define with a value
 
@@ -296,55 +262,19 @@ start of every pass, and a diagnostic about one SHALL be located at
 #### Scenario: Too many equates
 
 - **WHEN** the assembler is invoked with nine `-D` options
-- **THEN** stderr carries `\nToo many command line equates\n\n` followed by
-  the usage block, the exit code is 1 and no file is created
+- **THEN** all nine are defined (a deviation from pasm 0.87's cap of 8)
 
 #### Scenario: Equate diagnostic location
 
 - **WHEN** a command-line equate causes an error during a pass
 - **THEN** the diagnostic is prefixed `[CommandLine]:0: `
 
-### Requirement: Command-line value length limits
-
-An attached value that fills pasm 0.87's storage SHALL be rejected as a
-command-line error: a `-D` name of 128 characters or more gives `Command
-line equate name too long`; a `-D` value of 256 characters or more gives
-`Command line equate data too long`; a `-C` name of 256 characters or more
-gives `CArray name too long`. Each is followed by the usage block and exit 1.
-
-#### Scenario: Equate name too long
-
-- **WHEN** the assembler is invoked with `-D` followed by a 128-character
-  name
-- **THEN** stderr carries `\nCommand line equate name too long\n\n`
-  followed by the usage block and the exit code is 1
-
-#### Scenario: Equate data too long
-
-- **WHEN** the assembler is invoked with `-Dname=` followed by a
-  256-character value
-- **THEN** stderr carries `\nCommand line equate data too long\n\n`
-  followed by the usage block and the exit code is 1
-
-#### Scenario: C-array name too long
-
-- **WHEN** the assembler is invoked with `-C` followed by a 256-character
-  name
-- **THEN** stderr carries `\nCArray name too long\n\n` followed by the
-  usage block and the exit code is 1
-
-#### Scenario: Values just below the limit are accepted
-
-- **WHEN** `-D` is given a 127-character name or a 255-character value, or
-  `-C` a 255-character name
-- **THEN** the command line is accepted
-
 ### Requirement: C-array symbol name
 
 `-Cname` SHALL set the symbol declared in the `-c` and `-f` outputs to
 `name` exactly as given, with nothing appended; without `-C` the symbol
-SHALL be `PRUcode`. As in pasm 0.87, a repeated `-C` SHALL overwrite the
-previous value in place without clearing it.
+SHALL be `PRUcode`. Unlike pasm 0.87, a repeated `-C` SHALL keep the last
+occurrence.
 
 #### Scenario: Named C array
 
@@ -359,7 +289,7 @@ previous value in place without clearing it.
 #### Scenario: Repeated -C keeps the tail of the earlier name
 
 - **WHEN** the assembler is invoked as `pasm -c -Cabc -CX program.p out`
-- **THEN** `out_bin.h` declares the array as `Xbc`
+- **THEN** `out_bin.h` declares the array as `X`
 
 ### Requirement: Debug trace
 
@@ -796,3 +726,21 @@ cluster continues. Each case SHALL be pinned by a unit test.
 - **WHEN** the assembler is invoked as `pasm -V34 prog.p`
 - **THEN** V3 is selected, the `4` is reported as `Unknown flag '4'`, the usage
   block follows, and the exit code is 1
+
+### Requirement: Help option
+
+`-h` and `--help` SHALL print clap's generated help — the flag list with one
+line per flag — to stdout and exit 0. pasm 0.87 had no help option; this is
+a documented deviation.
+
+#### Scenario: Help exits successfully
+
+- **WHEN** the assembler is invoked as `pasm -h` or as `pasm --help`
+- **THEN** stdout carries the help page, the exit code is 0 and no file is
+  created
+
+#### Scenario: Help after the banner
+
+- **WHEN** the assembler is invoked as `pasm --help`
+- **THEN** stdout starts with the `pasm <version>` banner, followed by the
+  help page

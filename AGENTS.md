@@ -31,11 +31,12 @@ Implementation is complete and the first change is archived.
 
 - Seven changes are implemented and archived: the port itself, then
   [`diagnostics-rework`](openspec/changes/archive/2026-12-08-diagnostics-rework/),
-  `elf-output`, `lexer-rework`, `clpru-dialect`, `academy-corpus`, `clpru-include-bss` and
-  [`clpru-conditional`](openspec/changes/archive/2026-12-08-clpru-conditional/) — rustc-style
+  `elf-output`, `lexer-rework`, `clpru-dialect`, `academy-corpus`, `clpru-include-bss`,
+  [`clpru-conditional`](openspec/changes/archive/2026-12-08-clpru-conditional/) and
+  [`clap-cli`](openspec/changes/archive/2026-12-08-clap-cli/) — rustc-style
   diagnostics, ELF objects (`-e`), the logos tokenizer, the TI `clpru` dialect with
-  conditional assembly, and the academy corpus. Console gating is reduced to
-  artifacts/exit/file set; oracle harnesses are removed; `tests/ui/` pins every diagnostic.
+  conditional assembly, the academy corpus, and the clap-based CLI. Console gating is reduced
+  to artifacts/exit/file set; oracle harnesses are removed; `tests/ui/` pins every diagnostic.
 - All 39 tasks in
   [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md) are done; the
   99-entry recorded corpus passes byte for byte through the binary (artifacts, exit codes,
@@ -44,7 +45,7 @@ Implementation is complete and the first change is archived.
 - `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
 - The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
   [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
-- The crate is at **0.3.0**; 0.2.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
+- The crate is at **0.4.0**; 0.3.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
   alters the package bumps the version; registry publishing stays the owner's step.
 - New behavior goes through a new OpenSpec change.
 
@@ -71,7 +72,7 @@ Implementation is complete and the first change is archived.
 │           ├── isa-encoding/spec.md
 │           ├── output-artifacts/spec.md
 │           └── pasm-compat/spec.md
-├── Cargo.toml                        # the pasm package: lib + bin, 0.3.0
+├── Cargo.toml                        # the pasm package: lib + bin, 0.4.0
 ├── src/                              # lib.rs, main.rs (thin wrapper)
 ├── tests/                            # conformance, property, library, ui
 ├── AGENTS.md

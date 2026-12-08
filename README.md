@@ -4,7 +4,7 @@ A Rust reimplementation of **TI pasm 0.87**, the assembler for the PRU (Programm
 Unit) subsystem of TI Sitara processors — shipped as a drop-in command-line tool and as an
 embeddable library.
 
-> **Status: released 0.3.0.** The two passes, the full pasm 0.87 source language, the ISA V0–V3
+> **Status: released 0.4.0.** The two passes, the full pasm 0.87 source language, the ISA V0–V3
 > encodings, the CLI and all eight output writers are ported, and the recorded 99-entry golden
 > corpus passes byte for byte (artifacts, exit codes, file sets). On top of the parity core,
 > 0.2–0.3 add rustc-style diagnostics with token spans, the `-e` ELF object output, the TI

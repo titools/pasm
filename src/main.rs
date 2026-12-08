@@ -71,43 +71,43 @@ struct Cli {
     c_name: Option<String>,
 
     /// Write the little-endian binary `<base>.bin`.
-    #[arg(short = 'b')]
+    #[arg(short = 'b', overrides_with = "binary")]
     binary: bool,
 
     /// Write the big-endian binary `<base>.bib`.
-    #[arg(short = 'B')]
+    #[arg(short = 'B', overrides_with = "binary_big")]
     binary_big: bool,
 
     /// Write the C array `<base>_bin.h`.
-    #[arg(short = 'c')]
+    #[arg(short = 'c', overrides_with = "c_array")]
     c_array: bool,
 
     /// Write the image text `<base>.img`.
-    #[arg(short = 'm')]
+    #[arg(short = 'm', overrides_with = "image")]
     image: bool,
 
     /// Write the annotated source listing `<base>.txt`.
-    #[arg(short = 'L')]
+    #[arg(short = 'L', overrides_with = "source_listing")]
     source_listing: bool,
 
     /// Write the raw listing `<base>.lst`.
-    #[arg(short = 'l')]
+    #[arg(short = 'l', overrides_with = "listing")]
     listing: bool,
 
     /// Write the pView debug file `<base>.dbg`.
-    #[arg(short = 'd')]
+    #[arg(short = 'd', overrides_with = "debug")]
     debug: bool,
 
     /// Write the `FreeBasic` array `<base>.bi`.
-    #[arg(short = 'f')]
+    #[arg(short = 'f', overrides_with = "fb_array")]
     fb_array: bool,
 
     /// Write the ELF relocatable object `<base>.elf`.
-    #[arg(short = 'e')]
+    #[arg(short = 'e', overrides_with = "elf")]
     elf: bool,
 
     /// Enable debug messages on stdout.
-    #[arg(short = 'z')]
+    #[arg(short = 'z', overrides_with = "trace")]
     trace: bool,
 }
 
