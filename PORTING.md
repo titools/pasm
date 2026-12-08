@@ -110,3 +110,5 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 5.1  | `.github/workflows/ci.yml` — fmt, clippy `-D warnings`, tests on macOS arm64 / Linux x86_64 / Linux arm64, MSRV 1.88, weekly audit | Written; the first run is the push that carries it |
 | 5.1  | Planted `unwrap()` + `cargo clippy -- -D warnings` | CI step is red — clippy exit 101 |
 | 5.1  | One changed byte in a recorded artifact + conformance | CI step is red — `first difference on syn_art_all_flags` |
+| 5.2  | `cargo package --list` | Only `src/`, `README.md`, `LICENSE`, manifest and lock — no corpus, tests or examples |
+| 5.2  | `cargo publish --dry-run` | Pass — 22 files, 110.6 KiB compressed, verification build succeeded; actual publish is the owner's step |

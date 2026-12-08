@@ -4,10 +4,10 @@ A Rust reimplementation of **TI pasm 0.87**, the assembler for the PRU (Programm
 Unit) subsystem of TI Sitara processors — shipped as a drop-in command-line tool and as an
 embeddable library.
 
-> **Status: implemented.** The two passes, the full pasm 0.87 source language, the ISA V0–V3
-> encodings, the CLI and all eight output writers are ported, and the recorded 99-entry
-> golden corpus passes byte for byte. The crate on crates.io is still the `0.0.0`
-> placeholder that reserves the name; the first release will be `0.1.0`.
+> **Status: implemented, release 0.1.0.** The two passes, the full pasm 0.87 source language,
+> the ISA V0–V3 encodings, the CLI and all eight output writers are ported, and the recorded
+> 99-entry golden corpus passes byte for byte. The `0.0.0` placeholder on crates.io reserves
+> the name; publishing `0.1.0` is the owner's step.
 
 ## Why
 

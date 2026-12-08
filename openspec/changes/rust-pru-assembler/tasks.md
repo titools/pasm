@@ -175,7 +175,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
 - [x] 5.1 Run `setup-rust-ci`: format, clippy, the recorded corpus and the toolchain pin in a
       GitHub Actions workflow on the three targets; verify CI is red when a lint or an
       expectation is broken
-- [ ] 5.2 Verify `cargo publish --dry-run` succeeds and the package contains no corpus; then
+- [x] 5.2 Verify `cargo publish --dry-run` succeeds and the package contains no corpus; then
       cut `0.1.0`
 - [ ] 5.3 Archive the change with `openspec archive rust-pru-assembler` and update the links in
       `AGENTS.md`
