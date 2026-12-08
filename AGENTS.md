@@ -29,10 +29,11 @@ pasm 0.87 binary today.
 
 Implementation is complete and the first change is archived.
 
-- The active change is
-  [`diagnostics-rework`](openspec/changes/diagnostics-rework/) — drafted, validated, not
-  implemented: rustc-style diagnostics (`ariadne` spans, single format), console gating
-  reduced to artifacts/exit/file set, oracle harnesses removed, style sweeps, lazy IO.
+- The second change,
+  [`diagnostics-rework`](openspec/changes/archive/2026-12-08-diagnostics-rework/), is
+  implemented and archived: rustc-style diagnostics (`ariadne`, line spans, one format),
+  console gating reduced to artifacts/exit/file set, oracle harnesses removed, style sweeps
+  (`as` casts, merged imports, `rstest`), lazy I/O, `tests/ui/`.
 - All 39 tasks in
   [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md) are done; the
   99-entry recorded corpus passes byte for byte through the binary (artifacts, exit codes,

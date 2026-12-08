@@ -70,14 +70,16 @@ is wrong, the oracle's behaviour SHALL be ported and the case recorded for revie
 ### Requirement: Byte-identical process behaviour
 
 For every corpus entry, the Rust assembler invoked with the entry's arguments SHALL produce
-stdout, stderr, exit code and files byte-identical to the recorded expectation, except for
-the acceptable differences and documented divergences listed in `PARITY-CONTRACT.md`.
+artifacts, exit code and the set of created files byte-identical to the recorded
+expectation, except for the acceptable differences and documented divergences in
+`PARITY-CONTRACT.md`. Console output is owned by pasm (owner decisions of 2026-12-08) and
+SHALL NOT be compared.
 
 #### Scenario: Example app parity
 
 - **WHEN** corpus entry `PRU_gpioToggle` is assembled with `-V3 -b`
-- **THEN** stdout, stderr, exit code and `PRU_gpioToggle.bin` are byte-identical to the
-  recorded expectation
+- **THEN** `PRU_gpioToggle.bin`, the exit code and the set of created files are identical to
+  the recorded expectation
 
 #### Scenario: Big-endian parity
 
@@ -93,62 +95,20 @@ the acceptable differences and documented divergences listed in `PARITY-CONTRACT
 #### Scenario: Trace entry
 
 - **WHEN** a corpus entry is assembled with `-z`
-- **THEN** the artifacts and the exit code are byte-identical to the recorded ones, and stdout
-  is not compared
+- **THEN** the artifacts and the exit code are identical to the recorded ones
+
+#### Scenario: Console text is owned
+
+- **WHEN** an error-path corpus entry produces diagnostics whose wording differs from the
+  recorded oracle stderr
+- **THEN** the entry still passes, because its artifacts, exit code and created-file set
+  match
 
 #### Scenario: Failed assembly leaves the same files
 
 - **WHEN** an error entry is assembled with `-l`
 - **THEN** the Rust run leaves exactly the files the oracle left, with the same bytes, and
   exits with the same code
-
-### Requirement: Differential harness in three shapes
-
-The conformance tests — integration tests of the `pasm` crate — SHALL provide the three harness
-shapes in this order: a recorded corpus that runs under plain `cargo test` with no oracle
-present; a side-by-side run of both implementations on the same inputs while the oracle is
-runnable; and a property-driven comparison over generated valid programs.
-
-#### Scenario: Suite runs without the oracle
-
-- **WHEN** `cargo test` runs on a machine without pasm installed
-- **THEN** the recorded-corpus tests run and pass, comparing only against committed
-  expectations
-
-#### Scenario: Side-by-side reports a missing oracle
-
-- **WHEN** `cargo test` runs on a machine without the oracle binary
-- **THEN** the side-by-side test reports which check did not run and what is missing, and
-  does not fail for a reason the code cannot fix
-
-#### Scenario: Side-by-side finds a difference
-
-- **WHEN** both implementations are run on a corpus entry and any output differs
-- **THEN** the test fails naming the entry, the differing output, and both values
-
-#### Scenario: Property-driven comparison
-
-- **WHEN** the property harness generates valid programs with an explicit seed
-- **THEN** both implementations produce identical stdout, stderr, exit code and files for
-  every generated program, and a failure is shrunk to a minimal program
-
-### Requirement: Normalizations are enumerated
-
-Every normalization the harness applies before comparing SHALL be one of the acceptable
-differences in `PARITY-CONTRACT.md`, and each SHALL be implemented in one reviewed place
-with a comment stating why it is safe.
-
-#### Scenario: Only the usage path and the banner are normalized
-
-- **WHEN** stdout, stderr and the artifacts of the two implementations are compared
-- **THEN** the only normalizations are the program name in the usage line and the banner
-  block; no other byte is altered
-
-#### Scenario: No undocumented normalization
-
-- **WHEN** the comparison code is reviewed
-- **THEN** it contains no whitespace, path, or line-ending normalization, because both
-  implementations are invoked with identical arguments in identical working directories
 
 ### Requirement: Differences are triaged, never silenced
 
@@ -210,3 +170,29 @@ steps.
 - **WHEN** a conformance test is added
 - **THEN** it is first observed failing against a deliberately broken implementation or
   expectation before it is accepted
+
+### Requirement: Property harness
+
+The property harness SHALL generate valid programs with an explicit seed and assert
+implementation invariants without an oracle: deterministic outputs across repeated runs,
+well-formed artifacts, exit codes restricted to 0 and 1, and no panic or hang on arbitrary
+byte input (robustness fuzzing with a hard timeout). It SHALL report the number of cases
+run.
+
+#### Scenario: Seeded invariants
+
+- **WHEN** the property harness runs its seeded generator
+- **THEN** every generated program assembles twice with byte-identical artifacts and an
+  exit code of 0 or 1
+
+#### Scenario: Robustness fuzzing
+
+- **WHEN** the fuzzer feeds arbitrary structured-garbage input to the binary under a hard
+  timeout
+- **THEN** the process neither panics nor hangs, exits 0 or 1, and leaves only files the
+  flags allow
+
+#### Scenario: Failures shrink
+
+- **WHEN** an invariant fails on a generated program
+- **THEN** the failure is reported with a shrunk minimal program and the seed

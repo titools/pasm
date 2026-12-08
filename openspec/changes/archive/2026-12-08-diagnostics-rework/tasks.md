@@ -81,6 +81,6 @@ and then passing. Commands run with a timeout, always.
 - [x] 6.2 Record the phase exit in `PORTING.md` verification: corpus N/N, property cases,
       fuzzer cases, clippy/fmt clean. …and verify: `cargo test --all-features` and
       `cargo clippy --all-targets --all-features` pass.
-- [ ] 6.3 Archive the change with `openspec archive diagnostics-rework` and update the
+- [x] 6.3 Archive the change with `openspec archive diagnostics-rework` and update the
       links in `AGENTS.md`. …and verify: `openspec validate --specs` passes and
       `openspec list` is empty.
