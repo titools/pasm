@@ -138,7 +138,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       write order; verify each writer's bytes against the recorded artifact for the same entry,
       including the default-origin leading zeros, the `_bin.h` punctuation, the `.txt` one-line
       over-run, and the 36-byte `.dbg` header
-- [ ] 3.14 Library entry: `pasm::assemble(&Options) -> Result<Assembly, AssembleError>` writing
+- [x] 3.14 Library entry: `pasm::assemble(&Options) -> Result<Assembly, AssembleError>` writing
       the artifact files and returning their paths, the word count and the warnings;
       `NoCode` for a zero-word program; verify an integration test in `tests/` assembles an
       entry and matches the recorded files, that warnings come back on a successful run, and a

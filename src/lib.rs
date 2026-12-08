@@ -1,10 +1,28 @@
-//! `pasm` — a Rust reimplementation of TI pasm 0.87, the assembler for the PRU
+//! `pasm` — a Rust reimplementation of pasm 0.87, the assembler for the PRU
 //! (Programmable Real-time Unit) cores of TI Sitara processors.
 //!
-//! The crate is a work in progress; the public assembler API lands with task
-//! 3.14 (see `openspec/changes/rust-pru-assembler/tasks.md`).
+//! [`assemble`] runs the two passes, writes the artifact files and reports the
+//! structured diagnostics; it never prints. The `pasm` binary is a thin CLI
+//! wrapper over it.
+//!
+//! # Example
+//!
+//! Writing the default C array into `OUT_DIR` from a `build.rs`:
+//!
+//! ```no_run
+//! # fn main() -> Result<(), pasm::AssembleError> {
+//! let options = pasm::Options {
+//!     output_base: Some("/tmp/out/firmware".into()),
+//!     ..pasm::Options::new("firmware.p")
+//! };
+//! let assembly = pasm::assemble(&options)?;
+//! println!("{} word(s) in {:?}", assembly.word_count, assembly.artifacts);
+//! # Ok(())
+//! # }
+//! ```
 #![forbid(unsafe_code)]
 
+mod api;
 pub mod artifacts;
 pub mod assemble;
 pub mod diag;
@@ -19,4 +37,6 @@ pub mod source;
 pub mod srcline;
 pub mod structs;
 
+pub use api::{AssembleError, Assembly, CoreVersion, Options, Outputs, assemble};
 pub use diag::{Diagnostic, Diagnostics, Level, Location};
+pub use expr::Endianness;
