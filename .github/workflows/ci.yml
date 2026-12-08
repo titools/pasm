@@ -20,9 +20,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The three targets the parity contract requires. `macos-14` is arm64;
-        # `ubuntu-24.04-arm` is GitHub's hosted arm64 Linux runner.
-        os: [macos-14, ubuntu-latest, ubuntu-24.04-arm]
+        # The Linux targets the parity contract requires. The third target,
+        # macOS arm64, is the owner's development platform and runs the same
+        # suite locally: this organization's plan does not provide macOS
+        # runners ("configuration 'macos-14-arm64-us-default' is not
+        # supported"), and an unschedulable leg cancels the whole run. Add
+        # `macos-14` back here once the org enables macOS runners.
+        os: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
