@@ -241,10 +241,22 @@ impl Options {
         self.outputs.binary
     }
 
+    /// `-B`.
+    #[must_use]
+    pub const fn binary_big_flag(&self) -> bool {
+        self.outputs.binary_big
+    }
+
     /// `-c`.
     #[must_use]
     pub const fn c_array_flag(&self) -> bool {
         self.outputs.c_array
+    }
+
+    /// `-m`.
+    #[must_use]
+    pub const fn image_flag(&self) -> bool {
+        self.outputs.image
     }
 
     /// `-e`.

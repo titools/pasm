@@ -11,9 +11,18 @@ include = ["src/", "README.md", "LICENSE"]
 
 [features]
 default = ["cli"]
-cli = ["dep:tracing-subscriber"]
+cli = ["dep:tracing-subscriber", "dep:clap"]
 
 [dependencies]
+clap = { version = "4.6", optional = true, default-features = false, features = [
+    "std",
+    "derive",
+    "color",
+    "help",
+    "usage",
+    "error-context",
+    "suggestions",
+] }
 logos = "0.16.2"
 tracing = { version = "0.1.44", default-features = false, features = ["std"] }
 tracing-subscriber = { version = "0.3.23", optional = true, default-features = false, features = [

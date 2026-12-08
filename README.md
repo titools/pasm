@@ -23,7 +23,20 @@ original binary.
 
 ## Goals
 
-- **Drop-in CLI.** Same flags, same input language, same output artifacts as pasm 0.87.
+- **Drop-in CLI.** Same flags, same input language, same output artifacts as pasm 0.87,
+  with a few deliberate, documented deviations:
+
+  | Invocation      | pasm 0.87                                          | this `pasm`                    |
+  | --------------- | -------------------------------------------------- | ------------------------------ |
+  | `-h` / `--help` | `Unknown flag`                                     | real help, exit 0              |
+  | `-I dir`        | `-I` takes an empty value; `dir` is the input file | `dir` is the include directory |
+  | `-I=dir`        | the include directory is literally `=dir`          | the leading `=` is stripped    |
+  | `-Cabc -CX`     | the zeroed-buffer quirk keeps the tail: `Xbc`      | the last `-C` wins: `X`        |
+  | `-V34`          | `Unknown flag '4'` (two-token split)               | one invalid-value error        |
+
+  Correct invocations assemble identically; artifacts, exit codes and the created-file set
+  stay byte-exact.
+
 - **Library API.** `pasm::Options::new(..)..assemble()` — a `cc`-style builder — writes the
   artifact files and returns their paths and the warnings, for use from `build.rs` — no
   subprocess, no `PATH` lookup.

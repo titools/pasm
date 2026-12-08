@@ -367,18 +367,19 @@ pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=va
 | `-z`             | debug trace on stdout through `tracing`; artifacts unchanged           |
 
 - **Attached values**: `-Idir`, `-Dname[=value]`, `-Cname` and `-V#` take their value in the
-  same argument; `-I dir` makes `dir` the input file, exactly as in pasm — the parser is
-  hand-rolled so that these malformed invocations match byte for byte.
-- **Default output**: with none of `-b -B -c -m -d -f`, `-c` is selected and a `Note:` line is
-  printed on stdout.
+  same argument; the space forms (`-I dir`, `-V 3`) name the value too (a deliberate
+  deviation — see the deviations table in the README).
+- **Default output**: with none of `-b -B -c -m -d -f -e`, `-c` is selected and a `Note:` line
+  is printed on stdout.
 - **Output base**: `OutFileBase` when given (no single `.`; `..` allowed), otherwise the input's
   basename up to its first dot, written to the current directory.
 - **Banner**: `pasm <version>` on stdout at the start of every run, successful or not. No TI
   copyright.
-- **Diagnostics**: `<basename>:<line>: Error: <message>` and `<basename>:<line>: Warning:
-<message>` on stderr; on success a single `Pass 2 : N Error(s), M Warning(s)` line with
-  cumulative counters, then `Writing Code Image of N word(s)`.
-- **Unknown flag**: `Unknown flag '<flag>'` followed by the usage block, both on stderr.
+- **Diagnostics**: rustc-style rendering on the exact streams; on success a single
+  `Pass 2 : N Error(s), M Warning(s)` line with cumulative counters, then
+  `Writing Code Image of N word(s)`.
+- **Unknown flags**: rejected by clap with its own message and the short usage line; exit 1.
+  `-h`/`--help` print real help and exit 0.
 - **Exit code**: 0 only on success; 1 on any error and on a zero-word program.
 
 ## Repository boundaries
