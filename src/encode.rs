@@ -233,7 +233,7 @@ pub fn process_op(
                 inst[1] = inst[0];
                 inst[2] = PruArg {
                     ty: ArgType::Immediate,
-                    value: u32::from(inst[0].bit.unwrap_or(0)),
+                    value: inst[0].bit.unwrap_or(0) as u32,
                     field: Field::B0,
                     bit: None,
                 };
@@ -272,7 +272,7 @@ pub fn process_op(
                     inst[1].ty = ArgType::Register;
                     inst[2] = PruArg {
                         ty: ArgType::Immediate,
-                        value: u32::from(inst[1].bit.unwrap_or(0)),
+                        value: inst[1].bit.unwrap_or(0) as u32,
                         field: Field::B0,
                         bit: None,
                     };
@@ -1242,7 +1242,7 @@ fn code_mvi(
         let argtype = check_token_type(&term(terms, i));
         if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
             // `*&addr`: an immediate register-file address.
-            let num = u32::try_from(i).unwrap_or(0); // i is the 1..=2 loop counter
+            let num = i as u32; // i is the 1..=2 loop counter
             let addr = get_im_value(
                 &term(terms, i)[1..],
                 num,
@@ -1259,7 +1259,7 @@ fn code_mvi(
             let Some(arg) = arg else { return false };
             inst[i - 1] = arg;
         } else if argtype.bits() == TokenType::REG_BASE.bits() {
-            let num = u32::try_from(i).unwrap_or(0); // i is the 1..=2 loop counter
+            let num = i as u32; // i is the 1..=2 loop counter
             let arg = get_register(&term(terms, i), num, false, 0, env.core, pass, loc, diags);
             let Some(arg) = arg else { return false };
             inst[i - 1] = arg;
@@ -1642,7 +1642,7 @@ fn bittest_tail(
         inst[1].ty = ArgType::Register;
         inst[2] = PruArg {
             ty: ArgType::Immediate,
-            value: u32::from(inst[1].bit.unwrap_or(0)),
+            value: inst[1].bit.unwrap_or(0) as u32,
             field: Field::B0,
             bit: None,
         };
@@ -1658,7 +1658,7 @@ fn bittest_tail(
             return false;
         }
         if check_token_type(&term(terms, term_idx)).contains(TokenType::REG_BASE) {
-            let num = u32::try_from(term_idx).unwrap_or(0);
+            let num = term_idx as u32;
             let arg = get_register(
                 &term(terms, term_idx),
                 num,
@@ -1672,7 +1672,7 @@ fn bittest_tail(
             let Some(arg) = arg else { return false };
             inst[2] = arg;
         } else {
-            let num = u32::try_from(term_idx).unwrap_or(0);
+            let num = term_idx as u32;
             let arg = get_im_value(
                 &term(terms, term_idx),
                 num,

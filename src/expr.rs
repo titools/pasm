@@ -395,7 +395,7 @@ fn exp_get_value(
         // selects the base (lower-case prefixes only), a bare `0` is octal,
         // anything else is decimal. A digit ≥ base fails; a long literal
         // wraps.
-        let mut tval = u32::from(c - b'0');
+        let mut tval = (c - b'0') as u32;
         let mut base: u32 = 10;
         let mut j = *idx + 1;
         if tval == 0 {
@@ -413,9 +413,9 @@ fn exp_get_value(
         }
         while let Some(&d) = src.get(j) {
             let digit = if d.is_ascii_digit() {
-                u32::from(d - b'0')
+                (d - b'0') as u32
             } else if base == 16 && d.is_ascii_hexdigit() {
-                u32::from(d.to_ascii_lowercase() - b'a' + 10)
+                (d.to_ascii_lowercase() - b'a' + 10) as u32
             } else {
                 break;
             };
@@ -514,7 +514,7 @@ fn get_register_offset(rest: &str, endianness: Endianness) -> Option<u32> {
     let mut digits = 0;
     while let Some(&d) = b.get(i) {
         if d.is_ascii_digit() {
-            reg = reg.wrapping_mul(10).wrapping_add(u32::from(d - b'0'));
+            reg = reg.wrapping_mul(10).wrapping_add((d - b'0') as u32);
             digits += 1;
             i += 1;
         } else {
@@ -539,7 +539,7 @@ fn get_register_offset(rest: &str, endianness: Endianness) -> Option<u32> {
         let mut sub_digits = 0;
         while let Some(&d) = b.get(i) {
             if d.is_ascii_digit() {
-                val = val.wrapping_mul(10).wrapping_add(u32::from(d - b'0'));
+                val = val.wrapping_mul(10).wrapping_add((d - b'0') as u32);
                 sub_digits += 1;
                 i += 1;
             } else {

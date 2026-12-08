@@ -140,17 +140,17 @@ pub fn get_regname(off: u32, size: u32, endianness: Endianness) -> String {
         4 => format!("R{}", off / 4),
         2 => {
             let half = if big_endian {
-                2u32.wrapping_sub(off % 4).cast_signed()
+                2u32.wrapping_sub(off % 4) as i32
             } else {
-                (off % 4).cast_signed()
+                (off % 4) as i32
             };
             format!("R{}.w{}", off / 4, half)
         }
         _ => {
             let byte = if big_endian {
-                3u32.wrapping_sub(off % 4).cast_signed()
+                3u32.wrapping_sub(off % 4) as i32
             } else {
-                (off % 4).cast_signed()
+                (off % 4) as i32
             };
             format!("R{}.b{}", off / 4, byte)
         }
@@ -164,7 +164,7 @@ fn get_final_size(ext: &[u8], size: u32) -> Result<u32, StructError> {
     if ext.len() > 2 || ext.len() < 2 {
         return Err(StructError);
     }
-    let val = u32::from(ext[1].wrapping_sub(b'0'));
+    let val = (ext[1].wrapping_sub(b'0')) as u32;
     match ext[0].to_ascii_uppercase() {
         b'B' if val.wrapping_add(1) <= size => Ok(1),
         b'W' if val.wrapping_add(2) <= size => Ok(2),
@@ -184,7 +184,7 @@ fn get_final_offset(
     if ext.len() > 2 || ext.len() < 2 {
         return Err(StructError);
     }
-    let val = u32::from(ext[1].wrapping_sub(b'0'));
+    let val = (ext[1].wrapping_sub(b'0')) as u32;
     let rel = match ext[0].to_ascii_uppercase() {
         b'B' if val.wrapping_add(1) <= size => {
             if big_endian {

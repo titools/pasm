@@ -75,10 +75,12 @@ fn_params_excessive_bools = "warn"
 struct_excessive_bools = "warn"
 exhaustive_enums = "warn"
 
-# Numeric conversions
-as_conversions = "warn"
-cast_possible_truncation = "warn"
-cast_sign_loss = "warn"
+# Numeric conversions: primitive casts use `as` (owner decision, 2026-12-08)
+as_conversions = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+cast_lossless = "allow"
+cast_possible_wrap = "allow"
 
 # Strings and imports
 string_add = "warn"

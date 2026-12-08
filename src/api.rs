@@ -327,15 +327,10 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
         return Err(AssembleError::Diagnostics {
             diagnostics: summary.diags,
             pass: summary.pass,
-            word_count: usize::try_from(summary.code_offset).unwrap_or(0),
+            word_count: (summary.code_offset).max(0) as usize,
         });
     }
-    let Ok(word_count) = usize::try_from(summary.code_offset) else {
-        return Err(AssembleError::NoCode {
-            pass: summary.pass,
-            diagnostics: summary.diags,
-        });
-    };
+    let word_count = summary.code_offset.max(0) as usize;
     if word_count == 0 {
         return Err(AssembleError::NoCode {
             pass: summary.pass,

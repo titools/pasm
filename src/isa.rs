@@ -213,14 +213,14 @@ pub fn get_register(
     // two's-complement targets.
     let mut val = 0i32;
     while c.is_ascii_digit() {
-        val = val.wrapping_mul(10).wrapping_add(i32::from(c - b'0'));
+        val = val.wrapping_mul(10).wrapping_add((c - b'0') as i32);
         c = at(idx);
         idx += 1;
     }
     if val > 31 {
         return invalid(diags);
     }
-    let reg = val.cast_unsigned();
+    let reg = val as u32;
     let mut width = 32i32;
     let mut offset = 0i32;
     let mut bit: Option<u8> = None;
@@ -247,7 +247,7 @@ pub fn get_register(
         }
         val = 0;
         while c.is_ascii_digit() {
-            val = val.wrapping_mul(10).wrapping_add(i32::from(c - b'0'));
+            val = val.wrapping_mul(10).wrapping_add((c - b'0') as i32);
             c = at(idx);
             idx += 1;
         }
@@ -284,7 +284,7 @@ pub fn get_register(
                 if c != term_c {
                     return invalid(diags);
                 }
-                bit = Some(val.cast_unsigned() as u8); // val < width <= 32, no truncation
+                bit = Some(val as u32 as u8); // val < width <= 32, no truncation
             }
         }
         if c != term_c && core == 0 {
@@ -389,14 +389,14 @@ pub fn get_constant(
         }
         let mut val = 0i32;
         while c.is_ascii_digit() {
-            val = val.wrapping_mul(10).wrapping_add(i32::from(c - b'0'));
+            val = val.wrapping_mul(10).wrapping_add((c - b'0') as i32);
             c = at(idx);
             idx += 1;
         }
         if c != 0 || val > 31 {
             return None;
         }
-        Some(val.cast_unsigned())
+        Some(val as u32)
     })();
     match valid {
         Some(value) => Some(PruArg {
@@ -439,14 +439,14 @@ pub fn get_r0offset(
         }
         let mut val = 0i32;
         while c.is_ascii_digit() {
-            val = val.wrapping_mul(10).wrapping_add(i32::from(c - b'0'));
+            val = val.wrapping_mul(10).wrapping_add((c - b'0') as i32);
             c = at(idx);
             idx += 1;
         }
         if c != 0 || val > 3 {
             return None;
         }
-        Some(val.cast_unsigned())
+        Some(val as u32)
     })();
     match valid {
         Some(value) => Some(PruArg {
@@ -497,7 +497,7 @@ pub fn get_jmp_offset(
         );
     };
     tracing::debug!(expression = src, value = val, "jump offset expression");
-    let jmpoff = (val as i32).wrapping_sub(code_offset.cast_signed()); // u32→i32 wraps like the C's (int)val
+    let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
     if pass == 2 && !(-512..=511).contains(&jmpoff) {
         return operand_fail(
             diags,
@@ -508,7 +508,7 @@ pub fn get_jmp_offset(
     }
     Some(PruArg {
         ty: ArgType::Offset,
-        value: jmpoff.cast_unsigned(),
+        value: jmpoff as u32,
         field: Field::B0,
         bit: None,
     })
@@ -547,7 +547,7 @@ pub fn get_loop_offset(
         );
     };
     tracing::debug!(expression = src, value = val, "jump offset expression");
-    let jmpoff = (val as i32).wrapping_sub(code_offset.cast_signed()); // u32→i32 wraps like the C's (int)val
+    let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
     if pass == 2 && !(2..=255).contains(&jmpoff) {
         return operand_fail(
             diags,
@@ -558,7 +558,7 @@ pub fn get_loop_offset(
     }
     Some(PruArg {
         ty: ArgType::Offset,
-        value: jmpoff.cast_unsigned(),
+        value: jmpoff as u32,
         field: Field::B0,
         bit: None,
     })

@@ -111,7 +111,7 @@ fn entry_at(summary: &RunSummary, index: usize) -> CodeEntry {
 
 /// `CodeOffset` as the loops here use it.
 fn word_count(summary: &RunSummary) -> usize {
-    usize::try_from(summary.code_offset).unwrap_or(0)
+    (summary.code_offset).max(0) as usize
 }
 
 /// The word at `index`, zero for an unwritten slot.
@@ -309,15 +309,14 @@ pub fn write_debug(
     path: &Path,
     endianness: crate::expr::Endianness,
 ) -> io::Result<()> {
-    let label_count = u32::try_from(summary.labels.len()).unwrap_or(u32::MAX);
-    let file_count = u32::try_from(summary.sources.len()).unwrap_or(u32::MAX);
-    let code_count = summary.code_offset.cast_unsigned();
+    let label_count = summary.labels.len() as u32;
+    let file_count = summary.sources.len() as u32;
+    let code_count = summary.code_offset as u32;
     let label_offset = DBGFILE_HEADER_LEN;
     let file_offset = label_offset + DBGFILE_LABEL_LEN * label_count;
     let code_offset = file_offset + DBGFILE_FILE_LEN * file_count;
 
-    let capacity =
-        usize::try_from(code_offset).unwrap_or(0) + 16 * usize::try_from(code_count).unwrap_or(0);
+    let capacity = code_offset as usize + 16 * code_count as usize;
     let mut out = Vec::with_capacity(capacity);
     push_u32(&mut out, DBGFILE_FILEID_VER3);
     push_u32(&mut out, label_count);
@@ -326,15 +325,15 @@ pub fn write_debug(
     push_u32(&mut out, file_offset);
     push_u32(&mut out, code_count);
     push_u32(&mut out, code_offset);
-    push_u32(&mut out, summary.entry_point.cast_unsigned());
+    push_u32(&mut out, summary.entry_point as u32);
     push_u32(
         &mut out,
-        u32::from(matches!(endianness, crate::expr::Endianness::Big)),
+        u32::from(endianness == crate::expr::Endianness::Big),
     );
 
     // `LabelCreate` prepends; the writer walks the list, i.e. reverse creation.
     for label in summary.labels.iter().rev() {
-        push_u32(&mut out, label.offset.cast_unsigned());
+        push_u32(&mut out, label.offset as u32);
         push_name(&mut out, &label.name);
     }
     for file in &summary.sources {
@@ -344,7 +343,7 @@ pub fn write_debug(
         let entry = entry_at(summary, index);
         out.push(entry.flags);
         out.push(0);
-        out.extend_from_slice(&u16::try_from(entry.file).unwrap_or(u16::MAX).to_le_bytes());
+        out.extend_from_slice(&(entry.file as u16).to_le_bytes());
         push_u32(&mut out, entry.line);
         push_u32(&mut out, entry.addr);
         push_u32(&mut out, entry.word);
@@ -411,8 +410,7 @@ fn list_source(out: &mut Vec<u8>, summary: &RunSummary, file_index: usize, bytes
     let count = (0..word_count(summary))
         .filter(|&addr| {
             let entry = entry_at(summary, addr);
-            usize::try_from(entry.addr).ok() == Some(addr)
-                && usize::try_from(entry.file).ok() == Some(file_index)
+            entry.addr == addr as u32 && entry.file == file_index as u32
         })
         .count();
     let mut cursor = SourceCursor {
@@ -435,10 +433,10 @@ fn list_source(out: &mut Vec<u8>, summary: &RunSummary, file_index: usize, bytes
         let cline = cursor.line;
         for addr in 0..word_count(summary) {
             let entry = entry_at(summary, addr);
-            if usize::try_from(entry.addr).ok() != Some(addr) {
+            if entry.addr != addr as u32 {
                 continue;
             }
-            if usize::try_from(entry.file).ok() != Some(file_index) || entry.line < cline {
+            if entry.file != file_index as u32 || entry.line < cline {
                 continue;
             }
             if entry.line == cline {

@@ -19,7 +19,7 @@ and then passing. Commands run with a timeout, always.
 
 ## 2. Style sweeps
 
-- [ ] 2.1 Lint posture: `as_conversions` and the `cast_*` lints allowed in
+- [x] 2.1 Lint posture: `as_conversions` and the `cast_*` lints allowed in
       `[lints.clippy]`; sweep numeric `from`/`try_from` conversions in `src/` to `as`.
       …and verify: `cargo clippy --all-targets --all-features` clean and
       `grep -rnE "(try_)?from\(" src/ | grep -v tests` shows no numeric conversions.

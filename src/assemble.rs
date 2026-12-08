@@ -222,7 +222,7 @@ fn label_lookup(labels: &[Label]) -> impl Fn(&str) -> Result<u32, ()> + '_ {
         labels
             .iter()
             .find(|l| l.name == name)
-            .map(|l| l.offset.cast_unsigned())
+            .map(|l| l.offset as u32)
             .ok_or(())
     }
 }
@@ -364,7 +364,7 @@ impl Assembler {
                 self.store_word(opcode, location, file_index, CODEGEN_FLG_FILEINFO);
             }
         }
-        if usize::try_from(self.dot.code_offset).unwrap_or(usize::MAX) >= MAX_PROGRAM {
+        if self.dot.code_offset as usize >= MAX_PROGRAM {
             self.diags.report(
                 pass,
                 Level::Fatal,
@@ -379,9 +379,7 @@ impl Assembler {
     /// The `ProgramImage[CodeOffset++] = …` tail of `GenOp`, without the
     /// listing (the callers that list do it themselves).
     fn store_word(&mut self, word: u32, location: &Location, file_index: u32, flags: u8) {
-        let Ok(offset) = usize::try_from(self.dot.code_offset) else {
-            return;
-        };
+        let offset = self.dot.code_offset as usize;
         while self.image.len() <= offset {
             self.image.push(CodeEntry::default());
         }
@@ -389,7 +387,7 @@ impl Assembler {
             word,
             file: file_index,
             line: location.line,
-            addr: u32::try_from(offset).unwrap_or(u32::MAX),
+            addr: offset as u32,
             flags,
         };
         self.dot.code_offset += 1;
@@ -618,7 +616,7 @@ impl Assembler {
         }
         let mut reader = SourceReader::new(resolved.basename, bytes);
         let ctx = FileCtx {
-            file_index: u32::try_from(index).unwrap_or(u32::MAX),
+            file_index: index as u32,
             base_dir: resolved.base_dir,
             depth_in: self.pp.depth(),
         };
@@ -703,7 +701,7 @@ impl Assembler {
                     let text = String::from_utf8_lossy(term).into_owned();
                     let rewritten = self.structs.param_process(
                         &text,
-                        u32::try_from(i).unwrap_or(u32::MAX),
+                        i as u32,
                         self.pass,
                         location,
                         &mut self.diags,
@@ -773,7 +771,7 @@ impl Assembler {
             core: self.config.core,
             endianness: self.config.endianness,
             pass: self.pass,
-            code_offset: self.dot.code_offset.cast_unsigned(),
+            code_offset: self.dot.code_offset as u32,
             ret_reg_value: self.dot.ret_reg_value,
             ret_reg_field: self.dot.ret_reg_field,
             lookup: &lookup,
