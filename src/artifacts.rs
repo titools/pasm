@@ -328,7 +328,7 @@ pub fn write_debug(
     push_u32(&mut out, summary.entry_point as u32);
     push_u32(
         &mut out,
-        u32::from(endianness == crate::expr::Endianness::Big),
+        (endianness == crate::expr::Endianness::Big) as u32,
     );
 
     // `LabelCreate` prepends; the writer walks the list, i.e. reverse creation.
