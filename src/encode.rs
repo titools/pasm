@@ -152,8 +152,17 @@ pub fn process_op(
             true
         }
         // OP_ADD..OP_MAX (1..14), LMBD, NOP0..NOPF.
-        1..=14 | OP_LMBD | OP_NOP0..=OP_NOPF => {
+        1..=14 | OP_LMBD | OP_NOP0..=OP_NOPF | isa::OP_NOP => {
             if op == OP_LMBD && env.core < 1 {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Instruction illegal with specified core version".to_owned(),
+                );
+                return false;
+            }
+            if ((OP_NOP0..=OP_NOPF).contains(&op) || op == isa::OP_NOP) && env.core < 3 {
                 fail(
                     diags,
                     pass,
@@ -170,6 +179,15 @@ pub fn process_op(
                     "Instruction illegal with specified core version".to_owned(),
                 );
                 return false;
+            }
+            // The bare clpru `NOP` is a one-word no-op.
+            if op == isa::OP_NOP {
+                if term_cnt != 1 {
+                    fail(diags, pass, loc, "Expected no operands".to_owned());
+                    return false;
+                }
+                code_arithmetic(env, OP_NOP0, &[PruArg::default(); 4], emit);
+                return true;
             }
             if term_cnt != 4 {
                 fail(diags, pass, loc, "Expected 3 operands".to_owned());

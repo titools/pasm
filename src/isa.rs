@@ -632,21 +632,23 @@ pub fn offset2_reg(
 /// `OP_TEXT` (`pasmop.c` 27–90); the index is the `CheckOpcode` value. Entry 0
 /// is the sentinel; `LDI32` at the end is the clpru pseudo-instruction
 /// (`clpru-dialect`), not in pasm 0.87.
-pub const OP_TEXT: [&str; 74] = [
+pub const OP_TEXT: [&str; 75] = [
     "$ERROR$", "ADD", "ADC", "SUB", "SUC", "LSL", "LSR", "RSB", "RSC", "AND", "OR", "XOR", "NOT",
     "MIN", "MAX", "CLR", "SET", "LDI", "LBBO", "LBCO", "SBBO", "SBCO", "LFC", "STC", "JAL", "JMP",
     "QBGT", "QBLT", "QBEQ", "QBGE", "QBLE", "QBNE", "QBA", "QBBS", "QBBC", "LMBD", "CALL", "WBC",
     "WBS", "MOV", "MVIB", "MVIW", "MVID", "SCAN", "HALT", "SLP", "RET", "ZERO", "FILL", "XIN",
     "XOUT", "XCHG", "SXIN", "SXOUT", "SXCHG", "LOOP", "ILOOP", "NOP0", "NOP1", "NOP2", "NOP3",
     "NOP4", "NOP5", "NOP6", "NOP7", "NOP8", "NOP9", "NOPA", "NOPB", "NOPC", "NOPD", "NOPE", "NOPF",
-    "LDI32",
+    "LDI32", "NOP",
 ];
 
-/// `OP_MAXIDX` (`pru_ins.h` 173): the last pasm-0.87 opcode. `LDI32` sits
-/// beyond it (`clpru-dialect`).
+/// `OP_MAXIDX` (`pru_ins.h` 173): the last pasm-0.87 opcode. `LDI32` and
+/// `NOP` sit beyond it (`clpru-dialect`).
 pub const OP_MAXIDX: usize = 72;
 /// `LDI32`: the clpru pseudo-instruction.
 pub const OP_LDI32: usize = 73;
+/// `NOP`: the clpru no-operand no-op, identical to `NOP0`.
+pub const OP_NOP: usize = 74;
 
 /// The arithmetic block's first opcode: `ADD`..`SET` encode as `Op − OP_ADD`
 /// in bits 31:25 (`pasmop.c` 344).
@@ -866,7 +868,7 @@ mod tests {
 
     #[test]
     fn op_text_covers_exactly_72_mnemonics() {
-        assert_eq!(OP_TEXT.len(), 74);
+        assert_eq!(OP_TEXT.len(), 75);
         assert_eq!(OP_TEXT[0], "$ERROR$");
         assert_eq!(OP_TEXT[OP_ADD], "ADD");
         assert_eq!(OP_TEXT[OP_MAXIDX], "NOPF");
@@ -885,9 +887,10 @@ mod tests {
         // The gate itself lives in `process_op` (task 3.10); this test pins
         // the acceptance model this module must classify.
         let all: Vec<&str> = OP_TEXT.iter().copied().skip(1).collect();
-        // 72 pasm-0.87 mnemonics + the clpru `LDI32`.
-        assert_eq!(all.len(), 73);
+        // 72 pasm-0.87 mnemonics + the clpru `LDI32` and `NOP`.
+        assert_eq!(all.len(), 74);
         assert!(all.contains(&"LDI32"));
+        assert!(all.contains(&"NOP"));
         let in_set = |set: &[&str]| set.iter().all(|m| all.contains(m));
 
         let v1_plus = ["LMBD", "MVIB", "MVIW", "MVID", "HALT", "SLP", "ZERO"];

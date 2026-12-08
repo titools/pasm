@@ -1,0 +1,98 @@
+//! The academy corpus: every vendored `TexasInstruments/open-pru` academy lab
+//! assembled by the port, gated for acceptance and determinism.
+//!
+//! Sources: `github.com/TexasInstruments/open-pru` (`academy/`), licence
+//! BSD-3-Clause — the files keep their original SPDX headers. The samples are
+//! snapshots; refreshing them is a corpus change (see `clpru-dialect` /
+//! `academy-corpus`).
+
+#![forbid(unsafe_code)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// Where the samples live.
+const ACADEMY_DIR: &str = "tests/fixtures/academy";
+/// Samples that assemble cleanly: exit 0.
+const CLEAN: [&str; 7] = [
+    "assm_add",
+    "assm_add_solution",
+    "assembly_main_solution",
+    "gpio_toggle",
+    "mac",
+    "mac_multiply",
+    "crc",
+];
+/// Samples gated only on stability (`clpru .include` is out of scope).
+const PARTIAL: [&str; 1] = ["intc_mcu"];
+
+fn academy_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(ACADEMY_DIR)
+}
+
+/// Runs the binary once over `sample` in a fresh directory; returns the exit
+/// code and every file the run left.
+fn run_once(exe: &str, sample: &str) -> (i32, Vec<(String, Vec<u8>)>) {
+    let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("temp dir: {e}"));
+    let source = academy_dir().join(format!("{sample}.asm"));
+    fs::copy(&source, dir.path().join(format!("{sample}.asm")))
+        .unwrap_or_else(|e| panic!("copy {sample}: {e}"));
+    let output = Command::new(exe)
+        .args(["-V3", &format!("{sample}.asm"), sample])
+        .current_dir(dir.path())
+        .output()
+        .unwrap_or_else(|e| panic!("run {exe} on {sample}: {e}"));
+    let mut files = Vec::new();
+    collect_files(dir.path(), &mut files);
+    files.sort();
+    (output.status.code().unwrap_or(-1), files)
+}
+
+/// Recursively collects `relative path -> bytes` for every file under `dir`.
+fn collect_files(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries {
+        let path = entry.expect("dir entry").path();
+        if path.is_dir() {
+            collect_files(&path, out);
+        } else {
+            let relative = path
+                .strip_prefix(dir)
+                .expect("strip prefix")
+                .to_string_lossy()
+                .replace('\\', "/");
+            let bytes = fs::read(&path).expect("read file");
+            out.push((relative, bytes));
+        }
+    }
+}
+
+#[test]
+fn academy_samples_assemble_deterministically() {
+    let exe = env!("CARGO_BIN_EXE_pasm");
+    let mut checked = 0usize;
+    for sample in CLEAN.into_iter().chain(PARTIAL) {
+        let (first_exit, first_files) = run_once(exe, sample);
+        let (second_exit, second_files) = run_once(exe, sample);
+        assert_eq!(first_exit, second_exit, "{sample}: exit code drifts");
+        assert_eq!(first_files, second_files, "{sample}: artifacts drift");
+        assert!(
+            first_exit == 0 || first_exit == 1,
+            "{sample}: exit {first_exit} outside {{0, 1}}"
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, CLEAN.len() + PARTIAL.len());
+}
+
+#[test]
+fn clean_samples_assemble_without_errors() {
+    let exe = env!("CARGO_BIN_EXE_pasm");
+    for sample in CLEAN {
+        let (exit, _) = run_once(exe, sample);
+        assert_eq!(exit, 0, "{sample}: expected a clean assembly");
+    }
+}
