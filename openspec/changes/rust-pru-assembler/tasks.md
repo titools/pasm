@@ -157,7 +157,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
 - [x] 4.1 Run the side-by-side harness over the whole corpus; verify the report prints inputs
       compared and differences, and triage every difference to one of the three outcomes in
       `PARITY-CONTRACT.md`
-- [ ] 4.2 Add the property harness (`proptest`, explicit seed) over a generator of valid
+- [x] 4.2 Add the property harness (`proptest`, explicit seed) over a generator of valid
       programs: operand forms, expression nesting, conditional depth, macro nesting; verify a
       seeded run compares both implementations and a planted divergence is shrunk and reported
 - [ ] 4.3 Add corpus entries for every difference found in 4.1 and 4.2, each observed failing

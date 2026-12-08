@@ -4,6 +4,9 @@
 //! here, in one reviewed place.
 
 #![forbid(unsafe_code)]
+// Shared by the conformance, differential and property binaries; each uses a
+// different subset.
+#![allow(dead_code, reason = "each test binary uses a subset of the harness")]
 
 use std::fs;
 use std::path::Path;
