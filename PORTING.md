@@ -83,7 +83,8 @@ Improvements found while porting. None ships before parity is proven.
 
 | Follow-up | Found in |
 | --------- | -------- |
-| —         | —        |
+| Confirm the oracle's shift-count masking on Linux x86_64/aarch64 with a real oracle run (the recorded expectations were produced on macOS arm64) | 4.4 |
+| Compare macOS, Linux x86_64 and Linux aarch64 artifact bytes directly once the CI matrix has run; the shared recorded corpus already makes this a byte gate | 4.4 |
 
 ## Verification
 
@@ -99,3 +100,6 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 4.1  | `PASM_ORACLE=/tmp/pasm-oracle/pasm.mac cargo test --test differential` | Pass — 99 inputs compared, 0 with differences |
 | 4.2  | `PASM_ORACLE=… cargo test --test property` | Pass — 40 seeded generated programs, 0 differences; a planted `.bin` byte-order flip failed and proptest reported the shrunk program |
 | 4.3  | Corpus additions | None — 4.1 and 4.2 found no difference to pin |
+| 4.4  | `cargo test --test conformance repeated_runs_are_byte_identical` | Pass — 99 entries run twice, identical streams and files |
+| 4.4  | Linux x86_64 / aarch64 | Not run locally; the CI matrix (5.1) runs the byte-gated corpus on both |
+| 4.4  | Oracle shift mask on Linux | Pending a Linux oracle run; see Follow-ups |

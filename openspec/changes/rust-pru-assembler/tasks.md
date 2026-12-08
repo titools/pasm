@@ -162,7 +162,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       seeded run compares both implementations and a planted divergence is shrunk and reported
 - [x] 4.3 Add corpus entries for every difference found in 4.1 and 4.2, each observed failing
       before the fix; verify no entry is quarantined without a contract row
-- [ ] 4.4 Verify determinism: run the binary twice on every entry and compare all outputs; run
+- [x] 4.4 Verify determinism: run the binary twice on every entry and compare all outputs; run
       on Linux x86_64 and Linux aarch64 and compare against the macOS artifacts; confirm the
       oracle masks shift counts to 5 bits on both Linux targets; verify byte-identical results
 - [ ] 4.5 Review the ported code with `rust-code-review` and resolve every blocking finding;

@@ -56,3 +56,40 @@ fn corpus_matches_oracle_expectations() {
         "the manifest listed no entries: nothing was compared"
     );
 }
+
+/// Determinism: the same input and flags produce the same streams and files on
+/// every run. The cross-platform half is exercised by CI on Linux and macOS.
+#[test]
+fn repeated_runs_are_byte_identical() {
+    let manifest = common::read_manifest();
+    let pasm_exe = env!("CARGO_BIN_EXE_pasm");
+
+    for entry in &manifest.entry {
+        let entry_dir = Path::new(common::CORPUS_DIR).join(&entry.name);
+        let first = run_once(pasm_exe, &entry_dir, entry);
+        let second = run_once(pasm_exe, &entry_dir, entry);
+        assert_eq!(
+            first.stdout, second.stdout,
+            "{}: stdout differs",
+            entry.name
+        );
+        assert_eq!(
+            first.stderr, second.stderr,
+            "{}: stderr differs",
+            entry.name
+        );
+        assert_eq!(
+            first.exit_code, second.exit_code,
+            "{}: exit code differs",
+            entry.name
+        );
+        assert_eq!(first.files, second.files, "{}: files differ", entry.name);
+    }
+}
+
+/// One fresh run of `entry` through the port.
+fn run_once(exe: &str, entry_dir: &Path, entry: &common::Entry) -> common::RunOutput {
+    let run_dir = tempfile::tempdir().unwrap_or_else(|e| panic!("temp dir: {e}"));
+    common::stage_sources(entry_dir, entry, run_dir.path());
+    common::run_process(exe, &entry.args, run_dir.path())
+}
