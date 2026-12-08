@@ -18,8 +18,8 @@ The bar is exact compatibility, not "close enough": for every corpus entry, ever
 the exit code, the file set and the pinned console lines (banner, `Pass N :` summary,
 writing line) MUST be byte-identical to what pasm 0.87 produces, except where TI's
 documentation says otherwise. Console **diagnostic text** is no longer gated byte-for-byte —
-the owner relaxed it on 2026-12-08 (see the contract's change log); the follow-up work is
-planned in the `diagnostics-rework` change. The definition of done is
+the owner relaxed it on 2026-08-12 and `diagnostics-rework` implemented the new gating; the
+diagnostics are owned by pasm and rendered rustc-style. The definition of done is
 [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md).
 
 The motivating consumer is the PB2 scan-engine firmware, which is assembled with the original
@@ -29,15 +29,18 @@ pasm 0.87 binary today.
 
 Implementation is complete and the first change is archived.
 
-- The second change,
-  [`diagnostics-rework`](openspec/changes/archive/2026-12-08-diagnostics-rework/), is
-  implemented and archived: rustc-style diagnostics (`ariadne`, line spans, one format),
-  console gating reduced to artifacts/exit/file set, oracle harnesses removed, style sweeps
-  (`as` casts, merged imports, `rstest`), lazy I/O, `tests/ui/`.
+- Seven changes are implemented and archived: the port itself, then
+  [`diagnostics-rework`](openspec/changes/archive/2026-12-08-diagnostics-rework/),
+  `elf-output`, `lexer-rework`, `clpru-dialect`, `academy-corpus`, `clpru-include-bss` and
+  [`clpru-conditional`](openspec/changes/archive/2026-12-08-clpru-conditional/) — rustc-style
+  diagnostics, ELF objects (`-e`), the logos tokenizer, the TI `clpru` dialect with
+  conditional assembly, and the academy corpus. Console gating is reduced to
+  artifacts/exit/file set; oracle harnesses are removed; `tests/ui/` pins every diagnostic.
 - All 39 tasks in
   [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md) are done; the
   99-entry recorded corpus passes byte for byte through the binary (artifacts, exit codes,
-  file sets), and `cargo test` passes with no TI toolchain installed.
+  file sets), the open-pru academy labs assemble cleanly, and `cargo test` passes with no TI
+  toolchain installed.
 - `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
 - The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
   [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
@@ -389,17 +392,17 @@ with versions and rationale, is in
 
 ## Roadmap
 
-Planned after `diagnostics-rework`, each as its own OpenSpec change (see `README.md` for the
-user-facing view):
+All four planned changes landed in 0.2 (`elf-output`, `lexer-rework`, `clpru-dialect`,
+`academy-corpus`), plus the follow-ups `clpru-include-bss` and `clpru-conditional` (clpru
+conditional assembly: `.if`/`$defined`/comparisons, `name .macro params`, `?` labels, the
+limits the TI `icss_*.inc` macros need). The remaining ideas, none scheduled:
 
-| Change           | What                                                                                                         | Notes                                                                                                                                                                                   |
-| ---------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `elf-output`     | Write ELF objects (`EM_TI_PRU`) alongside the existing artifacts                                             | New capability; verify the machine number against the ELF registry before implementing (believed 164, not 144); `object` crate or a ~150-line hand-rolled writer, decided in the change |
-| `lexer-rework`   | Replace the byte scanners with a `logos` token stream and token-granular spans                               | Candidate, only after diagnostics land; acceptance of valid programs is pinned by the corpus, malformed-input diagnostics may shift                                                     |
-| `clpru-dialect`  | Accept the TI `clpru` assembly dialect (directives, syntax per the PRU Assembly Language Tools User's Guide) | New capability behind the existing sources; the pasm dialect stays the default; scope decided in the change                                                                             |
-| `academy-corpus` | Vendor the open-pru academy sample programs into `tests/fixtures/academy/` as extra corpus entries           | Check the samples' licence before copying; expectations recorded from our own binary (determinism gate) plus, where both exist, the oracle's artifacts                                  |
-| —                | `lasso` (name interning)                                                                                     | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing                                            |
-| —                | Lazy IO                                                                                                      | Part of `diagnostics-rework`: stream source reads and artifact writes instead of buffering whole files                                                                                  |
+| Change | What                                                   | Notes                                                                                                                                        |
+| ------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| —      | Token-view rewrite of the deep operand parsers         | The lexer-rework candidate that only landed at the line level; recorded in README as a follow-up                                             |
+| —      | clpru `.var`/`.eval`, `$symcmp`/`$symlen`, `&&`/`｜｜` | Out of scope for `clpru-conditional`: the vendored files do not use them                                                                     |
+| —      | Richer symbol model for the ELF object                 | Recorded in README                                                                                                                           |
+| —      | `lasso` (name interning)                               | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing |
 
 `proptest` stays: extend the generators whenever behaviour changes (the byte-soup fuzzer is
 part of `diagnostics-rework`).
