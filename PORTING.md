@@ -106,3 +106,4 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 4.4  | Linux x86_64 / aarch64 | Not run locally; the CI matrix (5.1) runs the byte-gated corpus on both |
 | 4.4  | Oracle shift mask on Linux | Pending a Linux oracle run; see Follow-ups |
 | 4.5  | `rust-code-review` (standards + spec passes) | Approve — 0 blocking; 2 panic-safety findings fixed (`encode::term`, `argv[1..]`); API-surface notes go to Follow-ups |
+| 4.6  | `cargo audit` (0.23.0), `cargo tree -d` | Pass — 61 crates, 0 advisories, exit 0; no duplicates; licences permissive |

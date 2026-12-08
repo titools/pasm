@@ -110,6 +110,27 @@ about 150 lines and every message is written byte for byte from the oracle's
 | `walkdir`, `glob`     | the conformance manifest lists entries explicitly; `std::fs` is enough                                                       |
 | `insta`, `snapbox`    | conformance is a byte-compare against committed oracle artifacts                                                             |
 
+## Supply chain
+
+Audited on 2026-12-08 with `cargo-audit 0.23.0` against the RustSec advisory
+database: **61 crates scanned, 0 advisories, exit 0**. `cargo tree -d` prints
+nothing — no crate appears in two semver-incompatible versions. The manifest
+uses caret requirements only (no exact pins, no wildcards), and `Cargo.lock`
+is committed.
+
+Licences in the resolved tree are permissive: MIT, Apache-2.0, the
+`MIT OR Apache-2.0` dual form, `Apache-2.0 WITH LLVM-exception`, Unicode-3.0
+(for `unicode-ident`) and Unlicense/MIT (for `memchr`). `r-efi` offers
+`LGPL-2.1-or-later` as one of three alternatives; the permissive options are
+the ones that apply. No crate has missing licence metadata. The package itself
+is MIT (`license = "MIT"`).
+
+`cargo-deny` is not adopted: this is a single-package repository with no ban
+list, no duplicate to keep out and no multi-source policy, so there is no
+`deny.toml` to justify. `cargo audit` runs on dependency changes and on a
+schedule in CI (task 5.1); `cargo deny check` would replace it only if a
+policy file is later needed.
+
 ## Keeping versions current
 
 ```sh

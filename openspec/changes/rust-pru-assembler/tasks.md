@@ -167,7 +167,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       oracle masks shift counts to 5 bits on both Linux targets; verify byte-identical results
 - [x] 4.5 Review the ported code with `rust-code-review` and resolve every blocking finding;
       verify the report leads with a verdict
-- [ ] 4.6 Run `rust-supply-chain` over the dependency tree and record the result in
+- [x] 4.6 Run `rust-supply-chain` over the dependency tree and record the result in
       `dependencies.md`; verify no dependency has an unresolved advisory
 
 ## 5. Cut over
