@@ -1,11 +1,10 @@
-//! Records the conformance corpus: runs the reference assembler (pasm 0.87)
-//! manifest entry in a fresh directory and stores stdout, stderr, the exit code
-//! and every produced file under `tests/fixtures/corpus/<name>/expected/`.
+//! Records the conformance corpus expectations: runs the reference assembler
+//! (pasm 0.87) over every manifest entry in a fresh directory and stores
+//! stdout, stderr, the exit code and every produced file under
+//! `tests/fixtures/corpus/<name>/expected/`.
 //!
-//! over every corpus entry and writes the expected artifacts next to it.
 //! The reference binary is never rebuilt here and never committed. Point
-//! `PASM_ORACLE` points at the reference build (see
-//! `macbuild`), e.g.:
+//! `PASM_ORACLE` at the reference build, e.g.:
 //!
 //! ```sh
 //! PASM_ORACLE=/path/to/pasm.mac cargo run --example record
@@ -75,9 +74,6 @@ struct RunOutput {
     exit_code: i32,
     files: Vec<(PathBuf, Vec<u8>)>,
 }
-
-// A maintainer tool, not a test: it prints its progress and installs no
-// subscriber, so the printing lints are expected on the whole file.
 
 // A maintainer tool, not a test: it prints its progress and installs no
 // subscriber, so the printing lints are expected on the whole file.
