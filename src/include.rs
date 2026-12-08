@@ -399,6 +399,7 @@ pub fn resolve_source(
 mod tests {
     use super::*;
     use crate::diag::Level;
+    use rstest::rstest;
 
     fn spec_quoted() -> IncludeSpec {
         IncludeSpec::Quoted {
@@ -475,24 +476,17 @@ mod tests {
         assert_eq!(spec.path(), "b:c.p");
     }
 
+    #[rstest]
+    #[case::not_quoted(b"x.p".as_slice(), r#"Expected " or < after #include"#)]
+    #[case::empty(b"", r#"Expected " or < after #include"#)]
+    #[case::null_name(br#""""#, "Null filename in #include")]
+    #[case::trailing_text(br#""s.p" extra"#, "Expected EOL after '/s.p'")]
+    fn include_operand_errors(#[case] after: &[u8], #[case] message: &str) {
+        assert_eq!(parse(after, ""), Err(message.to_owned()));
+    }
+
     #[test]
-    fn operand_errors_match_the_oracle() {
-        assert_eq!(
-            parse(b"x.p", ""),
-            Err(r#"Expected " or < after #include"#.to_owned())
-        );
-        assert_eq!(
-            parse(b"", ""),
-            Err(r#"Expected " or < after #include"#.to_owned())
-        );
-        assert_eq!(
-            parse(br#""""#, ""),
-            Err("Null filename in #include".to_owned())
-        );
-        assert_eq!(
-            parse(br#""s.p" extra"#, ""),
-            Err("Expected EOL after '/s.p'".to_owned())
-        );
+    fn include_operand_too_long_matches_the_oracle() {
         let long = "a".repeat(255);
         assert_eq!(
             parse(format!(r#""{long}""#).as_bytes(), ""),

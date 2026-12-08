@@ -23,18 +23,18 @@ and then passing. Commands run with a timeout, always.
       `[lints.clippy]`; sweep numeric `from`/`try_from` conversions in `src/` to `as`.
       …and verify: `cargo clippy --all-targets --all-features` clean and
       `grep -rnE "(try_)?from\(" src/ | grep -v tests` shows no numeric conversions.
-- [ ] 2.2 Import style: types imported by name, functions called through their module;
+- [x] 2.2 Import style: types imported by name, functions called through their module;
       trait imports as `as _`; groups std → external → crate/super separated by blank
       lines, same order in tests. …and verify: no `use crate::<mod>::<fn>;` single-function
       imports remain in `src/`, and `cargo fmt --check` passes.
-- [ ] 2.3 Remove redundant type annotations the compiler infers; annotate public
+- [x] 2.3 Remove redundant type annotations the compiler infers; annotate public
       signatures and inference-boundary spots only. …and verify: clippy clean and a spot
       check of touched files.
-- [ ] 2.4 Magic numbers: named, documented constants for `ERROR_CAP` (25), default return
+- [x] 2.4 Magic numbers: named, documented constants for `ERROR_CAP` (25), default return
       register (30), the V0 legacy word, the open-file warning threshold and any other
       domain literals. …and verify: `grep -rn ">= 25\|== 25" src/` is empty and the new
       consts carry docs.
-- [ ] 2.5 Add `rstest` and convert the case-table tests where `#[case]` beats a hand loop
+- [x] 2.5 Add `rstest` and convert the case-table tests where `#[case]` beats a hand loop
       (operand tables, parser error cases, CLI parser cases). …and verify: the converted
       tests pass and `rstest` appears in `Cargo.toml` dev-dependencies.
 

@@ -15,14 +15,17 @@
 use std::fs;
 
 use crate::diag::{Diagnostics, Level, Location};
-use crate::dot::{DotEnv, DotRequest, DotResult, DotState, dot_command};
-use crate::encode::{OpEnv, process_op};
+use crate::dot;
+use crate::dot::{DotEnv, DotRequest, DotResult, DotState};
+use crate::encode;
+use crate::encode::OpEnv;
 use crate::expr::Endianness;
 use crate::include::{IncludeSpec, SourceFile};
 use crate::r#macro::{BodyOutcome, Macros};
 use crate::preprocess::{Directive, Preprocessor};
 use crate::source::{GetLine, RAW_SOURCE_MAX, SourceReader};
-use crate::srcline::{SRC_FLG_DOTCMD1, SRC_FLG_LABEL, parse_source_line};
+use crate::srcline;
+use crate::srcline::{SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
 use crate::structs::{NameFlags, Structs};
 
 /// `MAX_SOURCE_LINE` (`pasm.c` 758).
@@ -33,6 +36,13 @@ pub const MAX_PROGRAM: usize = 16384;
 const SOURCEFILE_MAX: usize = 64;
 /// The open-file cap (`InitSourceFile`, pasmpp.c 154–158).
 const OPEN_FILES_MAX: usize = 15;
+/// The default return register (`DEFAULT_RETREGVAL`, pasm.h 147).
+pub const DEFAULT_RET_REG_VALUE: u32 = 30;
+/// The V0 default-origin filler: `JMP #0x9` (`ValidateOffset`, pasm.c 1270).
+const V0_LEGACY_WORD: u32 = 0x2100_0900;
+/// The open-file count that warns about `#include` recursion (`pasmpp.c` 174).
+const OPEN_FILES_WARN: usize = 10;
+
 /// Labels of 64+ bytes are rejected — the "Not reproduced" row for the
 /// `.dbg` writer's `char[64]` (`PARITY-CONTRACT.md`): the oracle hangs on
 /// them with `-d`, and the owner's decision is to reject them always.
@@ -352,7 +362,7 @@ impl Assembler {
                     "Using default code origin of 8".to_owned(),
                 );
             } else {
-                let opcode = 0x2100_0900u32;
+                let opcode = V0_LEGACY_WORD;
                 if self.config.listing && pass == 2 {
                     let line = format!(
                         "{}({:5}) : 0x{:04x} = 0x{:08x} :     JMP      #0x9 // Legacy Mode\n",
@@ -603,7 +613,7 @@ impl Assembler {
             self.sources.len() - 1
         };
         self.open_files += 1;
-        if self.open_files > 10 {
+        if self.open_files > OPEN_FILES_WARN {
             self.diags.report(
                 pass,
                 Level::Warn1,
@@ -664,7 +674,8 @@ impl Assembler {
         // location, like the C's `goto REPEAT`.
         let mut src = src.to_vec();
         loop {
-            let Some(sl) = parse_source_line(&src, self.pass, location, &mut self.diags) else {
+            let Some(sl) = srcline::parse_source_line(&src, self.pass, location, &mut self.diags)
+            else {
                 return false;
             };
 
@@ -732,7 +743,7 @@ impl Assembler {
                         lookup: &lookup,
                         source_name: location.file.as_str(),
                     };
-                    dot_command(&mut self.dot, &env, &terms, location, &mut self.diags)
+                    dot::dot_command(&mut self.dot, &env, &terms, location, &mut self.diags)
                 };
                 match result {
                     DotResult::Failed => return false,
@@ -777,7 +788,7 @@ impl Assembler {
             lookup: &lookup,
         };
         let mut words = Vec::new();
-        if process_op(&env, terms, location, &mut self.diags, &mut |word| {
+        if encode::process_op(&env, terms, location, &mut self.diags, &mut |word| {
             words.push(word);
         }) {
             Ok(words)
@@ -1022,7 +1033,7 @@ impl Assembler {
             self.dot.code_offset = -1;
             self.dot.entry_point = -1;
             self.dot.have_entry = false;
-            self.dot.ret_reg_value = 30;
+            self.dot.ret_reg_value = DEFAULT_RET_REG_VALUE;
             self.dot.ret_reg_field = crate::isa::Field::W0;
             self.dot.ret_reg_set = false;
             // The PP/DOT tables are rebuilt; command-line equates re-created.

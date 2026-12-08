@@ -415,6 +415,7 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rstest::rstest;
 
     fn args(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| (*item).to_owned()).collect()
@@ -440,10 +441,13 @@ mod tests {
         assert_eq!(parsed.options.include_dirs, vec![PathBuf::from("=dir")]);
     }
 
-    #[test]
-    fn a_two_digit_core_version_reports_the_second_digit() {
-        let error = parse(&args(&["-V34", "m.p"])).unwrap_err();
-        assert_eq!(framed_message(&error), b"\nUnknown flag '4'\n\n");
+    #[rstest]
+    #[case::two_digit_version(&["-V34", "m.p"], &b"\nUnknown flag '4'\n\n"[..])]
+    #[case::no_help(&["-h", "m.p"], &b"\nUnknown flag 'h'\n\n"[..])]
+    #[case::no_long_options(&["--help", "m.p"], &b"\nUnknown flag '-'\n\n"[..])]
+    fn flag_errors_carry_the_framed_message(#[case] argv: &[&str], #[case] message: &[u8]) {
+        let error = parse(&args(argv)).unwrap_err();
+        assert_eq!(framed_message(&error), message);
     }
 
     #[test]
@@ -451,18 +455,6 @@ mod tests {
         let parsed = parse(&args(&["-V3b", "m.p"])).unwrap();
         assert_eq!(parsed.options.core, CoreVersion::V3);
         assert!(parsed.options.outputs.binary);
-    }
-
-    #[test]
-    fn no_help_and_no_long_options() {
-        assert_eq!(
-            framed_message(&parse(&args(&["-h", "m.p"])).unwrap_err()),
-            b"\nUnknown flag 'h'\n\n"
-        );
-        assert_eq!(
-            framed_message(&parse(&args(&["--help", "m.p"])).unwrap_err()),
-            b"\nUnknown flag '-'\n\n"
-        );
     }
 
     #[test]

@@ -144,6 +144,10 @@ impl Diagnostic {
     }
 }
 
+/// The error count that makes the next source line abort the pass
+/// (`ProcessSourceFile`, pasm.c 764).
+pub const ERROR_CAP: u32 = 25;
+
 /// The accumulator behind the passes: keeps every diagnostic and the cumulative
 /// `Errors` / `Warnings` counters. `fatal` is not a counter — it is the flag
 /// the engine reads to stop.
@@ -205,9 +209,9 @@ impl Diagnostics {
         self.errors += 1;
     }
 
-    /// The `"Aborting..."` condition: a fatal error, or 25+ errors.
+    /// The `"Aborting..."` condition: a fatal error, or `ERROR_CAP`+ errors.
     pub fn must_abort(&self) -> bool {
-        self.fatal || self.errors >= 25
+        self.fatal || self.errors >= ERROR_CAP
     }
 
     /// Cumulative error count (both passes).

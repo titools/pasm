@@ -15,10 +15,9 @@
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
+use crate::isa;
 use crate::isa::DOT_CMDS;
 use crate::isa::Field;
-use crate::isa::check_token_type;
-use crate::isa::get_register;
 
 /// The per-command environment: the globals `DotCommand` reads.
 #[expect(
@@ -422,7 +421,7 @@ pub fn dot_command(
                 _ => 1,
             };
             let name = term(terms, 1);
-            let is_reserved = !check_token_type(&name).is_unreserved();
+            let is_reserved = !isa::check_token_type(&name).is_unreserved();
             DotResult::Request(DotRequest::StructAddElement {
                 name,
                 size,
@@ -467,7 +466,8 @@ pub fn dot_command(
                     "Can not use .setcallreg after code generation".to_owned(),
                 );
             }
-            let Some(arg) = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags)
+            let Some(arg) =
+                isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags)
             else {
                 return DotResult::Failed;
             };

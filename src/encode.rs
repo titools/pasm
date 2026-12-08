@@ -14,20 +14,12 @@
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
+use crate::isa;
 use crate::isa::ArgType;
 use crate::isa::Field;
 use crate::isa::OP_ADD;
 use crate::isa::PruArg;
 use crate::isa::TokenType;
-use crate::isa::check_opcode;
-use crate::isa::check_token_type;
-use crate::isa::get_constant;
-use crate::isa::get_im_value;
-use crate::isa::get_jmp_offset;
-use crate::isa::get_loop_offset;
-use crate::isa::get_r0offset;
-use crate::isa::get_register;
-use crate::isa::offset2_reg;
 
 /// `OP_LSL` (`pru_ins.h` 105): shift immediate 0–31 per the guide (D1).
 const OP_LSL: usize = 5;
@@ -137,7 +129,7 @@ pub fn process_op(
     diags: &mut Diagnostics,
     emit: &mut dyn FnMut(u32),
 ) -> bool {
-    let op = check_opcode(&term(terms, 0));
+    let op = isa::check_opcode(&term(terms, 0));
     if op == 0 {
         fail(diags, env.pass, location, "Invalid opcode".to_owned());
         return false;
@@ -214,11 +206,19 @@ pub fn process_op(
                 }
             } else if term_cnt == 2 {
                 // "OPCODE Rdst.Tnn"
-                inst[0] =
-                    match get_register(&term(terms, 1), 1, true, 0, env.core, pass, loc, diags) {
-                        Some(arg) => arg,
-                        None => return false,
-                    };
+                inst[0] = match isa::get_register(
+                    &term(terms, 1),
+                    1,
+                    true,
+                    0,
+                    env.core,
+                    pass,
+                    loc,
+                    diags,
+                ) {
+                    Some(arg) => arg,
+                    None => return false,
+                };
                 if inst[0].ty != ArgType::RegisterBit {
                     fail(
                         diags,
@@ -239,20 +239,35 @@ pub fn process_op(
                 };
             } else {
                 // "OPCODE Rdst, Rsrc.Tnn" and "OPCODE Rdst, OP(255)".
-                inst[0] =
-                    match get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags) {
+                inst[0] = match isa::get_register(
+                    &term(terms, 1),
+                    1,
+                    false,
+                    0,
+                    env.core,
+                    pass,
+                    loc,
+                    diags,
+                ) {
+                    Some(arg) => arg,
+                    None => return false,
+                };
+                if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                    inst[1] = match isa::get_register(
+                        &term(terms, 2),
+                        2,
+                        true,
+                        0,
+                        env.core,
+                        pass,
+                        loc,
+                        diags,
+                    ) {
                         Some(arg) => arg,
                         None => return false,
                     };
-                if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                    inst[1] =
-                        match get_register(&term(terms, 2), 2, true, 0, env.core, pass, loc, diags)
-                        {
-                            Some(arg) => arg,
-                            None => return false,
-                        };
                 } else {
-                    inst[1] = match get_im_value(
+                    inst[1] = match isa::get_im_value(
                         &term(terms, 2),
                         2,
                         0,
@@ -291,9 +306,9 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
             let Some(dst) = dst else { return false };
-            let imm = get_im_value(
+            let imm = isa::get_im_value(
                 &term(terms, 2),
                 2,
                 0,
@@ -315,15 +330,16 @@ pub fn process_op(
                 return false;
             }
             // If the second term is not reg, treat similar to LDI.
-            if !check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            if !isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let dst =
+                    isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
                 let Some(dst) = dst else { return false };
                 let max = match dst.field {
                     Field::B0 | Field::B1 | Field::B2 | Field::B3 => 255,
                     Field::W0 | Field::W1 | Field::W2 => 65535,
                     Field::Full => u32::MAX,
                 };
-                let imm = get_im_value(
+                let imm = isa::get_im_value(
                     &term(terms, 2),
                     2,
                     0,
@@ -350,9 +366,9 @@ pub fn process_op(
                 return true;
             }
             // Register to register: code as an AND.
-            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
             let Some(dst) = dst else { return false };
-            let src = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            let src = isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
             let Some(src) = src else { return false };
             inst[0] = dst;
             inst[1] = src;
@@ -374,10 +390,11 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            inst[0] = match get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags) {
-                Some(arg) => arg,
-                None => return false,
-            };
+            inst[0] =
+                match isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags) {
+                    Some(arg) => arg,
+                    None => return false,
+                };
             if inst[0].field != Field::Full {
                 fail(
                     diags,
@@ -389,14 +406,22 @@ pub fn process_op(
             }
             // SCAN copies R0 to R1.
             inst[1] = inst[0];
-            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                inst[2] =
-                    match get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags) {
-                        Some(arg) => arg,
-                        None => return false,
-                    };
+            if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                inst[2] = match isa::get_register(
+                    &term(terms, 2),
+                    2,
+                    false,
+                    0,
+                    env.core,
+                    pass,
+                    loc,
+                    diags,
+                ) {
+                    Some(arg) => arg,
+                    None => return false,
+                };
             } else {
-                inst[2] = match get_im_value(
+                inst[2] = match isa::get_im_value(
                     &term(terms, 2),
                     2,
                     0,
@@ -447,7 +472,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 1 operand".to_owned());
                 return false;
             }
-            let imm = get_im_value(
+            let imm = isa::get_im_value(
                 &term(terms, 1),
                 1,
                 0,
@@ -510,7 +535,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 3 operands".to_owned());
                 return false;
             }
-            let id = get_im_value(
+            let id = isa::get_im_value(
                 &term(terms, 1),
                 1,
                 0,
@@ -523,8 +548,9 @@ pub fn process_op(
             );
             let Some(id) = id else { return false };
             inst[0] = id;
-            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let arg =
+                    isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
                 let Some(arg) = arg else { return false };
                 if arg.value == 31 {
                     fail(diags, pass, loc, "Operand 2 R31 is illegal".to_owned());
@@ -532,7 +558,7 @@ pub fn process_op(
                 }
                 inst[1] = arg;
             } else {
-                let arg = get_im_value(
+                let arg = isa::get_im_value(
                     &term(terms, 2),
                     2,
                     0,
@@ -546,12 +572,12 @@ pub fn process_op(
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             }
-            if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-                let arg = get_r0offset(&term(terms, 3), 3, pass, loc, diags);
+            if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+                let arg = isa::get_r0offset(&term(terms, 3), 3, pass, loc, diags);
                 let Some(arg) = arg else { return false };
                 inst[2] = arg;
             } else {
-                let arg = get_im_value(
+                let arg = isa::get_im_value(
                     &term(terms, 3),
                     3,
                     1,
@@ -599,9 +625,9 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
             let Some(dst) = dst else { return false };
-            let imm = get_im_value(
+            let imm = isa::get_im_value(
                 &term(terms, 2),
                 2,
                 0,
@@ -631,10 +657,10 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 or 3 operands".to_owned());
                 return false;
             }
-            let src = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let src = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
             let Some(src) = src else { return false };
             inst[0] = src;
-            let imm = get_im_value(
+            let imm = isa::get_im_value(
                 &term(terms, 2),
                 2,
                 0,
@@ -648,13 +674,13 @@ pub fn process_op(
             let Some(imm) = imm else { return false };
             inst[1] = imm;
             if term_cnt == 4 {
-                if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+                if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
                     let arg =
-                        get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+                        isa::get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
                     let Some(arg) = arg else { return false };
                     inst[2] = arg;
                 } else {
-                    let arg = get_im_value(
+                    let arg = isa::get_im_value(
                         &term(terms, 3),
                         3,
                         0,
@@ -693,15 +719,16 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let dst = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
             let Some(dst) = dst else { return false };
             inst[0] = dst;
-            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let arg =
+                    isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             } else {
-                let arg = get_im_value(
+                let arg = isa::get_im_value(
                     &term(terms, 2),
                     2,
                     0,
@@ -738,12 +765,13 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 1 operand".to_owned());
                 return false;
             }
-            if check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
-                let arg = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
+                let arg =
+                    isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             } else {
-                let arg = get_im_value(
+                let arg = isa::get_im_value(
                     &term(terms, 1),
                     1,
                     0,
@@ -789,7 +817,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let off = get_loop_offset(
+            let off = isa::get_loop_offset(
                 &term(terms, 1),
                 1,
                 env.code_offset,
@@ -801,12 +829,13 @@ pub fn process_op(
             );
             let Some(off) = off else { return false };
             inst[0] = off;
-            if check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
+                let arg =
+                    isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             } else {
-                let arg = get_im_value(
+                let arg = isa::get_im_value(
                     &term(terms, 2),
                     2,
                     0,
@@ -847,7 +876,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 3 operands".to_owned());
                 return false;
             }
-            let off = get_jmp_offset(
+            let off = isa::get_jmp_offset(
                 &term(terms, 1),
                 1,
                 env.code_offset,
@@ -859,15 +888,16 @@ pub fn process_op(
             );
             let Some(off) = off else { return false };
             inst[0] = off;
-            let left = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            let left = isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
             let Some(left) = left else { return false };
             inst[1] = left;
-            if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-                let arg = get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+            if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+                let arg =
+                    isa::get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
                 let Some(arg) = arg else { return false };
                 inst[2] = arg;
             } else {
-                let arg = get_im_value(
+                let arg = isa::get_im_value(
                     &term(terms, 3),
                     3,
                     0,
@@ -890,7 +920,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 1 operand".to_owned());
                 return false;
             }
-            let off = get_jmp_offset(
+            let off = isa::get_jmp_offset(
                 &term(terms, 1),
                 1,
                 env.code_offset,
@@ -920,7 +950,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 to 3 operands".to_owned());
                 return false;
             }
-            let off = get_jmp_offset(
+            let off = isa::get_jmp_offset(
                 &term(terms, 1),
                 1,
                 env.code_offset,
@@ -932,7 +962,7 @@ pub fn process_op(
             );
             let Some(off) = off else { return false };
             inst[0] = off;
-            let test = get_register(&term(terms, 2), 2, true, 0, env.core, pass, loc, diags);
+            let test = isa::get_register(&term(terms, 2), 2, true, 0, env.core, pass, loc, diags);
             let Some(test) = test else { return false };
             inst[1] = test;
             if !bittest_tail(env, terms, term_cnt, &mut inst, loc, diags, 3) {
@@ -959,7 +989,7 @@ pub fn process_op(
                 field: Field::B0,
                 bit: None,
             };
-            let test = get_register(&term(terms, 1), 1, true, 0, env.core, pass, loc, diags);
+            let test = isa::get_register(&term(terms, 1), 1, true, 0, env.core, pass, loc, diags);
             let Some(test) = test else { return false };
             inst[1] = test;
             if !bittest_tail(env, terms, term_cnt, &mut inst, loc, diags, 2) {
@@ -982,7 +1012,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let start = get_im_value(
+            let start = isa::get_im_value(
                 &term(terms, 1),
                 1,
                 0,
@@ -994,7 +1024,7 @@ pub fn process_op(
                 env.endianness,
             );
             let Some(start) = start else { return false };
-            let len = get_im_value(
+            let len = isa::get_im_value(
                 &term(terms, 2),
                 2,
                 0,
@@ -1043,7 +1073,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let start = get_im_value(
+            let start = isa::get_im_value(
                 &term(terms, 1),
                 1,
                 0,
@@ -1055,7 +1085,7 @@ pub fn process_op(
                 env.endianness,
             );
             let Some(start) = start else { return false };
-            let len = get_im_value(
+            let len = isa::get_im_value(
                 &term(terms, 2),
                 2,
                 0,
@@ -1121,19 +1151,20 @@ fn parse_arithmetic(
     loc: &Location,
     diags: &mut Diagnostics,
 ) -> bool {
-    let dst = get_register(&term(terms, 1), 1, false, 0, env.core, env.pass, loc, diags);
+    let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, env.pass, loc, diags);
     let Some(dst) = dst else { return false };
     inst[0] = dst;
-    let src = get_register(&term(terms, 2), 2, false, 0, env.core, env.pass, loc, diags);
+    let src = isa::get_register(&term(terms, 2), 2, false, 0, env.core, env.pass, loc, diags);
     let Some(src) = src else { return false };
     inst[1] = src;
     if term_cnt == 4 {
-        if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-            let arg = get_register(&term(terms, 3), 3, false, 0, env.core, env.pass, loc, diags);
+        if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+            let arg =
+                isa::get_register(&term(terms, 3), 3, false, 0, env.core, env.pass, loc, diags);
             let Some(arg) = arg else { return false };
             inst[2] = arg;
         } else {
-            let arg = get_im_value(
+            let arg = isa::get_im_value(
                 &term(terms, 3),
                 3,
                 0,
@@ -1239,11 +1270,11 @@ fn code_mvi(
     let mut simple = true;
     for i in 1..=2usize {
         // Params must be a register in this version.
-        let argtype = check_token_type(&term(terms, i));
+        let argtype = isa::check_token_type(&term(terms, i));
         if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
             // `*&addr`: an immediate register-file address.
             let num = i as u32; // i is the 1..=2 loop counter
-            let addr = get_im_value(
+            let addr = isa::get_im_value(
                 &term(terms, i)[1..],
                 num,
                 0,
@@ -1255,12 +1286,12 @@ fn code_mvi(
                 env.endianness,
             );
             let Some(addr) = addr else { return false };
-            let arg = offset2_reg(num, addr.value, size, env.endianness, pass, loc, diags);
+            let arg = isa::offset2_reg(num, addr.value, size, env.endianness, pass, loc, diags);
             let Some(arg) = arg else { return false };
             inst[i - 1] = arg;
         } else if argtype.bits() == TokenType::REG_BASE.bits() {
             let num = i as u32; // i is the 1..=2 loop counter
-            let arg = get_register(&term(terms, i), num, false, 0, env.core, pass, loc, diags);
+            let arg = isa::get_register(&term(terms, i), num, false, 0, env.core, pass, loc, diags);
             let Some(arg) = arg else { return false };
             inst[i - 1] = arg;
         } else {
@@ -1298,7 +1329,7 @@ fn code_mvi(
         return false;
     }
     let mut itype = 0u32;
-    let argtype = check_token_type(&term(terms, 1));
+    let argtype = isa::check_token_type(&term(terms, 1));
     let mut term_c = 0u8;
     let mut idx = 0usize;
     if argtype.contains(TokenType::REG_PTR) && !argtype.contains(TokenType::REG_ADDR) {
@@ -1313,7 +1344,7 @@ fn code_mvi(
         }
     }
     if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
-        let addr = get_im_value(
+        let addr = isa::get_im_value(
             &term(terms, 1)[1..],
             1,
             0,
@@ -1325,11 +1356,11 @@ fn code_mvi(
             env.endianness,
         );
         let Some(addr) = addr else { return false };
-        let arg = offset2_reg(1, addr.value, size, env.endianness, pass, loc, diags);
+        let arg = isa::offset2_reg(1, addr.value, size, env.endianness, pass, loc, diags);
         let Some(arg) = arg else { return false };
         inst[0] = arg;
     } else {
-        let arg = get_register(
+        let arg = isa::get_register(
             &term(terms, 1)[idx..],
             1,
             false,
@@ -1343,7 +1374,7 @@ fn code_mvi(
         inst[0] = arg;
     }
 
-    let argtype = check_token_type(&term(terms, 2));
+    let argtype = isa::check_token_type(&term(terms, 2));
     term_c = 0;
     idx = 0;
     if argtype.contains(TokenType::REG_PTR) && !argtype.contains(TokenType::REG_ADDR) {
@@ -1358,7 +1389,7 @@ fn code_mvi(
         }
     }
     if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
-        let addr = get_im_value(
+        let addr = isa::get_im_value(
             &term(terms, 2)[1..],
             2,
             0,
@@ -1370,11 +1401,11 @@ fn code_mvi(
             env.endianness,
         );
         let Some(addr) = addr else { return false };
-        let arg = offset2_reg(2, addr.value, size, env.endianness, pass, loc, diags);
+        let arg = isa::offset2_reg(2, addr.value, size, env.endianness, pass, loc, diags);
         let Some(arg) = arg else { return false };
         inst[1] = arg;
     } else {
-        let arg = get_register(
+        let arg = isa::get_register(
             &term(terms, 2)[idx..],
             2,
             false,
@@ -1389,7 +1420,7 @@ fn code_mvi(
     }
 
     if term_cnt == 4 {
-        let arg = get_r0offset(&term(terms, 3), 3, pass, loc, diags);
+        let arg = isa::get_r0offset(&term(terms, 3), 3, pass, loc, diags);
         let Some(arg) = arg else { return false };
         inst[2] = arg;
     }
@@ -1455,12 +1486,12 @@ fn code_burst(
         fail(diags, pass, loc, "Expected 4 operands".to_owned());
         return false;
     }
-    if check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
-        let arg = get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+    if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
+        let arg = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
         let Some(arg) = arg else { return false };
         inst[0] = arg;
     } else {
-        let arg = get_im_value(
+        let arg = isa::get_im_value(
             &term(terms, 1),
             1,
             0,
@@ -1476,7 +1507,7 @@ fn code_burst(
     }
     if op == 20 || op == 18 {
         // SBBO/LBBO: the base register, no fields.
-        let arg = get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+        let arg = isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
         let Some(arg) = arg else { return false };
         if arg.field != Field::Full {
             fail(
@@ -1489,16 +1520,16 @@ fn code_burst(
         }
         inst[1] = arg;
     } else {
-        let arg = get_constant(&term(terms, 2), 2, pass, loc, diags);
+        let arg = isa::get_constant(&term(terms, 2), 2, pass, loc, diags);
         let Some(arg) = arg else { return false };
         inst[1] = arg;
     }
-    if check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-        let arg = get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+    if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
+        let arg = isa::get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
         let Some(arg) = arg else { return false };
         inst[2] = arg;
     } else {
-        let arg = get_im_value(
+        let arg = isa::get_im_value(
             &term(terms, 3),
             3,
             0,
@@ -1512,12 +1543,12 @@ fn code_burst(
         let Some(arg) = arg else { return false };
         inst[2] = arg;
     }
-    if check_token_type(&term(terms, 4)).contains(TokenType::REG_BASE) {
-        let arg = get_r0offset(&term(terms, 4), 4, pass, loc, diags);
+    if isa::check_token_type(&term(terms, 4)).contains(TokenType::REG_BASE) {
+        let arg = isa::get_r0offset(&term(terms, 4), 4, pass, loc, diags);
         let Some(arg) = arg else { return false };
         inst[3] = arg;
     } else {
-        let arg = get_im_value(
+        let arg = isa::get_im_value(
             &term(terms, 4),
             4,
             1,
@@ -1657,9 +1688,9 @@ fn bittest_tail(
             );
             return false;
         }
-        if check_token_type(&term(terms, term_idx)).contains(TokenType::REG_BASE) {
+        if isa::check_token_type(&term(terms, term_idx)).contains(TokenType::REG_BASE) {
             let num = term_idx as u32;
-            let arg = get_register(
+            let arg = isa::get_register(
                 &term(terms, term_idx),
                 num,
                 false,
@@ -1673,7 +1704,7 @@ fn bittest_tail(
             inst[2] = arg;
         } else {
             let num = term_idx as u32;
-            let arg = get_im_value(
+            let arg = isa::get_im_value(
                 &term(terms, term_idx),
                 num,
                 0,

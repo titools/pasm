@@ -11,7 +11,8 @@ use std::fs::{self, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::artifacts::{ArtifactRequest, artifact_path, listing_bytes, write_artifacts};
+use crate::artifacts;
+use crate::artifacts::ArtifactRequest;
 use crate::assemble::{Assembler, EngineConfig};
 use crate::diag::{Diagnostic, Diagnostics, Level};
 use crate::expr::Endianness;
@@ -285,7 +286,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
 
     // The `.lst` is opened before the passes, so an unopenable one fails the
     // run without a Pass line; its content is written after them.
-    let lst_path = artifact_path(&out_base, ".lst");
+    let lst_path = artifacts::artifact_path(&out_base, ".lst");
     let mut lst_file = if outputs.listing {
         let Ok(file) = File::create(&lst_path) else {
             let mut diagnostics = Diagnostics::new();
@@ -320,7 +321,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
 
     if let Some(mut file) = lst_file.take() {
         // `fprintf` results are ignored by the oracle too.
-        let _ = file.write_all(&listing_bytes(&summary));
+        let _ = file.write_all(&artifacts::listing_bytes(&summary));
     }
 
     if summary.diags.errors() > 0 {
@@ -350,7 +351,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
         big_endian: options.endianness == Endianness::Big,
         symbol: options.c_name.clone(),
     };
-    let outcomes = write_artifacts(&summary, &request);
+    let outcomes = artifacts::write_artifacts(&summary, &request);
     let mut artifacts = Vec::new();
     let mut io_failed = false;
     let mut diagnostics = summary.diags;

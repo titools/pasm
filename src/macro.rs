@@ -13,9 +13,9 @@
 #![forbid(unsafe_code)]
 
 use crate::diag::{Diagnostics, Level, Location};
+use crate::srcline;
 use crate::srcline::SRC_FLG_DOTCMD1;
 use crate::srcline::SRC_FLG_LABEL;
-use crate::srcline::parse_source_line;
 use crate::structs::NameFlags;
 
 /// `MACRO_NAME_LEN` = `TOKEN_MAX_LEN` (`pasmmacro.c` 72, `pasm.h` 65).
@@ -259,7 +259,7 @@ impl Macros {
         diags: &mut Diagnostics,
     ) -> BodyOutcome {
         let index = handle.0;
-        let Some(sl) = parse_source_line(src, pass, location, diags) else {
+        let Some(sl) = srcline::parse_source_line(src, pass, location, diags) else {
             return BodyOutcome::Continue;
         };
 

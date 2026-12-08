@@ -13,8 +13,9 @@
 #[path = "../common/mod.rs"]
 mod common;
 
-use common::{ExpectationSource, compare, read_expectation, run_process};
 use std::path::Path;
+
+use common::{ExpectationSource, compare, read_expectation, run_process};
 
 /// The acceptance gate: every corpus entry replays through the binary and must
 /// match the recorded expectation exactly, modulo the contract's rules.
