@@ -12,7 +12,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
+use std::path::Path;
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::dot::{self, DotEnv, DotRequest, DotResult, DotState};
@@ -572,7 +572,9 @@ impl Assembler {
                 return IncludeOutcome::Failed;
             }
         };
-        let Ok(bytes) = fs::read(&resolved.open_path) else {
+        let Ok(reader) =
+            SourceReader::from_path(&resolved.basename, Path::new(&resolved.open_path))
+        else {
             self.diags.report(
                 pass,
                 Level::Fatal,
@@ -623,7 +625,7 @@ impl Assembler {
                 ),
             );
         }
-        let mut reader = SourceReader::new(resolved.basename, bytes);
+        let mut reader = reader;
         let ctx = FileCtx {
             file_index: index as u32,
             base_dir: resolved.base_dir,
@@ -986,13 +988,38 @@ impl Assembler {
         }
     }
 
-    /// The driver: two passes over the main source, then the "Offset
-    /// changed" comparison. Returns the run's summary.
+    /// The main source's reader: over the file when a path is known (lazy),
+    /// over in-memory bytes otherwise (the unit tests).
+    fn main_reader(basename: &str, source: &MainSource<'_>) -> SourceReader {
+        match source {
+            MainSource::Path(path) => {
+                if let Ok(reader) = SourceReader::from_path(basename, path) {
+                    return reader;
+                }
+                SourceReader::new(basename, Vec::new())
+            }
+            MainSource::Bytes(bytes) => SourceReader::new(basename, bytes.to_vec()),
+        }
+    }
+
+    /// The driver over an already-read main source: two passes, then the
+    /// "Offset changed" comparison. The unit-test form — reads stay in memory.
+    pub fn run(&mut self, name: &str, bytes: &[u8]) -> RunSummary {
+        self.run_source(name, MainSource::Bytes(bytes))
+    }
+
+    /// The driver over a main source read lazily from `path` — every pass
+    /// reopens the file through a `BufReader`, nothing buffers the whole input.
     ///
     /// `name` is the path as given (the basename/base-dir split follows
-    /// `InitSourceFile`); `bytes` is the already-read main source — the CLI
-    /// reads the file, the error for a missing file is the caller's.
-    pub fn run(&mut self, name: &str, bytes: &[u8]) -> RunSummary {
+    /// `InitSourceFile`); `path` is what gets opened, normally the same file.
+    pub fn run_path(&mut self, name: &str, path: &Path) -> RunSummary {
+        self.run_source(name, MainSource::Path(path))
+    }
+
+    /// The driver: two passes over the main source, then the "Offset
+    /// changed" comparison. Returns the run's summary.
+    fn run_source(&mut self, name: &str, source: MainSource<'_>) -> RunSummary {
         self.pass = 0;
         self.diags = Diagnostics::new();
         self.image.clear();
@@ -1047,7 +1074,7 @@ impl Assembler {
             self.structs = Structs::new(self.config.endianness, self.config.core);
             self.macros = Macros::new();
 
-            let mut reader = SourceReader::new(basename.clone(), bytes.to_vec());
+            let mut reader = Self::main_reader(&basename, &source);
             let ctx = FileCtx {
                 file_index: 0,
                 base_dir: base_dir.clone(),
@@ -1080,6 +1107,15 @@ impl Assembler {
             labels: self.labels.clone(),
         }
     }
+}
+
+/// Where the main source comes from.
+#[derive(Debug, Clone, Copy)]
+enum MainSource<'a> {
+    /// The bytes, already read (the unit-test form).
+    Bytes(&'a [u8]),
+    /// The file to reopen every pass (the lazy library form).
+    Path(&'a Path),
 }
 
 /// The `#`-directive step outcome inside `GetSourceLine`.

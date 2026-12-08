@@ -66,10 +66,10 @@ and then passing. Commands run with a timeout, always.
 
 ## 5. Lazy I/O
 
-- [ ] 5.1 Stream source reads: `SourceReader` over `BufReader` (path constructor), used by
+- [x] 5.1 Stream source reads: `SourceReader` over `BufReader` (path constructor), used by
       `api::assemble` and includes; byte semantics (`0xFF` EOF, `\r` skip) preserved.
       …and verify: the adapted source tests pass and the corpus stays green.
-- [ ] 5.2 Stream artifact writes: writers emit into `BufWriter<File>` while generating;
+- [x] 5.2 Stream artifact writes: writers emit into `BufWriter<File>` while generating;
       `.txt` streams its re-read sources. …and verify: the corpus stays green and writers
       no longer build whole buffers (spot check).
 

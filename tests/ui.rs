@@ -74,6 +74,12 @@ fn run_case(exe: &str, case: &Path, ui_dir: &Path) -> Vec<u8> {
         vec!["-V3".to_owned()]
     };
     // The input file is always the case source, staged into the run dir.
+    // Case-sensitive on purpose: pasm's own grammar is case-sensitive and the
+    // corpus files are lowercase.
+    #[expect(
+        clippy::case_sensitive_file_extension_comparisons,
+        reason = "case files are lowercase `.p` by convention"
+    )]
     if let Some(input) = args.iter().position(|arg| arg.ends_with(".p")) {
         args[input] = file_name.to_string_lossy().into_owned();
     } else {

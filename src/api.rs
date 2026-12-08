@@ -7,7 +7,7 @@
 #![forbid(unsafe_code)]
 
 use std::fmt;
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
@@ -259,7 +259,9 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
             });
         }
     };
-    let Ok(bytes) = fs::read(&resolved.open_path) else {
+    // The source is opened for real before the passes, matching the oracle's
+    // `InitSourceFile` order; the reads themselves stay lazy (`run_path`).
+    if File::open(&resolved.open_path).is_err() {
         let mut diagnostics = Diagnostics::new();
         diagnostics.report(
             0,
@@ -272,7 +274,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
             pass: 0,
             word_count: 0,
         });
-    };
+    }
 
     let out_base = options
         .output_base
@@ -316,7 +318,8 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
     for dir in &options.include_dirs {
         engine_config.include_dirs.add(&dir.to_string_lossy());
     }
-    let summary = Assembler::new(engine_config).run(&input_name, &bytes);
+    let summary =
+        Assembler::new(engine_config).run_path(&input_name, Path::new(&resolved.open_path));
 
     if let Some(mut file) = lst_file.take() {
         // `fprintf` results are ignored by the oracle too.

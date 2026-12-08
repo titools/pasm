@@ -31,7 +31,12 @@
 
 #![forbid(unsafe_code)]
 
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Cursor};
+use std::path::Path;
+
 use crate::diag::{Diagnostics, Level, Location};
+use std::fmt;
 
 /// The raw logical-line limit (`pasmpp.c` 287). Reaching it reports
 /// `Line too long` and drops the line. The caller's own 8192/255 limit
@@ -83,13 +88,15 @@ enum Inner {
     Done(Stream, LogicalLine),
 }
 
-/// A source file opened in memory: the byte reader behind `ReadCharacter`.
-#[derive(Debug)]
+/// A source file: the byte reader behind `ReadCharacter`. Reading is lazy —
+/// the file variant pulls through a `BufReader` instead of buffering the
+/// whole input (`diagnostics-rework`, task 5.1).
 pub struct SourceReader {
     /// The basename as diagnostics report it.
     basename: String,
-    bytes: Vec<u8>,
-    pos: usize,
+    input: Box<dyn BufRead>,
+    /// The next byte, if it has been pulled but not consumed.
+    pending: Option<u8>,
     current_line: u32,
     /// The previously returned byte; `0` until the first read. The lazy line
     /// increment fires when this is `\n`.
@@ -98,17 +105,44 @@ pub struct SourceReader {
     eof_hit: bool,
 }
 
+impl fmt::Debug for SourceReader {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("SourceReader")
+            .field("basename", &self.basename)
+            .field("current_line", &self.current_line)
+            .field("eof_hit", &self.eof_hit)
+            .finish_non_exhaustive()
+    }
+}
+
 impl SourceReader {
     /// A reader over `bytes`, reporting diagnostics under `basename`.
     pub fn new(basename: impl Into<String>, bytes: Vec<u8>) -> Self {
         Self {
             basename: basename.into(),
-            bytes,
-            pos: 0,
+            input: Box::new(Cursor::new(bytes)),
+            pending: None,
             current_line: 1,
             last_char: 0,
             eof_hit: false,
         }
+    }
+
+    /// A lazy reader over the file at `path`, reporting diagnostics under
+    /// `basename`.
+    ///
+    /// # Errors
+    /// The file cannot be opened.
+    pub fn from_path(basename: impl Into<String>, path: &Path) -> io::Result<Self> {
+        let file = File::open(path)?;
+        Ok(Self {
+            basename: basename.into(),
+            input: Box::new(BufReader::new(file)),
+            pending: None,
+            current_line: 1,
+            last_char: 0,
+            eof_hit: false,
+        })
     }
 
     /// The basename as diagnostics report it.
@@ -125,8 +159,17 @@ impl SourceReader {
     /// increments lazily after a returned `\n`; `0xFF` reads back as EOF.
     fn read_char(&mut self) -> Option<u8> {
         loop {
-            let b = *self.bytes.get(self.pos)?;
-            self.pos += 1;
+            let b = match self.pending.take() {
+                Some(pending) => pending,
+                None => match self.input.fill_buf() {
+                    Ok(buf) if !buf.is_empty() => {
+                        let b = buf[0];
+                        self.input.consume(1);
+                        b
+                    }
+                    _ => return None,
+                },
+            };
             if b == 0x0d {
                 continue;
             }
