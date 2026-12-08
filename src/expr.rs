@@ -603,10 +603,13 @@ fn skip_blanks(src: &[u8], idx: &mut usize) {
     reason = "mirrors the two-argument C predicate"
 )]
 fn label_char(c: u8, first: bool) -> bool {
+    // `?` extends the C's `LabelChar` for the TI local-label convention
+    // (`SKIP?` renamed to `_SKIP?_<id>_<n>_` by macro expansion,
+    // `clpru-conditional`).
     if first {
-        matches!(c, b'a'..=b'z' | b'A'..=b'Z' | b'_')
+        matches!(c, b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'?')
     } else {
-        matches!(c, b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'0'..=b'9')
+        matches!(c, b'a'..=b'z' | b'A'..=b'Z' | b'_' | b'?' | b'0'..=b'9')
     }
 }
 

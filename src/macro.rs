@@ -18,8 +18,10 @@ use crate::structs::NameFlags;
 
 /// `MACRO_NAME_LEN` = `TOKEN_MAX_LEN` (`pasmmacro.c` 72, `pasm.h` 65).
 const MACRO_NAME_LEN: usize = 128;
-/// `MACRO_MAX_ARGS` (`pasmmacro.c` 73).
-pub const MACRO_MAX_ARGS: usize = 8;
+/// `MACRO_MAX_ARGS` (`pasmmacro.c` 73). Raised from the C's 8 by
+/// `clpru-conditional`: the TI `icss_program_flow_macros.inc` macros carry
+/// up to 14 parameters (`m_prgm_flow_jump_on_intr`).
+pub const MACRO_MAX_ARGS: usize = 16;
 /// `MACRO_MAX_LINES` (`pasmmacro.c` 74).
 pub const MACRO_MAX_LINES: usize = 128;
 /// `MAX_SOURCE_LINE`, the local 256-byte redefinition (`pasmmacro.c` 77).
@@ -527,18 +529,10 @@ impl Macros {
             );
             return Err(());
         }
-        if self.list[index].required >= term_cnt {
-            report_error(
-                diags,
-                pass,
-                location,
-                format!(
-                    "Expected at least {} arguments on '{name}'",
-                    self.list[index].required
-                ),
-            );
-            return Err(());
-        }
+        // Fewer arguments than parameters is not an error: the unsupplied
+        // parameters expand to their default or to an empty string, the
+        // clpru rule the TI `icss_*.inc` macros rely on. Only an excess is
+        // rejected (`ProcessMacro`, pasmmacro.c 231).
         if self.list[index].arguments < term_cnt.saturating_sub(1) {
             report_error(
                 diags,
@@ -876,13 +870,16 @@ mod tests {
             messages,
             vec!["Optional macro arguments must be listed last"]
         );
-        let one: Vec<Vec<u8>> = vec![b"M".to_vec()];
+        // Fewer arguments than parameters is not an error — the unsupplied
+        // parameters expand to their defaults or to empty strings (the clpru
+        // rule the TI `.inc` macros rely on).
+        let none: Vec<Vec<u8>> = vec![b"M".to_vec()];
         let mut diags = Diagnostics::new();
-        macros.expansion_start(&one, 1, &loc(), &mut diags).err();
-        assert_eq!(
-            diags.items()[0].message,
-            "Expected at least 1 arguments on 'M'"
-        );
+        let handle = macros
+            .expansion_start(&none, 1, &loc(), &mut diags)
+            .expect("expands");
+        macros.expansion_end(handle);
+        assert!(diags.items().is_empty());
         let three: Vec<Vec<u8>> = vec![b"M".to_vec(), b"1".to_vec(), b"2".to_vec(), b"3".to_vec()];
         let mut diags = Diagnostics::new();
         macros.expansion_start(&three, 1, &loc(), &mut diags).err();

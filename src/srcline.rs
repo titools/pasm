@@ -13,8 +13,10 @@ use crate::diag::{Diagnostics, Level, Location};
 /// `TOKEN_MAX_LEN` (`pasm.h` 65): terms hold at most 127 bytes.
 const TOKEN_MAX_LEN: usize = 128;
 
-/// `MAX_TOKENS` (`pasm.h` 93): term 0 plus at most 11 parameters.
-pub const MAX_TOKENS: usize = 12;
+/// `MAX_TOKENS` (`pasm.h` 93): term 0 plus at most 15 parameters. Raised
+/// from the C's 12 by `clpru-conditional`: the TI `icss_*.inc` macros carry
+/// up to 14 parameters (`m_prgm_flow_jump_on_intr`).
+pub const MAX_TOKENS: usize = 16;
 
 /// `SRC_FLG_LABEL` — the line carries a leading `name:` label.
 pub const SRC_FLG_LABEL: u32 = 1;
@@ -50,7 +52,7 @@ pub struct SrcLine {
 )]
 pub(crate) fn label_char(c: u8, first: bool) -> bool {
     match c {
-        b'A'..=b'Z' | b'a'..=b'z' | b'_' => true,
+        b'A'..=b'Z' | b'a'..=b'z' | b'_' | b'?' => true,
         b'0'..=b'9' => !first,
         _ => false,
     }
@@ -188,6 +190,20 @@ pub fn parse_source_line(
                 c = *src.get(src_idx).unwrap_or(&0);
             }
             let parm_start = src_idx;
+
+            // An empty parameter (nothing between two commas) is an empty
+            // term: the clpru macro calls substitute null strings for
+            // unsupplied arguments, and the opcode encoders reject an empty
+            // operand in their own words (`clpru-conditional`).
+            if c == b',' || c == 0 {
+                pa.term[parm_cnt] = word;
+                pa.term_span[parm_cnt] = (parm_start as u32, parm_start as u32);
+                if c == b',' {
+                    src_idx += 1;
+                    c = *src.get(src_idx).unwrap_or(&0);
+                }
+                continue;
+            }
 
             if !label_char(c, false)
                 && c != b'.'
@@ -374,11 +390,11 @@ mod tests {
     }
 
     #[test]
-    fn eleven_parameters_are_the_cap() {
-        let (pa, _) = parse("OP 1,2,3,4,5,6,7,8,9,10,11");
+    fn fifteen_parameters_are_the_cap() {
+        let (pa, _) = parse("OP 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15");
         let pa = pa.expect("parses");
-        assert_eq!(pa.terms, 12);
-        let (_, messages) = parse("OP 1,2,3,4,5,6,7,8,9,10,11,12");
+        assert_eq!(pa.terms, 16);
+        let (_, messages) = parse("OP 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16");
         assert_eq!(messages, vec!["Too many parameters on line"]);
     }
 

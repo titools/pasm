@@ -15,7 +15,7 @@ use std::process::Command;
 /// Where the samples live.
 const ACADEMY_DIR: &str = "tests/fixtures/academy";
 /// Samples that assemble cleanly: exit 0.
-const CLEAN: [&str; 7] = [
+const CLEAN: [&str; 8] = [
     "assm_add",
     "assm_add_solution",
     "assembly_main_solution",
@@ -23,23 +23,31 @@ const CLEAN: [&str; 7] = [
     "mac",
     "mac_multiply",
     "crc",
+    "intc_mcu",
 ];
-/// Samples gated only on stability (`clpru .include` is out of scope).
-const PARTIAL: [&str; 1] = ["intc_mcu"];
 
 fn academy_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(ACADEMY_DIR)
 }
 
 /// Runs the binary once over `sample` in a fresh directory; returns the exit
-/// code and every file the run left.
+/// code and every file the run left. The vendored `icss_*.inc` companions are
+/// copied next to the sample — quoted includes resolve through the source's
+/// own directory, never through `-I` (the oracle's `LoadInclude`).
 fn run_once(exe: &str, sample: &str) -> (i32, Vec<(String, Vec<u8>)>) {
     let dir = tempfile::tempdir().unwrap_or_else(|e| panic!("temp dir: {e}"));
     let source = academy_dir().join(format!("{sample}.asm"));
     fs::copy(&source, dir.path().join(format!("{sample}.asm")))
         .unwrap_or_else(|e| panic!("copy {sample}: {e}"));
+    for entry in fs::read_dir(academy_dir()).expect("academy dir") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().is_some_and(|ext| ext == "inc") {
+            let name = path.file_name().expect("file name").to_owned();
+            fs::copy(&path, dir.path().join(&name)).expect("copy inc");
+        }
+    }
     let output = Command::new(exe)
-        .args(["-V3", &format!("{sample}.asm"), sample])
+        .args(["-V3", format!("{sample}.asm").as_str(), sample])
         .current_dir(dir.path())
         .output()
         .unwrap_or_else(|e| panic!("run {exe} on {sample}: {e}"));
@@ -74,7 +82,7 @@ fn collect_files(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
 fn academy_samples_assemble_deterministically() {
     let exe = env!("CARGO_BIN_EXE_pasm");
     let mut checked = 0usize;
-    for sample in CLEAN.into_iter().chain(PARTIAL) {
+    for sample in CLEAN {
         let (first_exit, first_files) = run_once(exe, sample);
         let (second_exit, second_files) = run_once(exe, sample);
         assert_eq!(first_exit, second_exit, "{sample}: exit code drifts");
@@ -85,7 +93,7 @@ fn academy_samples_assemble_deterministically() {
         );
         checked += 1;
     }
-    assert_eq!(checked, CLEAN.len() + PARTIAL.len());
+    assert_eq!(checked, CLEAN.len());
 }
 
 #[test]

@@ -70,6 +70,20 @@ operators — the academy corpus does not use them; recorded as follow-up.
   macro bodies, as pasm 0.87 drops them; the scenario tests therefore gate opcode lines
   (`LDI`), and so do the academy macros.
 
+### 6. Limits raised for the TI include files
+
+The vendored `icss_*.inc` macros need more than pasm 0.87's caps, so `clpru-conditional`
+raises them: `MAX_TOKENS` 12 → 16 (up to 15 parameters; `m_prgm_flow_jump_on_intr`
+declares 14), `MACRO_MAX_ARGS` 8 → 16, and `?` joins the label characters — TI local
+labels (`SKIP?`) rename per expansion and reach the expression evaluator as branch
+operands. Fewer arguments than parameters is no longer an error: the unsupplied
+parameter expands to its default or to an empty string, the clpru rule the same files
+rely on (`m_prgm_flow_jump_on_intr` is invoked with 5 of 14 arguments). Empty terms
+between commas parse to empty strings, letting the nested
+`m_jump_to_task … , , …` call carry the unsupplied names; the opcode encoders still
+reject an empty operand in their own words, and the corpus gates the shifted
+`ADD r1,,r3` diagnostic by exit code and file set.
+
 ## Migration plan
 
 Stack + directives first, then `$defined`/`!`, then macro orientation, then vendor the two
