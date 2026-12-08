@@ -8,15 +8,7 @@
 //! the reference assembler via `examples/record.rs`. See `PARITY-CONTRACT.md` for what may
 //! differ. Shared manifest/normalization code: `tests/common/mod.rs`.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "test code asserts with unwrap/expect and reports with println"
-)]
 #![forbid(unsafe_code)]
-
 mod common;
 
 use std::path::Path;

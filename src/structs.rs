@@ -13,9 +13,9 @@
 //! scopes only. All state is per pass.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::Endianness;
+use crate::isa;
 
 /// The element bound per template.
 pub const STRUCT_MAX_ELEM: usize = 64;
@@ -46,10 +46,6 @@ impl Field {
     }
 
     /// The `.assign` start addend.
-    #[expect(
-        clippy::match_same_arms,
-        reason = "a full table mirrors the C switch; merging arms would obscure it"
-    )]
     fn start_addend(self, endianness: Endianness) -> u32 {
         let big_endian = endianness == Endianness::Big;
         match (self, big_endian) {
@@ -73,10 +69,6 @@ impl Field {
 
     /// The `.assign` end addend: one past the last byte the field covers
     ///
-    #[expect(
-        clippy::match_same_arms,
-        reason = "a full table mirrors the C switch; merging arms would obscure it"
-    )]
     fn end_addend(self, endianness: Endianness) -> u32 {
         let big_endian = endianness == Endianness::Big;
         match (self, big_endian) {
@@ -112,15 +104,8 @@ fn is_label_char(c: u8, first: bool) -> bool {
 /// The struct paths' register parser:
 /// `fBitOk = 0`, `termC = 0` — no `.T`, no pointer terminators. Reports
 /// through `isa::get_register`, which owns the full port.
-fn get_register(
-    src: &str,
-    num: u32,
-    core: u8,
-    location: &Location,
-    pass: u8,
-    diags: &mut Diagnostics,
-) -> Option<(u32, Field)> {
-    let arg = crate::isa::get_register(src, num, false, 0, core, pass, location, diags)?;
+fn get_register(src: &str, num: u32, core: u8, cx: &mut isa::ArgCx) -> Option<(u32, Field)> {
+    let arg = crate::isa::get_register(src, num, false, 0, core, cx)?;
     Some((arg.value, arg.field))
 }
 
@@ -207,10 +192,6 @@ fn get_final_offset(
 /// equate, **struct**, macro — is applied here, around this module's own
 /// `CheckStruct`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "the five independent CheckName sources, probed by the caller at once"
-)]
 pub struct NameFlags {
     /// `CheckTokenType(name) != TOKENTYPE_UNRESERVED`.
     pub is_reserved: bool,
@@ -229,10 +210,6 @@ pub struct NameFlags {
 
 /// `SIZE` or `OFFSET`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the command pair is fixed by the language and must stay closed"
-)]
 pub enum ValueKind {
     /// `SIZE(...)` — the `SVO_SIZEOF` command.
     Size,
@@ -289,6 +266,19 @@ pub struct Structs {
 
 fn report_error(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) {
     diags.report(pass, Level::Error, Some(location.clone()), message);
+}
+
+/// The four names of one `.assign` line, as the dot-command extracted them.
+#[derive(Debug, Clone, Copy)]
+pub struct StructAssignNames<'a> {
+    /// The template name.
+    pub template_name: &'a str,
+    /// The start register.
+    pub rs_name: &'a str,
+    /// The end register, or `*`.
+    pub re_name: &'a str,
+    /// The instance name.
+    pub def_name: &'a str,
 }
 
 impl Structs {
@@ -549,24 +539,9 @@ impl Structs {
     /// # Errors
     /// Any failing check along `StructAssign` — reported through `diags`;
     /// `Err` ends the line.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the C passes the same list; bundling would obscure the check order"
-    )]
-    #[expect(
-        clippy::similar_names,
-        reason = "Rs/Re keep their C names, down to the register variables"
-    )]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one-to-one with StructAssign's check sequence"
-    )]
     pub fn assign(
         &mut self,
-        template_name: &str,
-        rs_name: &str,
-        re_name: &str,
-        def_name: &str,
+        names: StructAssignNames<'_>,
         flags: NameFlags,
         pass: u8,
         location: &Location,
@@ -590,25 +565,26 @@ impl Structs {
             );
             return Err(StructError);
         }
-        let range_check = re_name != "*";
-        let Some((rs_reg, rs_field)) = get_register(rs_name, 2, self.core, location, pass, diags)
-        else {
+        let range_check = names.re_name != "*";
+        let mut cx =
+            crate::isa::ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
+        let Some((rs_reg, rs_field)) = get_register(names.rs_name, 2, self.core, &mut cx) else {
             return Err(StructError);
         };
         let re = if range_check {
-            match get_register(re_name, 3, self.core, location, pass, diags) {
+            match get_register(names.re_name, 3, self.core, &mut cx) {
                 Some(pair) => Some(pair),
                 None => return Err(StructError),
             }
         } else {
             None
         };
-        let Some(template) = self.find_template(template_name).cloned() else {
+        let Some(template) = self.find_template(names.template_name).cloned() else {
             report_error(
                 diags,
                 pass,
                 location,
-                format!("Structure '{template_name}' not defined"),
+                format!("Structure '{}' not defined", names.template_name),
             );
             return Err(StructError);
         };
@@ -656,10 +632,10 @@ impl Structs {
         }
 
         // `AssignCreate` (852–873): CheckName, then the length bound.
-        if !self.check_name(def_name, flags, pass, location, diags) {
+        if !self.check_name(names.def_name, flags, pass, location, diags) {
             return Err(StructError);
         }
-        if def_name.len() >= STRUCT_NAME_LEN {
+        if names.def_name.len() >= STRUCT_NAME_LEN {
             report_error(diags, pass, location, "Structure name too long".to_owned());
             return Err(StructError);
         }
@@ -682,7 +658,7 @@ impl Structs {
             return Err(StructError);
         };
         self.scopes[scope_index].assignments.push(Assignment {
-            name: def_name.to_owned(),
+            name: names.def_name.to_owned(),
             base_reg,
             total_size: template.total_size,
             elements: mapped,
@@ -883,7 +859,8 @@ impl Structs {
         location: &Location,
         diags: &mut Diagnostics,
     ) -> Option<u32> {
-        let (_, field) = get_register(name, 1, self.core, location, pass, diags)?;
+        let mut cx = isa::ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
+        let (_, field) = get_register(name, 1, self.core, &mut cx)?;
         // `Register SIZE(%s) = %d`, pass 1 with -z only.
         tracing::debug!(operand = name, size = field.size(), "register size operand");
         Some(field.size())
@@ -900,7 +877,6 @@ impl Structs {
     /// Any `SIZE()`/`OFFSET()` syntax failure, an over-long candidate name,
     /// or a rewritten term of 128+ bytes; the syntax failures are reported
     /// through `diags`, the length ones are silent, like the C.
-    #[expect(clippy::too_many_lines, reason = "one-to-one with the C scanning loop")]
     pub fn param_process(
         &self,
         source: &str,
@@ -1059,12 +1035,14 @@ impl Structs {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
+
+    /// A context over the test location and diagnostic buffer. `location`
+    /// must outlive the call.
+    fn cx<'a>(location: &'a Location, diags: &'a mut Diagnostics) -> isa::ArgCx<'a> {
+        isa::ArgCx::new(1, location, diags, &|_| Err(()), Endianness::Little)
+    }
 
     fn loc() -> Location {
         Location {
@@ -1094,10 +1072,12 @@ mod tests {
         }
         st.struct_end(1, &loc, &mut diags).unwrap();
         st.assign(
-            "HDR",
-            "r5",
-            "*",
-            "h",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "h",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1129,7 +1109,7 @@ mod tests {
             ("r5.w0.b1", 5, Field::B1),
         ] {
             assert_eq!(
-                get_register(src, 2, 1, &loc, 1, &mut diags),
+                get_register(src, 2, 1, &mut cx(&loc, &mut diags)),
                 Some((reg, field)),
                 "{src}"
             );
@@ -1145,7 +1125,11 @@ mod tests {
             "r32", "r5.w3", "r5.b4", "r5x", "r5.", "5", "", "x5", "r5.w", "r5.w1.b2", "r5.b1.w0",
             "r", "R",
         ] {
-            assert_eq!(get_register(src, 2, 1, &loc, 1, &mut diags), None, "{src}");
+            assert_eq!(
+                get_register(src, 2, 1, &mut cx(&loc, &mut diags)),
+                None,
+                "{src}"
+            );
             assert_eq!(
                 last(&diags),
                 format!("Operand 2 '{src}' invalid register or register mode"),
@@ -1158,7 +1142,7 @@ mod tests {
     fn register_bit_fields_are_not_allowed_here() {
         let loc = loc();
         let mut diags = Diagnostics::new();
-        assert_eq!(get_register("r5.t3", 1, 1, &loc, 1, &mut diags), None);
+        assert_eq!(get_register("r5.t3", 1, 1, &mut cx(&loc, &mut diags)), None);
         assert_eq!(last(&diags), "Operand 1 use of .T field not allowed here");
     }
 
@@ -1168,16 +1152,19 @@ mod tests {
         let mut diags = Diagnostics::new();
         // One suffix is fine on V0; a second is what the gate rejects.
         assert_eq!(
-            get_register("r5.w1", 2, 0, &loc, 1, &mut diags),
+            get_register("r5.w1", 2, 0, &mut cx(&loc, &mut diags)),
             Some((5, Field::W1))
         );
-        assert_eq!(get_register("r5.w1.b0", 2, 0, &loc, 1, &mut diags), None);
+        assert_eq!(
+            get_register("r5.w1.b0", 2, 0, &mut cx(&loc, &mut diags)),
+            None
+        );
         assert_eq!(
             last(&diags),
             "Operand 2 'r5.w1.b0' invalid register or register mode"
         );
         assert_eq!(
-            get_register("r5.w1.b0", 2, 1, &loc, 1, &mut diags),
+            get_register("r5.w1.b0", 2, 1, &mut cx(&loc, &mut diags)),
             Some((5, Field::B1))
         );
     }
@@ -1290,10 +1277,12 @@ mod tests {
         st.add_element("a", 4, false, 1, &loc, &mut diags).unwrap();
         st.struct_end(1, &loc, &mut diags).unwrap();
         st.assign(
-            "T",
-            "r5",
-            "*",
-            &long,
+            StructAssignNames {
+                template_name: "T",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: &long,
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1370,10 +1359,12 @@ mod tests {
         st.add_element("b", 2, false, 1, &loc, &mut diags).unwrap();
         st.struct_end(1, &loc, &mut diags).unwrap();
         st.assign(
-            "T",
-            "r5",
-            "*",
-            "x",
+            StructAssignNames {
+                template_name: "T",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "x",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1409,10 +1400,12 @@ mod tests {
         // The empty template stays registered and can only be `*`-assigned.
         assert!(st.check_struct("T"));
         st.assign(
-            "T",
-            "r1",
-            "r1",
-            "x",
+            StructAssignNames {
+                template_name: "T",
+                rs_name: "r1",
+                re_name: "r1",
+                def_name: "x",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1421,10 +1414,12 @@ mod tests {
         .unwrap_err();
         assert_eq!(last(&diags), "Range error, parameter 3 should be 'R0'");
         st.assign(
-            "T",
-            "r5",
-            "*",
-            "x",
+            StructAssignNames {
+                template_name: "T",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "x",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1450,10 +1445,12 @@ mod tests {
             .unwrap();
         st.add_element("a", 4, false, 1, &loc, &mut diags).unwrap();
         st.assign(
-            "T",
-            "r5",
-            "*",
-            "x",
+            StructAssignNames {
+                template_name: "T",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "x",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1469,10 +1466,12 @@ mod tests {
         let (mut st, mut diags) = hdr(Endianness::Little);
         st.leave("_ROOT_", 1, &loc, &mut diags).unwrap();
         st.assign(
-            "HDR",
-            "r5",
-            "*",
-            "y",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "y",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1487,10 +1486,12 @@ mod tests {
         let loc = loc();
         let (mut st, mut diags) = hdr(Endianness::Little);
         st.assign(
-            "HDR",
-            "zz",
-            "*",
-            "y",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "zz",
+                re_name: "*",
+                def_name: "y",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1502,10 +1503,12 @@ mod tests {
             "Operand 2 'zz' invalid register or register mode"
         );
         st.assign(
-            "HDR",
-            "r5.t0",
-            "*",
-            "y",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5.t0",
+                re_name: "*",
+                def_name: "y",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1514,10 +1517,12 @@ mod tests {
         .unwrap_err();
         assert_eq!(last(&diags), "Operand 2 use of .T field not allowed here");
         st.assign(
-            "HDR",
-            "r5",
-            "zz",
-            "y",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "zz",
+                def_name: "y",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1535,10 +1540,12 @@ mod tests {
         let loc = loc();
         let (mut st, mut diags) = hdr(Endianness::Little);
         st.assign(
-            "NOPE",
-            "r5",
-            "*",
-            "y",
+            StructAssignNames {
+                template_name: "NOPE",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "y",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1562,10 +1569,12 @@ mod tests {
         }
         st.struct_end(1, &loc, &mut diags).unwrap();
         st.assign(
-            "BIG",
-            "r0",
-            "r15",
-            "b",
+            StructAssignNames {
+                template_name: "BIG",
+                rs_name: "r0",
+                re_name: "r15",
+                def_name: "b",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1574,10 +1583,12 @@ mod tests {
         .unwrap();
         // One register short: 64 bytes at r0 want `Re = r15`.
         st.assign(
-            "BIG",
-            "r0",
-            "r14",
-            "c",
+            StructAssignNames {
+                template_name: "BIG",
+                rs_name: "r0",
+                re_name: "r14",
+                def_name: "c",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1600,10 +1611,12 @@ mod tests {
         }
         st.struct_end(1, &loc, &mut diags).unwrap();
         st.assign(
-            "T3",
-            "r1",
-            "r1.b1",
-            "x",
+            StructAssignNames {
+                template_name: "T3",
+                rs_name: "r1",
+                re_name: "r1.b1",
+                def_name: "x",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1612,10 +1625,12 @@ mod tests {
         .unwrap_err();
         assert_eq!(last(&diags), "Range error, parameter 3 should be 'R1.b2'");
         st.assign(
-            "T3",
-            "r1",
-            "r1.b2",
-            "x",
+            StructAssignNames {
+                template_name: "T3",
+                rs_name: "r1",
+                re_name: "r1.b2",
+                def_name: "x",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1635,10 +1650,12 @@ mod tests {
         st.add_element("b", 4, false, 1, &loc, &mut diags).unwrap();
         st.struct_end(1, &loc, &mut diags).unwrap();
         st.assign(
-            "T",
-            "r5",
-            "*",
-            "x",
+            StructAssignNames {
+                template_name: "T",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "x",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1658,8 +1675,19 @@ mod tests {
         };
         // A wrong range masks the colliding instance name. 8 bytes at r5 end
         // in R6; the suggestion names the size-4 register holding them.
-        st.assign("HDR", "r5", "r5", "h", label, 1, &loc, &mut diags)
-            .unwrap_err();
+        st.assign(
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "r5",
+                def_name: "h",
+            },
+            label,
+            1,
+            &loc,
+            &mut diags,
+        )
+        .unwrap_err();
         assert_eq!(last(&diags), "Range error, parameter 3 should be 'R6'");
     }
 
@@ -1671,8 +1699,19 @@ mod tests {
             is_label: true,
             ..NameFlags::default()
         };
-        st.assign("HDR", "r5", "*", "h", label, 1, &loc, &mut diags)
-            .unwrap_err();
+        st.assign(
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "h",
+            },
+            label,
+            1,
+            &loc,
+            &mut diags,
+        )
+        .unwrap_err();
         assert_eq!(last(&diags), "'h' is already a label");
     }
 
@@ -1872,10 +1911,12 @@ mod tests {
         st.enter("S", NameFlags::default(), 1, &loc, &mut diags)
             .unwrap();
         st.assign(
-            "HDR",
-            "r5",
-            "*",
-            "inner",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "inner",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1923,10 +1964,12 @@ mod tests {
         st.using("S", 1, &loc, &mut diags).unwrap();
         // Reopened while _ROOT_ stays closed: assignments still have a home.
         st.assign(
-            "HDR",
-            "r5",
-            "*",
-            "y",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "y",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1954,10 +1997,12 @@ mod tests {
         st.enter("S", NameFlags::default(), 1, &loc, &mut diags)
             .unwrap();
         st.assign(
-            "HDR",
-            "r6",
-            "*",
-            "v",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r6",
+                re_name: "*",
+                def_name: "v",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1984,10 +2029,12 @@ mod tests {
         st.leave("B", 1, &loc, &mut diags).unwrap();
         // Current walked to A (open).
         st.assign(
-            "HDR",
-            "r5",
-            "*",
-            "in_a",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "in_a",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -1997,10 +2044,12 @@ mod tests {
         st.leave("A", 1, &loc, &mut diags).unwrap();
         // Current walked to _ROOT_.
         st.assign(
-            "HDR",
-            "r5",
-            "*",
-            "in_root",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "in_root",
+            },
             NameFlags::default(),
             1,
             &loc,
@@ -2009,10 +2058,12 @@ mod tests {
         .unwrap();
         st.leave("_ROOT_", 1, &loc, &mut diags).unwrap();
         st.assign(
-            "HDR",
-            "r5",
-            "*",
-            "none",
+            StructAssignNames {
+                template_name: "HDR",
+                rs_name: "r5",
+                re_name: "*",
+                def_name: "none",
+            },
             NameFlags::default(),
             1,
             &loc,

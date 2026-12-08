@@ -8,7 +8,6 @@
 //! resolves every reference internally.
 
 #![forbid(unsafe_code)]
-
 use std::fs::File;
 use std::io::{self, BufWriter, Write as _};
 use std::path::Path;
@@ -50,10 +49,6 @@ const ENTRY_SYMBOL: &str = "__start";
 ///
 /// # Errors
 /// The file cannot be created or written.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one linear layout pass over the fixed ELF structure"
-)]
 pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
     let text_size = word_count(summary) as u64 * 4;
 
@@ -166,58 +161,66 @@ pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
     out.write_all(&shstrtab)?;
 
     // Section headers.
-    write_shdr(&mut out, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)?;
+    write_shdr(&mut out, &Shdr::default())?;
     write_shdr(
         &mut out,
-        text_name,
-        SHT_PROGBITS,
-        SHF_ALLOC_EXEC,
-        0,
-        text_offset,
-        text_size,
-        0,
-        0,
-        4,
-        0,
+        &Shdr {
+            name: text_name,
+            sh_type: SHT_PROGBITS,
+            flags: SHF_ALLOC_EXEC,
+            addr: 0,
+            offset: text_offset,
+            size: text_size,
+            link: 0,
+            info: 0,
+            addralign: 4,
+            entsize: 0,
+        },
     )?;
     write_shdr(
         &mut out,
-        symtab_name,
-        SHT_SYMTAB,
-        0,
-        0,
-        symtab_offset,
-        symtab_size,
-        3, // sh_link: .strtab
-        first_global,
-        8,
-        SYMENT_SIZE,
+        &Shdr {
+            name: symtab_name,
+            sh_type: SHT_SYMTAB,
+            flags: 0,
+            addr: 0,
+            offset: symtab_offset,
+            size: symtab_size,
+            link: 3,
+            info: first_global,
+            addralign: 8,
+            entsize: SYMENT_SIZE,
+        },
     )?;
     write_shdr(
         &mut out,
-        strtab_name,
-        SHT_STRTAB,
-        0,
-        0,
-        strtab_offset,
-        strtab.len() as u64,
-        0,
-        0,
-        1,
-        0,
+        &Shdr {
+            name: strtab_name,
+            sh_type: SHT_STRTAB,
+            flags: 0,
+            addr: 0,
+            offset: strtab_offset,
+            size: strtab.len() as u64,
+            link: 0,
+            info: 0,
+            addralign: 1,
+            entsize: 0,
+        },
     )?;
     write_shdr(
         &mut out,
-        shstrtab_name,
-        SHT_STRTAB,
-        0,
-        0,
-        shstrtab_offset,
-        shstrtab.len() as u64,
-        0,
-        0,
-        1,
-        0,
+        &Shdr {
+            name: shstrtab_name,
+            sh_type: SHT_STRTAB,
+            flags: 0,
+            addr: 0,
+            offset: shstrtab_offset,
+            size: shstrtab.len() as u64,
+            link: 0,
+            info: 0,
+            addralign: 1,
+            entsize: 0,
+        },
     )?;
     out.flush()
 }
@@ -259,33 +262,42 @@ fn write_sym(
 }
 
 /// Appends one 64-byte section header.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the fields mirror the fixed ELF64_Shdr layout"
-)]
-fn write_shdr(
-    out: &mut BufWriter<File>,
+fn write_shdr(out: &mut BufWriter<File>, hdr: &Shdr) -> io::Result<()> {
+    out.write_all(&hdr.name.to_le_bytes())?;
+    out.write_all(&hdr.sh_type.to_le_bytes())?;
+    out.write_all(&hdr.flags.to_le_bytes())?;
+    out.write_all(&hdr.addr.to_le_bytes())?;
+    out.write_all(&hdr.offset.to_le_bytes())?;
+    out.write_all(&hdr.size.to_le_bytes())?;
+    out.write_all(&hdr.link.to_le_bytes())?;
+    out.write_all(&hdr.info.to_le_bytes())?;
+    out.write_all(&hdr.addralign.to_le_bytes())?;
+    out.write_all(&hdr.entsize.to_le_bytes())
+}
+
+/// One section-header record, field by field.
+#[derive(Debug, Default)]
+struct Shdr {
+    /// Section name offset in `.strtab`.
     name: u32,
+    /// Section type.
     sh_type: u32,
+    /// Section flags.
     flags: u64,
+    /// Virtual address.
     addr: u64,
+    /// File offset.
     offset: u64,
+    /// Section size.
     size: u64,
+    /// Linked section index.
     link: u32,
+    /// Section-specific info.
     info: u32,
+    /// Required alignment.
     addralign: u64,
+    /// Entry size.
     entsize: u64,
-) -> io::Result<()> {
-    out.write_all(&name.to_le_bytes())?;
-    out.write_all(&sh_type.to_le_bytes())?;
-    out.write_all(&flags.to_le_bytes())?;
-    out.write_all(&addr.to_le_bytes())?;
-    out.write_all(&offset.to_le_bytes())?;
-    out.write_all(&size.to_le_bytes())?;
-    out.write_all(&link.to_le_bytes())?;
-    out.write_all(&info.to_le_bytes())?;
-    out.write_all(&addralign.to_le_bytes())?;
-    out.write_all(&entsize.to_le_bytes())
 }
 
 /// Rounds `v` up to the next multiple of 8.
@@ -295,11 +307,7 @@ const fn align8(v: u64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use crate::assemble::{Assembler, EngineConfig};
     use std::fs;

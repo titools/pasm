@@ -7,7 +7,6 @@
 //! error instead of pasm's two-token quirks.
 
 #![forbid(unsafe_code)]
-
 use std::env;
 use std::fs::File;
 use std::io::{self, IsTerminal as _, Write as _};
@@ -23,10 +22,6 @@ use pasm::{AssembleError, CoreVersion, Diagnostics, Endianness, Level, Options};
     name = "pasm",
     about = "Assembler for the TI PRU (Programmable Real-time Unit), a Rust reimplementation of pasm 0.87",
     disable_version_flag = true
-)]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "one field per pasm output flag bit"
 )]
 struct Cli {
     /// Main source file to assemble.
@@ -350,11 +345,7 @@ fn output_base(options: &Options) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     fn args(items: &[&str]) -> Vec<String> {

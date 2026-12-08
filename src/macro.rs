@@ -11,7 +11,6 @@
 //! [`Macros::cleanup`] runs after every pass, resetting `MacroId`.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 use crate::srcline::{self, SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
 use crate::structs::NameFlags;
@@ -28,6 +27,11 @@ pub const MACRO_MAX_LINES: usize = 128;
 pub const MACRO_LINE_MAX: usize = 256;
 /// The body label cap.
 pub const MACRO_MAX_LABELS: usize = 32;
+
+/// The unit failure of the macro entry points: every diagnostic is already
+/// on `diags`, so the error carries nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MacroError;
 
 /// One macro record. Fields that
 /// are fixed-size counters in the C are `Vec` lengths here.
@@ -81,10 +85,6 @@ pub struct ExpansionHandle(usize);
 
 /// What one body line did (`MacroEnter`'s loop-body classification).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the reader contract and must stay closed"
-)]
 pub enum BodyOutcome {
     /// The line was consumed or stored — read the next one.
     Continue,
@@ -191,10 +191,6 @@ impl Macros {
     /// # Errors
     /// The V0 gate, a `CheckName` collision or a name of 128+ bytes — all
     /// reported through `diags`.
-    #[expect(
-        clippy::result_unit_err,
-        reason = "the failure signal mirrors the C's -1 return; diagnostics carry the detail"
-    )]
     pub fn macro_start(
         &mut self,
         name: &str,
@@ -203,7 +199,7 @@ impl Macros {
         pass: u8,
         core: u8,
         diags: &mut Diagnostics,
-    ) -> Result<MacroHandle, ()> {
+    ) -> Result<MacroHandle, MacroError> {
         if core == 0 {
             report_error(
                 diags,
@@ -211,10 +207,10 @@ impl Macros {
                 invocation_location,
                 ".macro illegal with specified core version".to_owned(),
             );
-            return Err(());
+            return Err(MacroError);
         }
         if !self.check_name(name, flags, pass, invocation_location, diags) {
-            return Err(());
+            return Err(MacroError);
         }
         if name.len() >= MACRO_NAME_LEN {
             report_error(
@@ -223,7 +219,7 @@ impl Macros {
                 invocation_location,
                 "Macro name too long".to_owned(),
             );
-            return Err(());
+            return Err(MacroError);
         }
 
         // `MacroCreate` (429–465).
@@ -337,7 +333,6 @@ impl Macros {
     /// `name=default`. The C return value is ignored by the caller; failures
     /// are reported and leave `arguments` untouched, so the next operand
     /// overwrites the slot.
-    #[expect(clippy::too_many_lines, reason = "one-to-one with MacroAddArg's scan")]
     fn macro_add_arg(
         &mut self,
         index: usize,
@@ -501,21 +496,17 @@ impl Macros {
     /// # Errors
     /// Not found (silently — the dispatch checked), recursion, or an
     /// argument-count failure — all reported through `diags`.
-    #[expect(
-        clippy::result_unit_err,
-        reason = "the failure signal mirrors the C's 0 return; diagnostics carry the detail"
-    )]
     pub fn expansion_start(
         &mut self,
         terms: &[Vec<u8>],
         pass: u8,
         location: &Location,
         diags: &mut Diagnostics,
-    ) -> Result<ExpansionHandle, ()> {
+    ) -> Result<ExpansionHandle, MacroError> {
         let term_cnt = terms.len();
         let name = String::from_utf8_lossy(&terms[0]).into_owned();
         let Some(index) = self.list.iter().rposition(|m| m.name == name) else {
-            return Err(());
+            return Err(MacroError);
         };
 
         // Recursion: a nested invocation keeps the outer record's `InUse`
@@ -527,7 +518,7 @@ impl Macros {
                 location,
                 format!("Illegal recursive use of macro '{name}'"),
             );
-            return Err(());
+            return Err(MacroError);
         }
         // Fewer arguments than parameters is not an error: the unsupplied
         // parameters expand to their default or to an empty string, the
@@ -543,7 +534,7 @@ impl Macros {
                     self.list[index].arguments
                 ),
             );
-            return Err(());
+            return Err(MacroError);
         }
 
         self.list[index].expands += 1;
@@ -689,11 +680,7 @@ impl Macros {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     fn loc() -> Location {

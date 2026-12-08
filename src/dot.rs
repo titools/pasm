@@ -12,16 +12,11 @@
 //! [`DotResult::Done`] is the C's 0, [`DotResult::Failed`] the C's −1.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
 use crate::isa::{self, DOT_CMDS, Field};
 
 /// The per-command environment: the globals `DotCommand` reads.
-#[expect(
-    missing_debug_implementations,
-    reason = "holds a closure reference; there is nothing to debug-print"
-)]
 pub struct DotEnv<'a> {
     /// The `-V#` target: 0 = V0 … 3 = V3.
     pub core: u8,
@@ -74,10 +69,6 @@ impl Default for DotState {
 
 /// The `DotCommand` return contract.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the return set is fixed by the C's -1/0/>0 convention"
-)]
 pub enum DotResult {
     /// A replacement assembly line; the caller re-parses it at the same
     /// `file:line` (the C's positive return).
@@ -96,10 +87,6 @@ pub enum DotResult {
 /// One delegate command the engine executes on the ladder's behalf. The
 /// names are owned so the request outlives the term slice.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the delegate set is fixed by the dispatch contract and must stay closed"
-)]
 pub enum DotRequest {
     /// `.struct NAME` → `StructNew`.
     StructNew {
@@ -208,10 +195,6 @@ fn term(terms: &[Vec<u8>], i: usize) -> String {
 /// # Errors
 /// Every failing check reports through `diags` and returns
 /// [`DotResult::Failed`]; the delegates report their own messages.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one-to-one with the C's if/else ladder"
-)]
 pub fn dot_command(
     state: &mut DotState,
     env: &DotEnv<'_>,
@@ -250,31 +233,28 @@ pub fn dot_command(
             let at = |i: usize| -> u8 { operand.as_bytes().get(i).copied().unwrap_or(0) };
             let source = env.source_name.as_bytes();
             let at_src = |i: usize| -> u8 { source.get(i).copied().unwrap_or(0) };
-            let mut name_idx = 0usize;
-            let mut c = at(idx);
-            idx += 1;
-            let mut cs = at_src(name_idx);
-            name_idx += 1;
-            while c != 0 && c != b'"' {
-                // The C compares with toupper per character; the loop must
-                // also see the quote and the operand end, so a whole-string
-                // eq_ignore_ascii_case would change the semantics.
-                #[expect(
-                    clippy::manual_ignore_case_cmp,
-                    reason = "the scan must stop at quotes and end-of-operand"
-                )]
-                let mismatch = c.to_ascii_uppercase() != cs.to_ascii_uppercase();
-                if mismatch {
-                    return main_no_match(diags, pass, loc, &operand, env.source_name);
-                }
-                c = at(idx);
-                idx += 1;
-                cs = at_src(name_idx);
-                name_idx += 1;
+            // The quoted stem of the operand: up to the closing quote or the
+            // end of the operand.
+            let mut stem_end = idx;
+            while at(stem_end) != 0 && at(stem_end) != b'"' {
+                stem_end += 1;
             }
+            // Case-insensitive compare against the source name, zero-padded in
+            // the original per-character scan; a name shorter than the stem
+            // makes the slices' lengths differ, which fails the same way the
+            // NUL-vs-letter pair did.
+            let n = stem_end - idx;
+            let stem = &operand.as_bytes()[idx..stem_end];
+            let name_stem = &source[..n.min(source.len())];
+            if !stem.eq_ignore_ascii_case(name_stem) {
+                return main_no_match(diags, pass, loc, &operand, env.source_name);
+            }
+            let cs = at_src(n);
             if cs != 0 && cs != b'.' {
                 return main_no_match(diags, pass, loc, &operand, env.source_name);
             }
+            let c = at(stem_end);
+            idx = stem_end;
             if c == b'"' {
                 quote -= 1;
                 idx += 1;
@@ -354,14 +334,7 @@ pub fn dot_command(
             }
             // The C stores through an int*: a value above INT_MAX reinterprets
             // as negative, and the comparison below is signed.
-            #[expect(
-                clippy::cast_possible_wrap,
-                reason = "(int)val in the C: values above INT_MAX turn negative"
-            )]
-            #[expect(
-                clippy::as_conversions,
-                reason = "the same (int)val reinterpretation, documented above"
-            )]
+
             let val = val as i32;
             if val < state.code_offset {
                 return fail(
@@ -421,11 +394,7 @@ pub fn dot_command(
                     "Multiple .entrypoint declarations".to_owned(),
                 );
             }
-            #[expect(clippy::cast_possible_wrap, reason = "(int)val in the C, like .origin")]
-            #[expect(
-                clippy::as_conversions,
-                reason = "the same (int)val reinterpretation, documented above"
-            )]
+
             let entry = val as i32;
             state.entry_point = entry;
             state.have_entry = true;
@@ -503,8 +472,8 @@ pub fn dot_command(
                     "Can not use .setcallreg after code generation".to_owned(),
                 );
             }
-            let Some(arg) =
-                isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags)
+            let mut cx = isa::ArgCx::new(pass, loc, diags, env.lookup, env.endianness);
+            let Some(arg) = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx)
             else {
                 return DotResult::Failed;
             };
@@ -732,14 +701,10 @@ pub fn dot_cleanup(
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
-    use crate::structs::NameFlags;
     use crate::structs::Structs;
+    use crate::structs::{NameFlags, StructAssignNames};
 
     fn loc() -> Location {
         Location {
@@ -810,10 +775,12 @@ mod tests {
                 instance,
             } => structs
                 .assign(
-                    &template,
-                    &rs,
-                    &re,
-                    &instance,
+                    StructAssignNames {
+                        template_name: &template,
+                        rs_name: &rs,
+                        re_name: &re,
+                        def_name: &instance,
+                    },
                     NameFlags::default(),
                     pass,
                     &location,
@@ -1054,10 +1021,6 @@ mod tests {
     }
 
     #[test]
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one case per field/register/redefinition row"
-    )]
     fn setcallreg_sets_the_return_register_with_strict_fields() {
         let mut state = DotState::default();
         let mut structs = Structs::new(Endianness::Little, 1);
@@ -1311,11 +1274,7 @@ mod tests {
 
 #[cfg(test)]
 mod clpru_tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use crate::diag::Location as Loc;
     use crate::expr::Endianness;
@@ -1443,11 +1402,7 @@ mod clpru_tests {
 
 #[cfg(test)]
 mod include_bss_tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use crate::diag::Location as Loc2;
     use crate::expr::Endianness;

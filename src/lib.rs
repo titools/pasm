@@ -18,7 +18,6 @@
 //! ```
 //! ```
 #![forbid(unsafe_code)]
-
 mod api;
 pub mod artifacts;
 pub mod assemble;

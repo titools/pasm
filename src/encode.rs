@@ -11,7 +11,6 @@
 //! order.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
 use crate::isa::{self, ArgType, Field, OP_ADD, PruArg, TokenType};
@@ -72,10 +71,6 @@ const OP_AND: usize = 9;
 /// The per-instruction environment `ProcessOp` reads from the globals:
 /// `Core`, `OPTION_BIGENDIAN`, `Pass`, `CodeOffset` and the `.setcallreg`
 /// state (`RetRegValue`/`RetRegField`).
-#[expect(
-    missing_debug_implementations,
-    reason = "holds a closure reference; there is nothing to debug-print"
-)]
 pub struct OpEnv<'a> {
     /// The `-V#` target: 0 = V0 … 3 = V3.
     pub core: u8,
@@ -113,10 +108,6 @@ fn term(terms: &[Vec<u8>], i: usize) -> String {
 ///
 /// Every error is reported through `diags`; words reach the caller through
 /// `emit`, one `GenOp` per call.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one-to-one with the C's single 1368-line switch"
-)]
 pub fn process_op(
     env: &OpEnv<'_>,
     terms: &[Vec<u8>],
@@ -132,6 +123,7 @@ pub fn process_op(
     let term_cnt = terms.len();
     let loc = location;
     let pass = env.pass;
+    let mut cx = isa::ArgCx::new(pass, loc, diags, env.lookup, env.endianness);
     let mut inst = [PruArg::default(); 4];
 
     match op {
@@ -145,7 +137,7 @@ pub fn process_op(
                 );
                 return false;
             }
-            if !parse_arithmetic(env, terms, term_cnt, &mut inst, 255, loc, diags) {
+            if !parse_arithmetic(env, terms, term_cnt, &mut inst, 255, &mut cx) {
                 return false;
             }
             code_arithmetic(env, op, &inst, emit);
@@ -200,7 +192,7 @@ pub fn process_op(
             } else {
                 255
             };
-            if !parse_arithmetic(env, terms, term_cnt, &mut inst, imm_max, loc, diags) {
+            if !parse_arithmetic(env, terms, term_cnt, &mut inst, imm_max, &mut cx) {
                 return false;
             }
             code_arithmetic(env, op, &inst, emit);
@@ -214,21 +206,12 @@ pub fn process_op(
                 return false;
             }
             if term_cnt == 4 {
-                if !parse_arithmetic(env, terms, term_cnt, &mut inst, 255, loc, diags) {
+                if !parse_arithmetic(env, terms, term_cnt, &mut inst, 255, &mut cx) {
                     return false;
                 }
             } else if term_cnt == 2 {
                 // "OPCODE Rdst.Tnn"
-                inst[0] = match isa::get_register(
-                    &term(terms, 1),
-                    1,
-                    true,
-                    0,
-                    env.core,
-                    pass,
-                    loc,
-                    diags,
-                ) {
+                inst[0] = match isa::get_register(&term(terms, 1), 1, true, 0, env.core, &mut cx) {
                     Some(arg) => arg,
                     None => return false,
                 };
@@ -252,45 +235,18 @@ pub fn process_op(
                 };
             } else {
                 // "OPCODE Rdst, Rsrc.Tnn" and "OPCODE Rdst, OP(255)".
-                inst[0] = match isa::get_register(
-                    &term(terms, 1),
-                    1,
-                    false,
-                    0,
-                    env.core,
-                    pass,
-                    loc,
-                    diags,
-                ) {
+                inst[0] = match isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx) {
                     Some(arg) => arg,
                     None => return false,
                 };
                 if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                    inst[1] = match isa::get_register(
-                        &term(terms, 2),
-                        2,
-                        true,
-                        0,
-                        env.core,
-                        pass,
-                        loc,
-                        diags,
-                    ) {
-                        Some(arg) => arg,
-                        None => return false,
-                    };
+                    inst[1] =
+                        match isa::get_register(&term(terms, 2), 2, true, 0, env.core, &mut cx) {
+                            Some(arg) => arg,
+                            None => return false,
+                        };
                 } else {
-                    inst[1] = match isa::get_im_value(
-                        &term(terms, 2),
-                        2,
-                        0,
-                        31,
-                        pass,
-                        loc,
-                        diags,
-                        env.lookup,
-                        env.endianness,
-                    ) {
+                    inst[1] = match isa::get_im_value(&term(terms, 2), 2, 0, 31, &mut cx) {
                         Some(arg) => arg,
                         None => return false,
                     };
@@ -319,19 +275,9 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
             let Some(dst) = dst else { return false };
-            let imm = isa::get_im_value(
-                &term(terms, 2),
-                2,
-                0,
-                65535,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let imm = isa::get_im_value(&term(terms, 2), 2, 0, 65535, &mut cx);
             let Some(imm) = imm else { return false };
             let opcode = 0x24u32 << 24 | dst.value | dst.field.bits() << 5 | imm.value << 8;
             emit(opcode);
@@ -344,19 +290,9 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
             let Some(dst) = dst else { return false };
-            let imm = isa::get_im_value(
-                &term(terms, 2),
-                2,
-                0,
-                0xFFFF_FFFF,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let imm = isa::get_im_value(&term(terms, 2), 2, 0, 0xFFFF_FFFF, &mut cx);
             let Some(imm) = imm else { return false };
             if imm.value <= 0xFFFF {
                 emit(0x24u32 << 24 | dst.value | dst.field.bits() << 5 | imm.value << 8);
@@ -373,25 +309,14 @@ pub fn process_op(
             }
             // If the second term is not reg, treat similar to LDI.
             if !isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let dst =
-                    isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+                let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
                 let Some(dst) = dst else { return false };
                 let max = match dst.field {
                     Field::B0 | Field::B1 | Field::B2 | Field::B3 => 255,
                     Field::W0 | Field::W1 | Field::W2 => 65535,
                     Field::Full => u32::MAX,
                 };
-                let imm = isa::get_im_value(
-                    &term(terms, 2),
-                    2,
-                    0,
-                    max,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                );
+                let imm = isa::get_im_value(&term(terms, 2), 2, 0, max, &mut cx);
                 let Some(imm) = imm else { return false };
                 let mut dst_field = dst.field;
                 let mut imm_value = imm.value;
@@ -408,9 +333,9 @@ pub fn process_op(
                 return true;
             }
             // Register to register: code as an AND.
-            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
             let Some(dst) = dst else { return false };
-            let src = isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            let src = isa::get_register(&term(terms, 2), 2, false, 0, env.core, &mut cx);
             let Some(src) = src else { return false };
             inst[0] = dst;
             inst[1] = src;
@@ -432,11 +357,10 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            inst[0] =
-                match isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags) {
-                    Some(arg) => arg,
-                    None => return false,
-                };
+            inst[0] = match isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx) {
+                Some(arg) => arg,
+                None => return false,
+            };
             if inst[0].field != Field::Full {
                 fail(
                     diags,
@@ -449,31 +373,12 @@ pub fn process_op(
             // SCAN copies R0 to R1.
             inst[1] = inst[0];
             if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                inst[2] = match isa::get_register(
-                    &term(terms, 2),
-                    2,
-                    false,
-                    0,
-                    env.core,
-                    pass,
-                    loc,
-                    diags,
-                ) {
+                inst[2] = match isa::get_register(&term(terms, 2), 2, false, 0, env.core, &mut cx) {
                     Some(arg) => arg,
                     None => return false,
                 };
             } else {
-                inst[2] = match isa::get_im_value(
-                    &term(terms, 2),
-                    2,
-                    0,
-                    255,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                ) {
+                inst[2] = match isa::get_im_value(&term(terms, 2), 2, 0, 255, &mut cx) {
                     Some(arg) => arg,
                     None => return false,
                 };
@@ -481,7 +386,7 @@ pub fn process_op(
             code_arithmetic(env, op, &inst, emit);
             true
         }
-        OP_MVIB | OP_MVIW | OP_MVID => code_mvi(env, op, terms, term_cnt, loc, diags, emit),
+        OP_MVIB | OP_MVIW | OP_MVID => code_mvi(env, op, terms, term_cnt, &mut cx, emit),
         44 => {
             // OP_HALT
             if env.core < 1 {
@@ -514,17 +419,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 1 operand".to_owned());
                 return false;
             }
-            let imm = isa::get_im_value(
-                &term(terms, 1),
-                1,
-                0,
-                1,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let imm = isa::get_im_value(&term(terms, 1), 1, 0, 1, &mut cx);
             let Some(imm) = imm else { return false };
             emit(0x1Fu32 << 25 | imm.value << 23);
             // V1/V2 append the second word; V3 encodes it in one.
@@ -534,17 +429,7 @@ pub fn process_op(
             true
         }
         // SBBO(20)/LBBO(18)/SBCO(21)/LBCO(19): the burst group.
-        18..=21 => {
-            let opcode = match op {
-                20 => 0xEu32 << 28, // SBBO
-                18 => 0xFu32 << 28, // LBBO
-                21 => 0x8u32 << 28, // SBCO
-                _ => 0x9u32 << 28,  // LBCO
-            };
-            code_burst(
-                env, op, opcode, terms, term_cnt, &mut inst, loc, diags, emit,
-            )
-        }
+        18..=21 => code_burst(env, op, terms, term_cnt, &mut inst, &mut cx, emit),
         OP_SXIN | OP_SXOUT | OP_SXCHG | OP_XIN | OP_XOUT | OP_XCHG => {
             let mut opcode = match op {
                 OP_SXIN => (0x5Du32 << 23) | (1 << 14),
@@ -577,22 +462,11 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 3 operands".to_owned());
                 return false;
             }
-            let id = isa::get_im_value(
-                &term(terms, 1),
-                1,
-                0,
-                253,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let id = isa::get_im_value(&term(terms, 1), 1, 0, 253, &mut cx);
             let Some(id) = id else { return false };
             inst[0] = id;
             if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let arg =
-                    isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+                let arg = isa::get_register(&term(terms, 2), 2, false, 0, env.core, &mut cx);
                 let Some(arg) = arg else { return false };
                 if arg.value == 31 {
                     fail(diags, pass, loc, "Operand 2 R31 is illegal".to_owned());
@@ -600,36 +474,16 @@ pub fn process_op(
                 }
                 inst[1] = arg;
             } else {
-                let arg = isa::get_im_value(
-                    &term(terms, 2),
-                    2,
-                    0,
-                    123,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                );
+                let arg = isa::get_im_value(&term(terms, 2), 2, 0, 123, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             }
             if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-                let arg = isa::get_r0offset(&term(terms, 3), 3, pass, loc, diags);
+                let arg = isa::get_r0offset(&term(terms, 3), 3, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[2] = arg;
             } else {
-                let arg = isa::get_im_value(
-                    &term(terms, 3),
-                    3,
-                    1,
-                    124,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                );
+                let arg = isa::get_im_value(&term(terms, 3), 3, 1, 124, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[2] = arg;
             }
@@ -667,19 +521,9 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
             let Some(dst) = dst else { return false };
-            let imm = isa::get_im_value(
-                &term(terms, 2),
-                2,
-                0,
-                255,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let imm = isa::get_im_value(&term(terms, 2), 2, 0, 255, &mut cx);
             let Some(imm) = imm else { return false };
             emit(0xBu32 << 28 | dst.value | dst.field.bits() << 5 | imm.value << 8 | 1 << 24);
             true
@@ -699,40 +543,19 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 or 3 operands".to_owned());
                 return false;
             }
-            let src = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let src = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
             let Some(src) = src else { return false };
             inst[0] = src;
-            let imm = isa::get_im_value(
-                &term(terms, 2),
-                2,
-                0,
-                255,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let imm = isa::get_im_value(&term(terms, 2), 2, 0, 255, &mut cx);
             let Some(imm) = imm else { return false };
             inst[1] = imm;
             if term_cnt == 4 {
                 if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-                    let arg =
-                        isa::get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+                    let arg = isa::get_register(&term(terms, 3), 3, false, 0, env.core, &mut cx);
                     let Some(arg) = arg else { return false };
                     inst[2] = arg;
                 } else {
-                    let arg = isa::get_im_value(
-                        &term(terms, 3),
-                        3,
-                        0,
-                        255,
-                        pass,
-                        loc,
-                        diags,
-                        env.lookup,
-                        env.endianness,
-                    );
+                    let arg = isa::get_im_value(&term(terms, 3), 3, 0, 255, &mut cx);
                     let Some(arg) = arg else { return false };
                     inst[2] = arg;
                 }
@@ -761,26 +584,15 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
             let Some(dst) = dst else { return false };
             inst[0] = dst;
             if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let arg =
-                    isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+                let arg = isa::get_register(&term(terms, 2), 2, false, 0, env.core, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             } else {
-                let arg = isa::get_im_value(
-                    &term(terms, 2),
-                    2,
-                    0,
-                    65535,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                );
+                let arg = isa::get_im_value(&term(terms, 2), 2, 0, 65535, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             }
@@ -808,22 +620,11 @@ pub fn process_op(
                 return false;
             }
             if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
-                let arg =
-                    isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+                let arg = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             } else {
-                let arg = isa::get_im_value(
-                    &term(terms, 1),
-                    1,
-                    0,
-                    65535,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                );
+                let arg = isa::get_im_value(&term(terms, 1), 1, 0, 65535, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             }
@@ -859,35 +660,15 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let off = isa::get_loop_offset(
-                &term(terms, 1),
-                1,
-                env.code_offset,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let off = isa::get_loop_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
             let Some(off) = off else { return false };
             inst[0] = off;
             if isa::check_token_type(&term(terms, 2)).contains(TokenType::REG_BASE) {
-                let arg =
-                    isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+                let arg = isa::get_register(&term(terms, 2), 2, false, 0, env.core, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[1] = arg;
             } else {
-                let arg = isa::get_im_value(
-                    &term(terms, 2),
-                    2,
-                    0,
-                    256,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                );
+                let arg = isa::get_im_value(&term(terms, 2), 2, 0, 256, &mut cx);
                 let Some(arg) = arg else { return false };
                 if arg.value == 0 {
                     fail(diags, pass, loc, "Null loop count".to_owned());
@@ -918,38 +699,18 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 3 operands".to_owned());
                 return false;
             }
-            let off = isa::get_jmp_offset(
-                &term(terms, 1),
-                1,
-                env.code_offset,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
             let Some(off) = off else { return false };
             inst[0] = off;
-            let left = isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+            let left = isa::get_register(&term(terms, 2), 2, false, 0, env.core, &mut cx);
             let Some(left) = left else { return false };
             inst[1] = left;
             if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-                let arg =
-                    isa::get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+                let arg = isa::get_register(&term(terms, 3), 3, false, 0, env.core, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[2] = arg;
             } else {
-                let arg = isa::get_im_value(
-                    &term(terms, 3),
-                    3,
-                    0,
-                    255,
-                    pass,
-                    loc,
-                    diags,
-                    env.lookup,
-                    env.endianness,
-                );
+                let arg = isa::get_im_value(&term(terms, 3), 3, 0, 255, &mut cx);
                 let Some(arg) = arg else { return false };
                 inst[2] = arg;
             }
@@ -962,16 +723,7 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 1 operand".to_owned());
                 return false;
             }
-            let off = isa::get_jmp_offset(
-                &term(terms, 1),
-                1,
-                env.code_offset,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
             let Some(off) = off else { return false };
             inst[0] = off;
             let mut opcode = 0xFu32 << 27;
@@ -992,22 +744,13 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 to 3 operands".to_owned());
                 return false;
             }
-            let off = isa::get_jmp_offset(
-                &term(terms, 1),
-                1,
-                env.code_offset,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
             let Some(off) = off else { return false };
             inst[0] = off;
-            let test = isa::get_register(&term(terms, 2), 2, true, 0, env.core, pass, loc, diags);
+            let test = isa::get_register(&term(terms, 2), 2, true, 0, env.core, &mut cx);
             let Some(test) = test else { return false };
             inst[1] = test;
-            if !bittest_tail(env, terms, term_cnt, &mut inst, loc, diags, 3) {
+            if !bittest_tail(env, terms, term_cnt, &mut inst, &mut cx, 3) {
                 return false;
             }
             code_qb(opcode, &inst, emit);
@@ -1031,10 +774,10 @@ pub fn process_op(
                 field: Field::B0,
                 bit: None,
             };
-            let test = isa::get_register(&term(terms, 1), 1, true, 0, env.core, pass, loc, diags);
+            let test = isa::get_register(&term(terms, 1), 1, true, 0, env.core, &mut cx);
             let Some(test) = test else { return false };
             inst[1] = test;
-            if !bittest_tail(env, terms, term_cnt, &mut inst, loc, diags, 2) {
+            if !bittest_tail(env, terms, term_cnt, &mut inst, &mut cx, 2) {
                 return false;
             }
             code_qb(opcode, &inst, emit);
@@ -1054,29 +797,9 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let start = isa::get_im_value(
-                &term(terms, 1),
-                1,
-                0,
-                123,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
             let Some(start) = start else { return false };
-            let len = isa::get_im_value(
-                &term(terms, 2),
-                2,
-                0,
-                124,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let len = isa::get_im_value(&term(terms, 2), 2, 0, 124, &mut cx);
             let Some(len) = len else { return false };
             if start.value + len.value > 124 {
                 fail(
@@ -1115,29 +838,9 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
                 return false;
             }
-            let start = isa::get_im_value(
-                &term(terms, 1),
-                1,
-                0,
-                123,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
             let Some(start) = start else { return false };
-            let len = isa::get_im_value(
-                &term(terms, 2),
-                2,
-                0,
-                124,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let len = isa::get_im_value(&term(terms, 2), 2, 0, 124, &mut cx);
             let Some(len) = len else { return false };
             if start.value + len.value > 124 {
                 fail(
@@ -1190,33 +893,21 @@ fn parse_arithmetic(
     term_cnt: usize,
     inst: &mut [PruArg; 4],
     imm_max: u32,
-    loc: &Location,
-    diags: &mut Diagnostics,
+    cx: &mut isa::ArgCx,
 ) -> bool {
-    let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, env.pass, loc, diags);
+    let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, cx);
     let Some(dst) = dst else { return false };
     inst[0] = dst;
-    let src = isa::get_register(&term(terms, 2), 2, false, 0, env.core, env.pass, loc, diags);
+    let src = isa::get_register(&term(terms, 2), 2, false, 0, env.core, cx);
     let Some(src) = src else { return false };
     inst[1] = src;
     if term_cnt == 4 {
         if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-            let arg =
-                isa::get_register(&term(terms, 3), 3, false, 0, env.core, env.pass, loc, diags);
+            let arg = isa::get_register(&term(terms, 3), 3, false, 0, env.core, cx);
             let Some(arg) = arg else { return false };
             inst[2] = arg;
         } else {
-            let arg = isa::get_im_value(
-                &term(terms, 3),
-                3,
-                0,
-                imm_max,
-                env.pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let arg = isa::get_im_value(&term(terms, 3), 3, 0, imm_max, cx);
             let Some(arg) = arg else { return false };
             inst[2] = arg;
         }
@@ -1232,14 +923,6 @@ fn parse_arithmetic(
 }
 
 /// The shared ALU word: the shared ALU word.
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "op is a CheckOpcode index, at most OP_MAXIDX (72)"
-)]
-#[expect(
-    clippy::as_conversions,
-    reason = "the same bounded index casts, documented above"
-)]
 fn code_arithmetic(env: &OpEnv<'_>, op: usize, inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
     let _ = env;
     let op_index = op as u32;
@@ -1267,17 +950,12 @@ fn code_arithmetic(env: &OpEnv<'_>, op: usize, inst: &[PruArg; 4], emit: &mut dy
 
 /// The `CODE_MVI`/`CODE_MVI_PLUS` pair: the register
 /// form (rewritten to `AND`, V1+) and the pointer form (V2+).
-#[expect(
-    clippy::too_many_lines,
-    reason = "one-to-one with the CODE_MVI/CODE_MVI_PLUS pair"
-)]
 fn code_mvi(
     env: &OpEnv<'_>,
     op: usize,
     terms: &[Vec<u8>],
     term_cnt: usize,
-    loc: &Location,
-    diags: &mut Diagnostics,
+    cx: &mut isa::ArgCx,
     emit: &mut dyn FnMut(u32),
 ) -> bool {
     let size: u32 = match op {
@@ -1285,27 +963,31 @@ fn code_mvi(
         OP_MVIW => 2,
         _ => 4, // OP_MVID
     };
-    let pass = env.pass;
     if env.core < 1 {
         fail(
-            diags,
-            pass,
-            loc,
+            cx.diags,
+            cx.pass,
+            cx.location,
             "Instruction illegal with specified core version".to_owned(),
         );
         return false;
     }
     if term_cnt == 4 {
         fail(
-            diags,
-            pass,
-            loc,
+            cx.diags,
+            cx.pass,
+            cx.location,
             "3 operand mode not supported on this core".to_owned(),
         );
         return false;
     }
     if term_cnt != 3 {
-        fail(diags, pass, loc, "Expected 2 operands".to_owned());
+        fail(
+            cx.diags,
+            cx.pass,
+            cx.location,
+            "Expected 2 operands".to_owned(),
+        );
         return false;
     }
     let mut inst = [PruArg::default(); 4];
@@ -1316,24 +998,14 @@ fn code_mvi(
         if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
             // `*&addr`: an immediate register-file address.
             let num = i as u32; // i is the 1..=2 loop counter
-            let addr = isa::get_im_value(
-                &term(terms, i)[1..],
-                num,
-                0,
-                127,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let addr = isa::get_im_value(&term(terms, i)[1..], num, 0, 127, cx);
             let Some(addr) = addr else { return false };
-            let arg = isa::offset2_reg(num, addr.value, size, env.endianness, pass, loc, diags);
+            let arg = isa::offset2_reg(num, addr.value, size, cx);
             let Some(arg) = arg else { return false };
             inst[i - 1] = arg;
         } else if argtype.bits() == TokenType::REG_BASE.bits() {
             let num = i as u32; // i is the 1..=2 loop counter
-            let arg = isa::get_register(&term(terms, i), num, false, 0, env.core, pass, loc, diags);
+            let arg = isa::get_register(&term(terms, i), num, false, 0, env.core, cx);
             let Some(arg) = arg else { return false };
             inst[i - 1] = arg;
         } else {
@@ -1363,9 +1035,9 @@ fn code_mvi(
     // CODE_MVI_PLUS.
     if env.core < 2 {
         fail(
-            diags,
-            pass,
-            loc,
+            cx.diags,
+            cx.pass,
+            cx.location,
             "This form of MVIx illegal with specified core version".to_owned(),
         );
         return false;
@@ -1386,32 +1058,13 @@ fn code_mvi(
         }
     }
     if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
-        let addr = isa::get_im_value(
-            &term(terms, 1)[1..],
-            1,
-            0,
-            127,
-            pass,
-            loc,
-            diags,
-            env.lookup,
-            env.endianness,
-        );
+        let addr = isa::get_im_value(&term(terms, 1)[1..], 1, 0, 127, cx);
         let Some(addr) = addr else { return false };
-        let arg = isa::offset2_reg(1, addr.value, size, env.endianness, pass, loc, diags);
+        let arg = isa::offset2_reg(1, addr.value, size, cx);
         let Some(arg) = arg else { return false };
         inst[0] = arg;
     } else {
-        let arg = isa::get_register(
-            &term(terms, 1)[idx..],
-            1,
-            false,
-            term_c,
-            env.core,
-            pass,
-            loc,
-            diags,
-        );
+        let arg = isa::get_register(&term(terms, 1)[idx..], 1, false, term_c, env.core, cx);
         let Some(arg) = arg else { return false };
         inst[0] = arg;
     }
@@ -1431,38 +1084,19 @@ fn code_mvi(
         }
     }
     if argtype.bits() == TokenType::REG_PTR.bits() | TokenType::REG_ADDR.bits() {
-        let addr = isa::get_im_value(
-            &term(terms, 2)[1..],
-            2,
-            0,
-            127,
-            pass,
-            loc,
-            diags,
-            env.lookup,
-            env.endianness,
-        );
+        let addr = isa::get_im_value(&term(terms, 2)[1..], 2, 0, 127, cx);
         let Some(addr) = addr else { return false };
-        let arg = isa::offset2_reg(2, addr.value, size, env.endianness, pass, loc, diags);
+        let arg = isa::offset2_reg(2, addr.value, size, cx);
         let Some(arg) = arg else { return false };
         inst[1] = arg;
     } else {
-        let arg = isa::get_register(
-            &term(terms, 2)[idx..],
-            2,
-            false,
-            term_c,
-            env.core,
-            pass,
-            loc,
-            diags,
-        );
+        let arg = isa::get_register(&term(terms, 2)[idx..], 2, false, term_c, env.core, cx);
         let Some(arg) = arg else { return false };
         inst[1] = arg;
     }
 
     if term_cnt == 4 {
-        let arg = isa::get_r0offset(&term(terms, 3), 3, pass, loc, diags);
+        let arg = isa::get_r0offset(&term(terms, 3), 3, cx);
         let Some(arg) = arg else { return false };
         inst[2] = arg;
     }
@@ -1473,18 +1107,18 @@ fn code_mvi(
             && (inst[1].value != 1 || inst[1].field.bits() > Field::B3.bits()))
     {
         fail(
-            diags,
-            pass,
-            loc,
+            cx.diags,
+            cx.pass,
+            cx.location,
             "RegFile pointers must be R1.b0 through R1.b3".to_owned(),
         );
         return false;
     }
     if itype == 0 {
         fail(
-            diags,
-            pass,
-            loc,
+            cx.diags,
+            cx.pass,
+            cx.location,
             "No indirection specified (use MOV)".to_owned(),
         );
         return false;
@@ -1504,103 +1138,73 @@ fn code_mvi(
 }
 
 /// The burst opcodes — SBBO/LBBO/SBCO/LBCO: SBBO/LBBO/SBCO/LBCO.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors the C's BURST_OPCODE goto block"
-)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one-to-one with BURST_OPCODE's scan-and-pack sequence"
-)]
 fn code_burst(
     env: &OpEnv<'_>,
     op: usize,
-    opcode: u32,
     terms: &[Vec<u8>],
     term_cnt: usize,
     inst: &mut [PruArg; 4],
-    loc: &Location,
-    diags: &mut Diagnostics,
+    cx: &mut isa::ArgCx,
     emit: &mut dyn FnMut(u32),
 ) -> bool {
-    let pass = env.pass;
+    let opcode = match op {
+        20 => 0xEu32 << 28, // SBBO
+        18 => 0xFu32 << 28, // LBBO
+        21 => 0x8u32 << 28, // SBCO
+        _ => 0x9u32 << 28,  // LBCO
+    };
     if term_cnt != 5 {
-        fail(diags, pass, loc, "Expected 4 operands".to_owned());
+        fail(
+            cx.diags,
+            cx.pass,
+            cx.location,
+            "Expected 4 operands".to_owned(),
+        );
         return false;
     }
     if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
-        let arg = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+        let arg = isa::get_register(&term(terms, 1), 1, false, 0, env.core, cx);
         let Some(arg) = arg else { return false };
         inst[0] = arg;
     } else {
-        let arg = isa::get_im_value(
-            &term(terms, 1),
-            1,
-            0,
-            127,
-            pass,
-            loc,
-            diags,
-            env.lookup,
-            env.endianness,
-        );
+        let arg = isa::get_im_value(&term(terms, 1), 1, 0, 127, cx);
         let Some(arg) = arg else { return false };
         inst[0] = arg;
     }
     if op == 20 || op == 18 {
         // SBBO/LBBO: the base register, no fields.
-        let arg = isa::get_register(&term(terms, 2), 2, false, 0, env.core, pass, loc, diags);
+        let arg = isa::get_register(&term(terms, 2), 2, false, 0, env.core, cx);
         let Some(arg) = arg else { return false };
         if arg.field != Field::Full {
             fail(
-                diags,
-                pass,
-                loc,
+                cx.diags,
+                cx.pass,
+                cx.location,
                 "Register fields not allowed on operand 2".to_owned(),
             );
             return false;
         }
         inst[1] = arg;
     } else {
-        let arg = isa::get_constant(&term(terms, 2), 2, pass, loc, diags);
+        let arg = isa::get_constant(&term(terms, 2), 2, cx);
         let Some(arg) = arg else { return false };
         inst[1] = arg;
     }
     if isa::check_token_type(&term(terms, 3)).contains(TokenType::REG_BASE) {
-        let arg = isa::get_register(&term(terms, 3), 3, false, 0, env.core, pass, loc, diags);
+        let arg = isa::get_register(&term(terms, 3), 3, false, 0, env.core, cx);
         let Some(arg) = arg else { return false };
         inst[2] = arg;
     } else {
-        let arg = isa::get_im_value(
-            &term(terms, 3),
-            3,
-            0,
-            255,
-            pass,
-            loc,
-            diags,
-            env.lookup,
-            env.endianness,
-        );
+        let arg = isa::get_im_value(&term(terms, 3), 3, 0, 255, cx);
         let Some(arg) = arg else { return false };
         inst[2] = arg;
     }
     if isa::check_token_type(&term(terms, 4)).contains(TokenType::REG_BASE) {
-        let arg = isa::get_r0offset(&term(terms, 4), 4, pass, loc, diags);
+        let arg = isa::get_r0offset(&term(terms, 4), 4, cx);
         let Some(arg) = arg else { return false };
         inst[3] = arg;
     } else {
-        let arg = isa::get_im_value(
-            &term(terms, 4),
-            4,
-            1,
-            124,
-            pass,
-            loc,
-            diags,
-            env.lookup,
-            env.endianness,
-        );
+        let arg = isa::get_im_value(&term(terms, 4), 4, 1, 124, cx);
         let Some(arg) = arg else { return false };
         inst[3] = arg;
     }
@@ -1695,18 +1299,16 @@ fn bittest_tail(
     terms: &[Vec<u8>],
     term_cnt: usize,
     inst: &mut [PruArg; 4],
-    loc: &Location,
-    diags: &mut Diagnostics,
+    cx: &mut isa::ArgCx,
     term_idx: usize,
 ) -> bool {
-    let pass = env.pass;
     if term_cnt == term_idx {
         // "OPCODE …, Rtest.Tnn"
         if inst[1].ty != ArgType::RegisterBit {
             fail(
-                diags,
-                pass,
-                loc,
+                cx.diags,
+                cx.pass,
+                cx.location,
                 "Two operand mode must specify .T field".to_owned(),
             );
             return false;
@@ -1723,40 +1325,21 @@ fn bittest_tail(
         // "OPCODE …, Rtest, OP(255)"
         if inst[1].ty != ArgType::Register {
             fail(
-                diags,
-                pass,
-                loc,
+                cx.diags,
+                cx.pass,
+                cx.location,
                 "Three operand mode may not use .T field".to_owned(),
             );
             return false;
         }
         if isa::check_token_type(&term(terms, term_idx)).contains(TokenType::REG_BASE) {
             let num = term_idx as u32;
-            let arg = isa::get_register(
-                &term(terms, term_idx),
-                num,
-                false,
-                0,
-                env.core,
-                pass,
-                loc,
-                diags,
-            );
+            let arg = isa::get_register(&term(terms, term_idx), num, false, 0, env.core, cx);
             let Some(arg) = arg else { return false };
             inst[2] = arg;
         } else {
             let num = term_idx as u32;
-            let arg = isa::get_im_value(
-                &term(terms, term_idx),
-                num,
-                0,
-                31,
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            );
+            let arg = isa::get_im_value(&term(terms, term_idx), num, 0, 31, cx);
             let Some(arg) = arg else { return false };
             inst[2] = arg;
         }
@@ -1826,15 +1409,6 @@ fn zero_field(start_mod4: u32, len: u32, endianness: Endianness) -> (Field, u32)
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
-    #![expect(
-        clippy::unreadable_literal,
-        reason = "expected words are recorded as bare 8-digit hex, like the .bin dumps"
-    )]
 
     use super::*;
     use crate::srcline::parse_source_line;
@@ -2202,11 +1776,7 @@ mod tests {
 
 #[cfg(test)]
 mod ldi32_tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     fn one(core: u8, imm: &str) -> Vec<u32> {

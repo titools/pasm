@@ -1,13 +1,7 @@
 //! Library-entry acceptance: `Options::assemble` writes the recorded artifacts
 //! and returns the paths, the word count and the warnings — without printing.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test code asserts with unwrap/expect"
-)]
 #![forbid(unsafe_code)]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 

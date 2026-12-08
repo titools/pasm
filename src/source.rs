@@ -29,7 +29,6 @@
 //!   reading (`PARITY-CONTRACT.md`, "Not reproduced").
 
 #![forbid(unsafe_code)]
-
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Cursor};
 use std::path::Path;
@@ -55,10 +54,6 @@ pub struct LogicalLine {
 
 /// The result of one `GetTextLine` attempt. The set is closed, like `Level`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the reader contract and must stay closed"
-)]
 pub enum GetLine {
     /// A logical line was assembled.
     Line(LogicalLine),
@@ -221,7 +216,7 @@ impl SourceReader {
 
     // The body mirrors the C control flow of `GetTextLine` (534–643); splitting
     // it would hide the exact fall-through order.
-    #[expect(clippy::too_many_lines, reason = "one-to-one with the C function")]
+
     fn get_text_line_inner(&mut self, max_len: usize, pass: u8, diags: &mut Diagnostics) -> Inner {
         // Remove leading white space — no EOF check here, matching the reference:
         // an EOF byte (-1) leaves the loop and breaks the main loop below with
@@ -395,22 +390,16 @@ impl SourceReader {
 }
 
 #[cfg(test)]
-#[expect(
-    clippy::type_complexity,
-    reason = "test helper tuple is local to this module"
-)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use crate::diag::Level;
 
-    /// Runs one source through the reader, returning `(text, line)` pairs and
-    /// the collected diagnostics.
-    fn lines(bytes: &[u8]) -> (Vec<(String, u32)>, Vec<(Level, String)>) {
+    /// The collected `(text, line)` pairs and diagnostics of one run.
+    type Collected = (Vec<(String, u32)>, Vec<(Level, String)>);
+
+    /// Runs one source through the reader, returning [`Collected`].
+    fn lines(bytes: &[u8]) -> Collected {
         let mut reader = SourceReader::new("t.p", bytes.to_vec());
         let mut diags = Diagnostics::new();
         let mut out = Vec::new();

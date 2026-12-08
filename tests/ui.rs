@@ -3,15 +3,7 @@
 //! `<case>.stderr`. A message that outlives its checked-in expectation is a
 //! failing test; `BLESS=1 cargo test --test ui` re-records deliberately.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "test code asserts with unwrap/expect and reports with println"
-)]
 #![forbid(unsafe_code)]
-
 use std::env;
 use std::fs;
 use std::path::Path;
@@ -101,10 +93,7 @@ fn run_case(exe: &str, case: &Path) -> Vec<u8> {
     // case must genuinely not exist. With no `.p` argument at all the staged
     // source becomes the input.
     let staged = file_name.to_string_lossy().into_owned();
-    #[expect(
-        clippy::case_sensitive_file_extension_comparisons,
-        reason = "case files are lowercase `.p` by convention"
-    )]
+
     if !args.iter().any(|arg| arg.ends_with(".p")) {
         args.push(staged);
     }

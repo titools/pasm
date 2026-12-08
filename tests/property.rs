@@ -6,15 +6,7 @@
 //! exit code of 0 or 1. A second property feeds arbitrary byte garbage to the
 //! binary under a hard timeout: no panic, no hang, exit 0 or 1.
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    clippy::print_stdout,
-    clippy::print_stderr,
-    reason = "test code asserts with unwrap/expect and reports with println"
-)]
 #![forbid(unsafe_code)]
-
 /// The binary under test, as Cargo hands it to integration tests.
 const PASM_BIN: &str = env!("CARGO_BIN_EXE_pasm");
 
@@ -69,10 +61,6 @@ fn instruction() -> impl Strategy<Value = String> {
 
 /// A nested expression for `.codeword`, without division or shifts.
 // The tuple strategies need one clone per `prop_oneof!` arm.
-#[expect(
-    clippy::redundant_clone,
-    reason = "each prop_oneof arm owns its clone of the inner strategy"
-)]
 fn expression(depth: u32) -> BoxedStrategy<String> {
     if depth == 0 {
         prop_oneof![

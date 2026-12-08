@@ -17,7 +17,6 @@
 //!   contract's "Not reproduced").
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 
 /// The include-name buffer bound, including NUL.
@@ -30,10 +29,6 @@ pub const SOURCE_NAME: usize = 64;
 /// The parsed `#include` operand. The set is closed: the parser knows exactly
 /// two forms.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the two forms are fixed by the language and must stay closed"
-)]
 pub enum IncludeSpec {
     /// `#include "x"` — relative to the including file's directory.
     Quoted {
@@ -334,10 +329,6 @@ pub struct ResolvedSource {
 /// Why `InitSourceFile`'s path part failed; the variants carry the name for
 /// the exact message.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the failure set is fixed by the resolver contract and must stay closed"
-)]
 pub enum ResolveError {
     /// `Could not find '%s' in include paths`
     NotFound(String),
@@ -355,13 +346,6 @@ pub enum ResolveError {
 /// # Errors
 /// The four path failures: not found in include paths, the
 /// `dir/name` join too long, the dirname too long, or the basename too long.
-// The two `clone`s inside `map_err` look redundant to clippy, but `name`
-// is moved into `Ok(ResolvedSource)` on the success path — the clone is
-// what keeps both branches readable.
-#[expect(
-    clippy::redundant_clone,
-    reason = "clippy misses the later move of `name`"
-)]
 pub fn resolve_source(
     name: &str,
     spec: &IncludeSpec,
@@ -396,11 +380,7 @@ pub fn resolve_source(
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use crate::diag::Level;
     use rstest::rstest;

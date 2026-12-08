@@ -197,22 +197,17 @@ dependencies and does not change the library's public API.
 Tooling: `cargo audit` — run in CI. `cargo hack --feature-powerset check` — not needed, no
 feature matrix. `cargo udeps` — not installed. `cargo miri test` — not applicable, no `unsafe`.
 
-**Lint and format.** All levels live in `[lints.rust]` and `[lints.clippy]` in `Cargo.toml`;
-there is no `clippy.toml`. The set is the `setup-rust-skills` default, written by task 1.2.
-There is no `rustfmt.toml` either: the rustfmt defaults already match this repo (`max_width`
-100), and the edition rides `Cargo.toml`. One package means
-one set for every target, so `print_stdout`/`print_stderr` are expected narrowly in the CLI
-module, whose output is the contract. No `#![deny(warnings)]` in source: fix the code first,
-suppress narrowly, with a reason. Because `unwrap` and `expect` are denied, they appear in
-test code only — each test module carries an `#![allow(clippy::unwrap_used,
-clippy::expect_used, reason = …)]`; production code returns `Result` or a structured
-`Diagnostics`.
+**Lint and format.** There is no lint configuration: no `[lints]` in `Cargo.toml`, no
+`clippy.toml`, no `rustfmt.toml` (the rustfmt defaults already match this repo, and the
+edition rides `Cargo.toml`). Clippy runs at its default lint set with `-D warnings` in CI,
+and the code carries no `#[allow]`/`#[expect]` suppression attributes — when a default lint
+fires, fix the code. Test code may use `unwrap`/`expect` and `println!` freely: those lints
+are not enabled.
 
 **Numeric casts.** Owner decision (2026-12-08): primitive conversions use `as`
 (`u32 as u16`, `byte as char`), never `from`/`try_from`/`Into` on primitive pairs; silent
-narrowing is accepted. `as_conversions`, `cast_possible_truncation`, `cast_sign_loss` and
-`cast_possible_wrap` are allowed in `[lints.clippy]`. `From`/`Into`/`TryFrom` remain the
-tools for non-primitive conversions (domain types, strings).
+narrowing is accepted. `From`/`Into`/`TryFrom` remain the tools for non-primitive
+conversions (domain types, strings).
 
 **Shape.** The library never prints: debug output goes through `tracing` events, and only the
 binary installs a subscriber (`-z`). Raw bytes are handled with `[u8; N]`, `Vec<u8>` and

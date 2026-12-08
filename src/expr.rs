@@ -21,7 +21,6 @@
 //! reference's location-less inner reports — do not thread the location through.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 
 /// 32 values, 31 operators.
@@ -75,16 +74,28 @@ impl Op {
 /// `Silent` matches the message-less −1 failures (the caller adds its
 /// own wrapper diagnostic).
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the failure set is fixed by the evaluator contract and must stay closed"
-)]
 pub enum ExprError {
     /// `Max term count exceeded`
     MaxTermCount,
     /// A silent failure (unbalanced values/ops, bad number, bad operator,
     /// unterminated parenthesis, unary on a failed value).
     Silent,
+}
+
+/// The evaluator's shared context, threaded through the scan.
+struct ExprCx<'a> {
+    /// The current pass.
+    pass: u8,
+    /// The diagnostic location, `None` inside parentheses.
+    location: Option<&'a Location>,
+    /// The run's diagnostics.
+    diags: &'a mut Diagnostics,
+    /// The label lookup.
+    lookup: &'a LabelLookup<'a>,
+    /// The core byte order.
+    endianness: Endianness,
+    /// The operator set.
+    dialect: Dialect,
 }
 
 /// A label lookup for the expression: `Ok(value)` for a known label, `Err` for
@@ -94,10 +105,6 @@ pub type LabelLookup<'a> = dyn Fn(&str) -> Result<u32, ()> + 'a;
 
 /// The core byte order (`-E`), mirroring `GetRegisterOffset`'s two layouts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "two layouts, fixed by the hardware"
-)]
 pub enum Endianness {
     /// `-E` absent: the field address counts from the low byte.
     Little,
@@ -197,18 +204,16 @@ fn expression_at(
     // reads its trailing operation: `Max term count exceeded` fires only when
     // a 33rd value would be needed (the loop's `i` is the last operation's
     // return code).
+    let mut cx = ExprCx {
+        pass,
+        location,
+        diags,
+        lookup,
+        endianness,
+        dialect,
+    };
     while validx < MAXTERM {
-        let rc = exp_get_value(
-            bytes,
-            &mut idx,
-            &mut values[validx],
-            pass,
-            location,
-            diags,
-            lookup,
-            endianness,
-            dialect,
-        );
+        let rc = exp_get_value(bytes, &mut idx, &mut values[validx], &mut cx);
         last_rc = rc;
         if rc < 0 {
             return Err(ExprError::Silent);
@@ -334,25 +339,7 @@ fn apply(
 /// `EXP_getValue` (248–412). Returns 0 = end of string, 1 = a value was
 /// stored, −1 = silent error. `idx` always advances like the reference's
 /// `*pIdx`.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one-to-one with the C function EXP_getValue"
-)]
-// The parameter list mirrors EXP_getValue's inputs: the term bytes, the
-// scan position, the out-value, the pass, the diagnostics location, the
-// label table and the core byte order.
-#[expect(clippy::too_many_arguments, reason = "mirrors the C inputs")]
-fn exp_get_value(
-    src: &[u8],
-    idx: &mut usize,
-    value: &mut u32,
-    pass: u8,
-    location: Option<&Location>,
-    diags: &mut Diagnostics,
-    lookup: &LabelLookup<'_>,
-    endianness: Endianness,
-    dialect: Dialect,
-) -> i32 {
+fn exp_get_value(src: &[u8], idx: &mut usize, value: &mut u32, cx: &mut ExprCx) -> i32 {
     skip_blanks(src, idx);
     let Some(&c) = src.get(*idx) else {
         return 0;
@@ -377,27 +364,27 @@ fn exp_get_value(
         let lblstr = String::from_utf8_lossy(&lbl).into_owned();
         if let Some(rest) = lblstr.strip_prefix('&') {
             // A register address: `&r5[.Wb][.Bc]` (never `.T`).
-            if let Some(offset) = get_register_offset(rest, endianness) {
+            if let Some(offset) = get_register_offset(rest, cx.endianness) {
                 *value = offset;
                 return 1;
             }
         }
-        // Label lookup: pass 1 unknown → 0 silently; pass 2 → `Not found`,
+        // Label cx.lookup: cx.pass 1 unknown → 0 silently; cx.pass 2 → `Not found`,
         // which ends the expression (return 0, not −1).
-        match lookup(&lblstr) {
+        match (cx.lookup)(&lblstr) {
             Ok(v) => {
                 *value = v;
                 1
             }
-            Err(()) if pass == 1 => {
+            Err(()) if cx.pass == 1 => {
                 *value = 0;
                 1
             }
             Err(()) => {
-                diags.report(
-                    pass,
+                cx.diags.report(
+                    cx.pass,
                     Level::Error,
-                    location.cloned(),
+                    cx.location.cloned(),
                     format!("Not found: '{lblstr}'"),
                 );
                 0
@@ -408,9 +395,7 @@ fn exp_get_value(
         // succeeded (`if (i<0) rc = i; else tval = -tval;`).
         *idx += 1;
         let mut tval = 0u32;
-        let rc = exp_get_value(
-            src, idx, &mut tval, pass, location, diags, lookup, endianness, dialect,
-        );
+        let rc = exp_get_value(src, idx, &mut tval, cx);
         if rc < 0 {
             return rc;
         }
@@ -420,16 +405,14 @@ fn exp_get_value(
         // Unary not: the same conditional application.
         *idx += 1;
         let mut tval = 0u32;
-        let rc = exp_get_value(
-            src, idx, &mut tval, pass, location, diags, lookup, endianness, dialect,
-        );
+        let rc = exp_get_value(src, idx, &mut tval, cx);
         if rc < 0 {
             return rc;
         }
         *value = !tval;
         rc
     } else if c == b'(' {
-        // Parenthesised sub-expression, evaluated with no location.
+        // Parenthesised sub-expression, evaluated with no cx.location.
         let mut depth = 0usize;
         let mut j = *idx;
         let mut closed = None;
@@ -450,9 +433,17 @@ fn exp_get_value(
             return -1;
         };
         // The reference overwrites the `)` with NUL and evaluates the inside
-        // recursively with `ps == NULL` — inner diagnostics carry no location.
+        // recursively with `ps == NULL` — inner diagnostics carry no cx.location.
         let inner = String::from_utf8_lossy(&src[*idx + 1..close]).into_owned();
-        match expression_at(&inner, pass, None, diags, lookup, endianness, dialect) {
+        match expression_at(
+            &inner,
+            cx.pass,
+            None,
+            cx.diags,
+            cx.lookup,
+            cx.endianness,
+            cx.dialect,
+        ) {
             Ok(v) => {
                 *value = v;
                 *idx = close + 1;
@@ -506,7 +497,7 @@ fn exp_get_value(
 }
 
 /// `EXP_getOperation` (420–479). Returns 0 = end of string, 1 = an operator
-/// was stored, −1 = silent error. The clpru dialect additionally accepts the
+/// was stored, −1 = silent error. The clpru cx.dialect additionally accepts the
 /// comparison tier: `=`, `==`, `!=`, `<`, `<=`, `>`, `>=`.
 fn exp_get_operation(src: &[u8], idx: &mut usize, op: &mut Op, dialect: Dialect) -> i32 {
     skip_blanks(src, idx);
@@ -691,46 +682,45 @@ fn get_register_offset(rest: &str, endianness: Endianness) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use std::cell::RefCell;
 
+    /// The label lookup closure the evaluator consumes.
+    type Lookup<'a> = Box<dyn Fn(&str) -> Result<u32, ()> + 'a>;
+
+    /// The lookup closure plus the unknown names it recorded.
+    struct Table {
+        lookup: Lookup<'static>,
+        unknown: Rc<RefCell<Vec<String>>>,
+    }
+
     /// A lookup from a fixed table; unknown names are recorded for the
     /// pass-asymmetry assertions.
-    #[expect(clippy::type_complexity, reason = "test helper tuple")]
-    fn table(
-        names: &[(&str, u32)],
-    ) -> (
-        impl Fn(&str) -> Result<u32, ()> + use<>,
-        Rc<RefCell<Vec<String>>>,
-    ) {
+    fn table(names: &[(&str, u32)]) -> Table {
         let unknown: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
         let map: std::collections::BTreeMap<String, u32> = names
             .iter()
             .map(|(n, v)| (n.to_ascii_lowercase(), *v))
             .collect();
         let unknown2 = Rc::clone(&unknown);
-        (
-            move |name: &str| {
+        Table {
+            lookup: Box::new(move |name: &str| {
                 if let Some(&v) = map.get(name) {
                     Ok(v)
                 } else {
                     unknown2.borrow_mut().push(name.to_owned());
                     Err(())
                 }
-            },
+            }),
             unknown,
-        )
+        }
     }
 
     use std::rc::Rc;
 
     fn eval(src: &str, pass: u8) -> Result<u32, ExprError> {
-        let (lookup, _) = table(&[]);
+        let table = table(&[]);
         let mut diags = Diagnostics::new();
         let location = Location {
             file: "t.p".to_owned(),
@@ -741,27 +731,32 @@ mod tests {
             pass,
             &location,
             &mut diags,
-            &lookup,
+            &table.lookup,
             Endianness::Little,
         )
     }
 
     fn eval_clpru(src: &str) -> Result<u32, ExprError> {
-        let (lookup, _) = table(&[]);
+        let table = table(&[]);
         let mut diags = Diagnostics::new();
         let location = Location {
             file: "t.p".to_owned(),
             line: 1,
         };
-        expression_clpru(src, 2, &location, &mut diags, &lookup, Endianness::Little)
+        expression_clpru(
+            src,
+            2,
+            &location,
+            &mut diags,
+            &table.lookup,
+            Endianness::Little,
+        )
     }
 
-    fn eval_with(
-        src: &str,
-        pass: u8,
-        names: &[(&str, u32)],
-    ) -> (Result<u32, ExprError>, Vec<String>) {
-        let (lookup, unknown) = table(names);
+    type EvalWith = (Result<u32, ExprError>, Vec<String>);
+
+    fn eval_with(src: &str, pass: u8, names: &[(&str, u32)]) -> EvalWith {
+        let table = table(names);
         let mut diags = Diagnostics::new();
         let location = Location {
             file: "t.p".to_owned(),
@@ -772,10 +767,10 @@ mod tests {
             pass,
             &location,
             &mut diags,
-            &lookup,
+            &table.lookup,
             Endianness::Little,
         );
-        (r, unknown.borrow().clone())
+        (r, table.unknown.borrow().clone())
     }
 
     fn messages(pp: &Diagnostics) -> Vec<String> {
@@ -880,8 +875,15 @@ mod tests {
             file: "t.p".to_owned(),
             line: 1,
         };
-        let (lookup, _) = table(&[]);
-        let r = expression("1/0", 2, &location, &mut pp, &lookup, Endianness::Little);
+        let table = table(&[]);
+        let r = expression(
+            "1/0",
+            2,
+            &location,
+            &mut pp,
+            &table.lookup,
+            Endianness::Little,
+        );
         assert_eq!(r, Err(ExprError::Silent));
         assert_eq!(messages(&pp), ["Divide by zero"]);
     }
@@ -901,7 +903,7 @@ mod tests {
     fn not_found_beats_the_division() {
         // Values resolve first: the unknown label wins over 1/0 on pass 2.
         let mut pp = Diagnostics::new();
-        let (lookup, _) = table(&[]);
+        let table = table(&[]);
         let location = Location {
             file: "t.p".to_owned(),
             line: 1,
@@ -911,7 +913,7 @@ mod tests {
             2,
             &location,
             &mut pp,
-            &lookup,
+            &table.lookup,
             Endianness::Little,
         );
         assert_eq!(r, Err(ExprError::Silent));
@@ -922,12 +924,19 @@ mod tests {
     fn max_term_count_at_33_values() {
         let src = "1+".repeat(33);
         let mut pp = Diagnostics::new();
-        let (lookup, _) = table(&[]);
+        let table = table(&[]);
         let location = Location {
             file: "t.p".to_owned(),
             line: 1,
         };
-        let r = expression(&src, 2, &location, &mut pp, &lookup, Endianness::Little);
+        let r = expression(
+            &src,
+            2,
+            &location,
+            &mut pp,
+            &table.lookup,
+            Endianness::Little,
+        );
         assert_eq!(r, Err(ExprError::MaxTermCount));
         assert_eq!(messages(&pp), ["Max term count exceeded"]);
         // 32 values are fine.
@@ -947,7 +956,7 @@ mod tests {
     #[test]
     fn parentheses_report_without_location() {
         let mut pp = Diagnostics::new();
-        let (lookup, _) = table(&[]);
+        let table = table(&[]);
         let location = Location {
             file: "t.p".to_owned(),
             line: 1,
@@ -957,7 +966,7 @@ mod tests {
             2,
             &location,
             &mut pp,
-            &lookup,
+            &table.lookup,
             Endianness::Little,
         );
         assert_eq!(r, Err(ExprError::Silent));
@@ -1008,7 +1017,7 @@ mod tests {
     #[test]
     fn register_offsets_big_endian() {
         let mut pp = Diagnostics::new();
-        let (lookup, _) = table(&[]);
+        let table = table(&[]);
         let location = Location {
             file: "t.p".to_owned(),
             line: 1,
@@ -1021,7 +1030,7 @@ mod tests {
             ("&r0.b3", 0),
         ];
         for (src, expected) in cases {
-            let r = expression(src, 2, &location, &mut pp, &lookup, Endianness::Big);
+            let r = expression(src, 2, &location, &mut pp, &table.lookup, Endianness::Big);
             assert_eq!(r, Ok(expected), "{src}");
         }
     }

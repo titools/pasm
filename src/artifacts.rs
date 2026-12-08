@@ -4,7 +4,6 @@
 //! deterministic: same summary and options give the same bytes.
 
 #![forbid(unsafe_code)]
-
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
@@ -28,10 +27,6 @@ const DEFAULT_SYMBOL: &str = "PRUcode";
 
 /// Which post-pass artifacts to write and how — the driver's `Options` bits
 /// that reach the writers.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "one field per pasm option bit; splitting it would obscure the mapping"
-)]
 #[derive(Debug, Clone)]
 pub struct ArtifactRequest {
     /// The output base as given (`OutFileBase`) or derived from the input's
@@ -198,10 +193,6 @@ pub fn listing_bytes(summary: &RunSummary) -> Vec<u8> {
 
 /// The two `.bin` layouts: the little-endian `.bin` and the big-endian
 /// `.bib`.
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the two layouts are fixed by the consumers and must stay closed"
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinaryOrder {
     /// `-b`: least significant byte first.
@@ -505,11 +496,7 @@ impl<S: io::BufRead> SourceCursor<'_, S> {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use crate::assemble::{Assembler, EngineConfig};
     use std::env;

@@ -5,7 +5,6 @@
 //! structured, so a `build.rs` consumer never has to capture stdout.
 
 #![forbid(unsafe_code)]
-
 use std::fmt;
 use std::fs::File;
 use std::io::Write as _;
@@ -17,10 +16,6 @@ use crate::diag::{Diagnostic, Diagnostics, Level};
 use crate::expr::Endianness;
 
 /// The PRU core version, `-V0` … `-V3`.
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the ISA versions are a closed set fixed by the hardware"
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CoreVersion {
     /// `-V0` / `-x`.
@@ -48,10 +43,6 @@ impl CoreVersion {
 }
 
 /// Which artifacts to write. All flags are independent, exactly like the CLI's.
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "one field per pasm option bit; splitting it would obscure the mapping"
-)]
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Outputs {
     /// `-b`: `<base>.bin`.
@@ -365,10 +356,6 @@ impl Assembly {
 
 /// Why `assemble` failed.
 #[derive(Debug)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the two failure modes are fixed by the exit rule"
-)]
 pub enum AssembleError {
     /// The run reported at least one error. `pass` is the last pass that ran;
     /// 0 means the failure happened before pass 1 (the main source or `.lst`
@@ -434,10 +421,6 @@ impl std::error::Error for AssembleError {}
 /// a source file or artifact that could not be opened — and
 /// [`AssembleError::NoCode`] when the program has no words. Both leave the
 /// requested `.lst` behind, as pasm does.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one linear port of the driver's prerequisite and writer sequence"
-)]
 /// Assembles with the resolved options; see [`Options::assemble`].
 fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     let input_name = options.input.to_string_lossy().into_owned();
@@ -615,11 +598,7 @@ fn default_output_base(input: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     #[test]

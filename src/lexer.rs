@@ -9,7 +9,6 @@
 //! Byte ranges are relative to the start of the line.
 
 #![forbid(unsafe_code)]
-
 use logos::Logos;
 
 /// One classified byte range of a logical line.
@@ -22,10 +21,6 @@ pub struct Token {
 }
 
 /// The token kinds of the pasm/clpru line grammar.
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the token set is closed: logos errors surface as kind-less tokens"
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Logos)]
 pub enum TokenKind {
     /// Whitespace: a separator between tokens, never part of a term except
@@ -124,11 +119,7 @@ pub fn trimmed_range(line: &[u8]) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     fn kinds(line: &str) -> Vec<Option<TokenKind>> {

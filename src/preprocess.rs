@@ -21,7 +21,6 @@
 //!   file silently — the caller treats them as EOF.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 use crate::include::{IncludeSpec, parse_include_operand};
 
@@ -59,10 +58,6 @@ struct CondLevel {
 /// The outcome of a directive line, for the engine. The set is closed: the
 /// dispatch knows exactly these outcomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the dispatch contract and must stay closed"
-)]
 pub enum Directive {
     /// `#include`: the engine opens and assembles the file inline.
     Include(IncludeSpec),
@@ -74,10 +69,6 @@ pub enum Directive {
 /// What the caller of `GetSourceLine`-equivalent should do. The set is
 /// closed: the dispatch knows exactly these outcomes.
 #[derive(Debug, Clone, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the outcome set is fixed by the dispatch contract and must stay closed"
-)]
 pub enum SourceLine {
     /// An assembly line: equates expanded, `line` is the reporting line.
     Assembly(Vec<u8>, u32),
@@ -128,6 +119,21 @@ struct ClpruLevel {
 /// Is the name reserved? The reserved set is the instruction and dot
 /// command tables, supplied by the engine (the name check).
 pub type ReservedPredicate<'a> = &'a dyn Fn(&str) -> bool;
+
+/// The name-collision predicates the engine supplies: reserved words
+/// (opcodes and dot commands), existing labels, struct/scope names and macro
+/// names. One value per run; the dispatch, `#define` and the label path all
+/// consult the same set.
+pub struct NameChecks<'a> {
+    /// Reserved opcode/dot-command words.
+    pub reserved: ReservedPredicate<'a>,
+    /// Existing label names.
+    pub is_label: &'a dyn Fn(&str) -> bool,
+    /// Existing struct or scope names.
+    pub is_struct_or_scope: &'a dyn Fn(&str) -> bool,
+    /// Existing macro names.
+    pub is_macro: &'a dyn Fn(&str) -> bool,
+}
 
 /// Rewrites clpru-only expression syntax into the evaluator's dialect:
 /// `$defined("N")` / `$isdefed("N")` / `$isdefed(N)` become `(1)`/`(0)` by a
@@ -351,26 +357,19 @@ impl Preprocessor {
     /// The name must be free. `reserved` is
     /// the instruction/dot-command table; labels, structs, scopes and macros
     /// are the engine's tables, supplied as predicates.
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "mirrors CheckName's five-table check, as the C call does"
-    )]
     pub fn check_name(
         &self,
         name: &str,
         location: &Location,
         pass: u8,
         diags: &mut Diagnostics,
-        reserved: ReservedPredicate<'_>,
-        is_label: &dyn Fn(&str) -> bool,
-        is_struct_or_scope: &dyn Fn(&str) -> bool,
-        is_macro: &dyn Fn(&str) -> bool,
+        checks: &NameChecks,
     ) -> bool {
         fn in_use(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) -> bool {
             diags.report(pass, Level::Error, Some(location.clone()), message);
             false
         }
-        if reserved(name) {
+        if (checks.reserved)(name) {
             return in_use(
                 diags,
                 pass,
@@ -378,7 +377,7 @@ impl Preprocessor {
                 format!("Illegal use of reserved word '{name}'"),
             );
         }
-        if is_label(name) {
+        if (checks.is_label)(name) {
             return in_use(
                 diags,
                 pass,
@@ -394,7 +393,7 @@ impl Preprocessor {
                 format!("'{name}' is already an equate"),
             );
         }
-        if is_struct_or_scope(name) {
+        if (checks.is_struct_or_scope)(name) {
             return in_use(
                 diags,
                 pass,
@@ -402,7 +401,7 @@ impl Preprocessor {
                 format!("'{name}' is already a structure or scope"),
             );
         }
-        if is_macro(name) {
+        if (checks.is_macro)(name) {
             return in_use(
                 diags,
                 pass,
@@ -448,20 +447,13 @@ impl Preprocessor {
     /// `#define` (`EquateProcess`, 863–957): name grammar, `CheckName`, then
     /// the verbatim value (`1` when absent). Returns false when the line was
     /// in error (the caller just moves on).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "the parameter list mirrors the C call signature of EquateProcess"
-    )]
     pub fn define(
         &mut self,
         args: &[u8],
         location: &Location,
         pass: u8,
         diags: &mut Diagnostics,
-        reserved: ReservedPredicate<'_>,
-        is_label: &dyn Fn(&str) -> bool,
-        is_struct_or_scope: &dyn Fn(&str) -> bool,
-        is_macro: &dyn Fn(&str) -> bool,
+        checks: &NameChecks,
     ) -> bool {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
@@ -500,16 +492,7 @@ impl Preprocessor {
         }
         let name = String::from_utf8_lossy(&args[..idx]).into_owned();
 
-        if !self.check_name(
-            &name,
-            location,
-            pass,
-            diags,
-            reserved,
-            is_label,
-            is_struct_or_scope,
-            is_macro,
-        ) {
+        if !self.check_name(&name, location, pass, diags, checks) {
             return false;
         }
 
@@ -724,13 +707,6 @@ impl Preprocessor {
     /// up to the first space/tab, at most 127 characters), then the argument
     /// text. Returns the directive for the engine, or `Directive::Handled`
     /// when everything the directive does happened here.
-    // The argument predicates mirror `CheckName`'s five tables; the parameter
-    // list mirrors the C call sites.
-    #[expect(
-        clippy::too_many_arguments,
-        clippy::too_many_lines,
-        reason = "one-to-one with the C dispatch and CheckName's predicate list"
-    )]
     pub fn dispatch(
         &mut self,
         line: &[u8],
@@ -738,10 +714,7 @@ impl Preprocessor {
         location: &Location,
         pass: u8,
         diags: &mut Diagnostics,
-        reserved: ReservedPredicate<'_>,
-        is_label: &dyn Fn(&str) -> bool,
-        is_struct_or_scope: &dyn Fn(&str) -> bool,
-        is_macro: &dyn Fn(&str) -> bool,
+        checks: &NameChecks,
     ) -> Directive {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
@@ -840,16 +813,7 @@ impl Preprocessor {
                 Err(_) => Directive::Handled,
             },
             "define" => {
-                self.define(
-                    args,
-                    location,
-                    pass,
-                    diags,
-                    reserved,
-                    is_label,
-                    is_struct_or_scope,
-                    is_macro,
-                );
+                self.define(args, location, pass, diags, checks);
                 Directive::Handled
             }
             "undef" => {
@@ -879,10 +843,6 @@ impl Preprocessor {
         Some(dst)
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "one-to-one with the C scanner ParseSource"
-    )]
     fn parse_source_into(
         &mut self,
         src: &[u8],
@@ -1023,11 +983,7 @@ enum WordFlag {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use crate::diag::Level;
 
@@ -1051,6 +1007,15 @@ mod tests {
         false
     }
 
+    fn checks() -> NameChecks<'static> {
+        NameChecks {
+            reserved: &no_reserved,
+            is_label: &no_label,
+            is_struct_or_scope: &no_struct,
+            is_macro: &no_macro,
+        }
+    }
+
     /// Expands `src` through `ParseSource` with a fresh diagnostics.
     fn expand(pp: &mut Preprocessor, src: &str) -> Option<String> {
         let mut diags = Diagnostics::new();
@@ -1061,16 +1026,7 @@ mod tests {
     #[test]
     fn define_and_substitute_whole_words_only() {
         let mut pp = Preprocessor::new();
-        pp.define(
-            b"A 1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
         assert_eq!(expand(&mut pp, "A"), Some("1".to_owned()));
         assert_eq!(expand(&mut pp, "A1"), Some("A1".to_owned()));
         assert_eq!(expand(&mut pp, "1A"), Some("1A".to_owned()));
@@ -1080,51 +1036,15 @@ mod tests {
     #[test]
     fn define_value_is_verbatim_with_internal_whitespace() {
         let mut pp = Preprocessor::new();
-        pp.define(
-            b"A    7",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
-        pp.define(
-            b"B 1  +  D",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
-        pp.define(
-            b"A",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A    7", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"B 1  +  D", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"A", &loc(), 1, &mut Diagnostics::new(), &checks());
         // `#define A` (no value) is a redefinition: the reference errors and the
         // original value stands. A bare `#define` on a fresh name would store
         // `1` (pp2).
         assert_eq!(expand(&mut pp, "A"), Some("7".to_owned()));
         let mut pp2 = Preprocessor::new();
-        pp2.define(
-            b"A    7",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp2.define(b"A    7", &loc(), 1, &mut Diagnostics::new(), &checks());
         assert_eq!(expand(&mut pp2, "A"), Some("7".to_owned()));
         let _ = pp;
     }
@@ -1132,36 +1052,9 @@ mod tests {
     #[test]
     fn nested_equates_resolve_and_self_reference_expands_once() {
         let mut pp = Preprocessor::new();
-        pp.define(
-            b"A 1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
-        pp.define(
-            b"B A+2",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
-        pp.define(
-            b"C C+1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"B A+2", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"C C+1", &loc(), 1, &mut Diagnostics::new(), &checks());
         assert_eq!(expand(&mut pp, "B"), Some("1+2".to_owned()));
         assert_eq!(expand(&mut pp, "C"), Some("C+1".to_owned()));
     }
@@ -1169,43 +1062,16 @@ mod tests {
     #[test]
     fn quoted_text_is_not_substituted() {
         let mut pp = Preprocessor::new();
-        pp.define(
-            b"A 1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
         assert_eq!(expand(&mut pp, "\"A\""), Some("\"A\"".to_owned()));
     }
 
     #[test]
     fn redefinition_through_define_is_an_error() {
         let mut pp = Preprocessor::new();
-        pp.define(
-            b"A 1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
         let mut diags = Diagnostics::new();
-        pp.define(
-            b"A 2",
-            &loc(),
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A 2", &loc(), 1, &mut diags, &checks());
         assert_eq!(diags.items()[0].message, "'A' is already an equate");
         // The original value stands.
         assert_eq!(expand(&mut pp, "A"), Some("1".to_owned()));
@@ -1227,16 +1093,7 @@ mod tests {
             } else {
                 args.to_vec()
             };
-            pp.define(
-                &args,
-                &loc(),
-                1,
-                &mut diags,
-                &no_reserved,
-                &no_label,
-                &no_struct,
-                &no_macro,
-            );
+            pp.define(&args, &loc(), 1, &mut diags, &checks());
             assert_eq!(diags.items()[0].message, message, "{message}");
         }
     }
@@ -1247,16 +1104,7 @@ mod tests {
         let mut diags = Diagnostics::new();
         pp.undef(b"GONE", &loc(), 1, &mut diags);
         assert_eq!(diags.items()[0].message, "Undef attempt on undfined 'GONE'");
-        pp.define(
-            b"A 1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
         pp.undef(b"A", &loc(), 1, &mut diags);
         assert_eq!(expand(&mut pp, "A"), Some("A".to_owned()));
     }
@@ -1264,16 +1112,7 @@ mod tests {
     #[test]
     fn name_grammar_errors() {
         let mut pp = Preprocessor::new();
-        pp.define(
-            b"A 1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
         let cases: [(&[u8], &str); 3] = [
             (b"1A", "Illegal label"),
             (b"A x", "Unexpected additional characters on line"),
@@ -1292,17 +1131,7 @@ mod tests {
         let location = loc();
         let mut diags = Diagnostics::new();
         assert_eq!(
-            pp.dispatch(
-                b"#ifdef UNDEFINED",
-                "",
-                &location,
-                1,
-                &mut diags,
-                &no_reserved,
-                &no_label,
-                &no_struct,
-                &no_macro
-            ),
+            pp.dispatch(b"#ifdef UNDEFINED", "", &location, 1, &mut diags, &checks(),),
             Directive::Handled
         );
         // Plain lines inside are skipped by the engine reading `depth_in` — the
@@ -1310,32 +1139,12 @@ mod tests {
         assert_eq!(pp.depth(), 1);
         // An unknown directive inside the false block is silently skipped.
         assert_eq!(
-            pp.dispatch(
-                b"#foo bar",
-                "",
-                &location,
-                1,
-                &mut diags,
-                &no_reserved,
-                &no_label,
-                &no_struct,
-                &no_macro
-            ),
+            pp.dispatch(b"#foo bar", "", &location, 1, &mut diags, &checks(),),
             Directive::Handled
         );
         // `#endif` closes it.
         assert_eq!(
-            pp.dispatch(
-                b"#endif",
-                "",
-                &location,
-                1,
-                &mut diags,
-                &no_reserved,
-                &no_label,
-                &no_struct,
-                &no_macro
-            ),
+            pp.dispatch(b"#endif", "", &location, 1, &mut diags, &checks(),),
             Directive::Handled
         );
         assert_eq!(pp.depth(), 0);
@@ -1352,33 +1161,18 @@ mod tests {
             &location,
             1,
             &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
+            &checks(),
         );
         // The name is defined, but the outer level is false: the nested level
         // opens false and `#else` cannot rescue it.
-        pp.define(
-            b"DEFINED 1",
-            &loc(),
-            1,
-            &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.define(b"DEFINED 1", &loc(), 1, &mut Diagnostics::new(), &checks());
         pp.dispatch(
             b"#ifdef DEFINED",
             "",
             &location,
             1,
             &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
+            &checks(),
         );
         pp.dispatch(
             b"#else",
@@ -1386,10 +1180,7 @@ mod tests {
             &location,
             1,
             &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
+            &checks(),
         );
         assert!(pp.in_false_block());
         pp.dispatch(
@@ -1398,10 +1189,7 @@ mod tests {
             &location,
             1,
             &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
+            &checks(),
         );
         pp.dispatch(
             b"#endif",
@@ -1409,10 +1197,7 @@ mod tests {
             &location,
             1,
             &mut Diagnostics::new(),
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
+            &checks(),
         );
         assert_eq!(pp.depth(), 0);
     }
@@ -1428,17 +1213,7 @@ mod tests {
         );
         pp.endif(b"", &loc(), 1, &mut diags);
         assert_eq!(diags.items()[1].message, "#endif without corresponding #if");
-        pp.dispatch(
-            b"#ifdef A",
-            "",
-            &loc(),
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.dispatch(b"#ifdef A", "", &loc(), 1, &mut diags, &checks());
         pp.endif(b" junk", &loc(), 1, &mut diags);
         assert_eq!(
             diags.items()[2].message,
@@ -1474,44 +1249,11 @@ mod tests {
             &location,
             1,
             &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
+            &checks(),
         );
-        pp.dispatch(
-            b"#warn text",
-            "",
-            &location,
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
-        pp.dispatch(
-            b"#note text",
-            "",
-            &location,
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
-        pp.dispatch(
-            b"#error",
-            "",
-            &location,
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.dispatch(b"#warn text", "", &location, 1, &mut diags, &checks());
+        pp.dispatch(b"#note text", "", &location, 1, &mut diags, &checks());
+        pp.dispatch(b"#error", "", &location, 1, &mut diags, &checks());
         assert_eq!(diags.items()[0].level, Level::Error);
         assert_eq!(diags.items()[0].message, " two spaces");
         assert_eq!(diags.items()[1].level, Level::Warn1);
@@ -1524,29 +1266,9 @@ mod tests {
         let mut pp = Preprocessor::new();
         let mut diags = Diagnostics::new();
         let location = loc();
-        pp.dispatch(
-            b"#DEFINE A 1",
-            "",
-            &location,
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.dispatch(b"#DEFINE A 1", "", &location, 1, &mut diags, &checks());
         assert_eq!(expand(&mut pp, "A"), Some("1".to_owned()));
-        pp.dispatch(
-            b"#foo",
-            "",
-            &location,
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.dispatch(b"#foo", "", &location, 1, &mut diags, &checks());
         assert_eq!(diags.items()[0].message, "Unknown # directive");
     }
 
@@ -1554,17 +1276,7 @@ mod tests {
     fn include_directive_returns_the_spec() {
         let mut pp = Preprocessor::new();
         let mut diags = Diagnostics::new();
-        let d = pp.dispatch(
-            b"#include \"s.p\"",
-            "n",
-            &loc(),
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        let d = pp.dispatch(b"#include \"s.p\"", "n", &loc(), 1, &mut diags, &checks());
         assert_eq!(
             d,
             Directive::Include(IncludeSpec::Quoted {
@@ -1578,29 +1290,9 @@ mod tests {
         let mut pp = Preprocessor::new();
         let mut diags = Diagnostics::new();
         let location = loc();
-        pp.dispatch(
-            b"#ifdef UNDEFINED",
-            "",
-            &location,
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.dispatch(b"#ifdef UNDEFINED", "", &location, 1, &mut diags, &checks());
         // A malformed name inside the false block is not diagnosed.
-        pp.dispatch(
-            b"#ifdef 1bad",
-            "",
-            &location,
-            1,
-            &mut diags,
-            &no_reserved,
-            &no_label,
-            &no_struct,
-            &no_macro,
-        );
+        pp.dispatch(b"#ifdef 1bad", "", &location, 1, &mut diags, &checks());
         assert_eq!(diags.items().len(), 0);
         assert_eq!(pp.depth(), 2);
     }

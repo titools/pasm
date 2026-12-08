@@ -15,7 +15,6 @@
 //! message framing. Counters only ever increase.
 
 #![forbid(unsafe_code)]
-
 use std::fmt::Write as _;
 
 /// The report levels. `Info` is the `Note:` prefix and
@@ -23,10 +22,6 @@ use std::fmt::Write as _;
 /// reference, which is why it is deliberately exhaustive: a new level is a
 /// behaviour change, not a compatible extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the level set is fixed by the report contract and must stay closed"
-)]
 pub enum Level {
     /// `Note: `, stdout, no counter.
     Info,
@@ -297,11 +292,7 @@ impl Diagnostics {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     fn located(file: &str, line: u32, level: Level, message: &str) -> Diagnostic {

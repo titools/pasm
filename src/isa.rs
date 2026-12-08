@@ -6,7 +6,6 @@
 //! pasm 0.87 quirks that the guide contradicts are marked in place.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
 
@@ -14,10 +13,6 @@ use crate::expr::{Endianness, LabelLookup};
 /// `7_0=0, 15_8=1, 23_16=2, 31_24=3, 15_0=4, 23_8=5, 31_16=6, 31_0=7`.
 /// The numeric value matters: the C packs `Field` into word bits directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the field set is fixed by the hardware and must stay closed"
-)]
 pub enum Field {
     /// `FIELDTYPE_7_0` (0) — bits 7:0. Also the `pa->Field = 0` initializer
     /// of every non-register operand.
@@ -80,10 +75,6 @@ impl Field {
 /// nowhere — dropped, like the C's dead `PRU_ARG.Flags` and
 /// `PRU_INST.ArgCnt`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the operand classes are fixed by the hardware and must stay closed"
-)]
 pub enum ArgType {
     /// `ARGTYPE_REGISTER` (1).
     #[default]
@@ -141,6 +132,52 @@ fn operand_fail(
     None
 }
 
+/// The operand parsers' shared context: the same five values every
+/// `Get*`-family function threads through.
+pub struct ArgCx<'a> {
+    /// The current pass.
+    pub pass: u8,
+    /// The invocation site of the operand.
+    pub location: &'a Location,
+    /// The run's diagnostics.
+    pub diags: &'a mut Diagnostics,
+    /// The label lookup for expressions.
+    pub lookup: &'a LabelLookup<'a>,
+    /// The core byte order.
+    pub endianness: Endianness,
+}
+
+impl<'a> ArgCx<'a> {
+    /// A context over one invocation site.
+    #[must_use]
+    pub fn new(
+        pass: u8,
+        location: &'a Location,
+        diags: &'a mut Diagnostics,
+        lookup: &'a LabelLookup<'a>,
+        endianness: Endianness,
+    ) -> Self {
+        Self {
+            pass,
+            location,
+            diags,
+            lookup,
+            endianness,
+        }
+    }
+
+    /// Reports `Operand <num> <message>` at the context's location, returns
+    /// `None`.
+    fn fail(&mut self, num: u32, message: String) -> Option<PruArg> {
+        operand_fail(
+            self.diags,
+            self.pass,
+            self.location,
+            format!("Operand {num} {message}"),
+        )
+    }
+}
+
 /// Parses a register operand, the full form with `f_bit_ok` (the
 /// `.T` sites: `CLR`/`SET` operands, `QBBS`/`QBBC`, `WBC`/`WBS`) and
 /// `term_c` (the C's `termC`, only `'+'` in the `MVIx` post-increment paths).
@@ -150,40 +187,22 @@ fn operand_fail(
 /// `Raa.Wb.Be[.Tgg]` — suffix offsets accumulate, and the final
 /// `(width, offset)` picks the field. Chained fields are V0-rejected
 /// (`c != termC && Core == CORE_V0`, 1738). ASCII-only byte semantics.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors the C inputs plus the globals the driver threads through"
-)]
-#[expect(
-    clippy::too_many_lines,
-    reason = "one-to-one with GetRegister's suffix loop"
-)]
-#[expect(
-    clippy::cast_possible_truncation,
-    reason = "the .T value is bounded by the width (<= 32) before the u8 cast"
-)]
-#[expect(
-    clippy::as_conversions,
-    reason = "the u8 cast is documented above; every other value keeps its width"
-)]
 pub fn get_register(
     src: &str,
     num: u32,
     f_bit_ok: bool,
     term_c: u8,
     core: u8,
-    pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
+    cx: &mut ArgCx,
 ) -> Option<PruArg> {
     let bytes = src.as_bytes();
     // `src[idx]` past the end reads the C string's NUL terminator.
     let at = |idx: usize| -> u8 { bytes.get(idx).copied().unwrap_or(0) };
-    let invalid = |diags: &mut Diagnostics| {
-        diags.report(
-            pass,
+    let invalid = |cx: &mut ArgCx| {
+        cx.diags.report(
+            cx.pass,
             Level::Error,
-            Some(location.clone()),
+            Some(cx.location.clone()),
             format!("Operand {num} '{src}' invalid register or register mode"),
         );
         None
@@ -193,12 +212,12 @@ pub fn get_register(
     let mut c = at(idx);
     idx += 1;
     if !c.eq_ignore_ascii_case(&b'R') {
-        return invalid(diags);
+        return invalid(cx);
     }
     c = at(idx);
     idx += 1;
     if !c.is_ascii_digit() {
-        return invalid(diags);
+        return invalid(cx);
     }
     // `val`, `width`, `offset` are C `int`s: the digit runs wrap, and a
     // wrapped negative passes the `> 31` gate, exactly as pasm 0.87 does on
@@ -210,7 +229,7 @@ pub fn get_register(
         idx += 1;
     }
     if val > 31 {
-        return invalid(diags);
+        return invalid(cx);
     }
     let reg = val as u32;
     let mut width = 32i32;
@@ -223,19 +242,19 @@ pub fn get_register(
             break;
         }
         if c != b'.' {
-            return invalid(diags);
+            return invalid(cx);
         }
         c = at(idx).to_ascii_uppercase();
         idx += 1;
         // This char must be 'W', 'B', or 'T'.
         if c != b'T' && c != b'W' && c != b'B' {
-            return invalid(diags);
+            return invalid(cx);
         }
         let field = c;
         c = at(idx);
         idx += 1;
         if !c.is_ascii_digit() {
-            return invalid(diags);
+            return invalid(cx);
         }
         val = 0;
         while c.is_ascii_digit() {
@@ -246,14 +265,14 @@ pub fn get_register(
         match field {
             b'W' => {
                 if val.wrapping_mul(8).wrapping_add(16) > width {
-                    return invalid(diags);
+                    return invalid(cx);
                 }
                 width = 16;
                 offset = offset.wrapping_add(val);
             }
             b'B' => {
                 if val.wrapping_mul(8).wrapping_add(8) > width {
-                    return invalid(diags);
+                    return invalid(cx);
                 }
                 width = 8;
                 offset = offset.wrapping_add(val);
@@ -262,25 +281,25 @@ pub fn get_register(
                 // `.T`: rejected before its value is even looked at, unless
                 // the call site allows bit operands.
                 if !f_bit_ok {
-                    diags.report(
-                        pass,
+                    cx.diags.report(
+                        cx.pass,
                         Level::Error,
-                        Some(location.clone()),
+                        Some(cx.location.clone()),
                         format!("Operand {num} use of .T field not allowed here"),
                     );
                     return None;
                 }
                 if val >= width {
-                    return invalid(diags);
+                    return invalid(cx);
                 }
                 if c != term_c {
-                    return invalid(diags);
+                    return invalid(cx);
                 }
                 bit = Some(val as u32 as u8); // val < width <= 32, no truncation
             }
         }
         if c != term_c && core == 0 {
-            return invalid(diags);
+            return invalid(cx);
         }
     }
     let field_sel = Field::from_width_offset(width, offset);
@@ -300,53 +319,31 @@ pub fn get_register(
 /// Parses an immediate — optional `#`, then an
 /// expression, then the call site's range. A reserved token other than a
 /// plain register address (`&Rn`) is rejected before the expression runs.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors the C inputs plus the globals the driver threads through"
-)]
-pub fn get_im_value(
-    src: &str,
-    num: u32,
-    min: u32,
-    max: u32,
-    pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
-    lookup: &LabelLookup<'_>,
-    endianness: Endianness,
-) -> Option<PruArg> {
+pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> Option<PruArg> {
     // Handle register file offsets as immediates: `&Rn` slips through the
     // reserved gate as REG_ADDR and resolves inside the expression.
     let token = check_token_type(src);
     if !token.is_unreserved() && !token.contains(TokenType::REG_ADDR) {
-        return operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} reserved word '{src}' not legal here"),
-        );
+        return cx.fail(num, format!("reserved word '{src}' not legal here"));
     }
 
     // Get our value from an expression.
     let text = src.strip_prefix('#').unwrap_or(src);
-    let Ok(val) = crate::expr::expression(text, pass, location, diags, lookup, endianness) else {
-        return operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} error in expression"),
-        );
+    let Ok(val) = crate::expr::expression(
+        text,
+        cx.pass,
+        cx.location,
+        cx.diags,
+        cx.lookup,
+        cx.endianness,
+    ) else {
+        return cx.fail(num, "error in expression".to_owned());
     };
     // `EXP    : '%s' = %d`, pass 2 with -z only.
     tracing::debug!(expression = src, value = val, "immediate expression");
 
     if val < min || val > max {
-        return operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} immediate value out of range ({min}-{max})"),
-        );
+        return cx.fail(num, format!("immediate value out of range ({min}-{max})"));
     }
     Some(PruArg {
         ty: ArgType::Immediate,
@@ -358,13 +355,7 @@ pub fn get_im_value(
 
 /// Parses the `Cn` constant-table index,
 /// `n <= 31`.
-pub fn get_constant(
-    src: &str,
-    num: u32,
-    pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
-) -> Option<PruArg> {
+pub fn get_constant(src: &str, num: u32, cx: &mut ArgCx) -> Option<PruArg> {
     let bytes = src.as_bytes();
     let at = |idx: usize| -> u8 { bytes.get(idx).copied().unwrap_or(0) };
     let mut idx = 0usize;
@@ -397,24 +388,13 @@ pub fn get_constant(
             field: Field::B0,
             bit: None,
         }),
-        None => operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} invalid constant table entry '{src}'"),
-        ),
+        None => cx.fail(num, format!("invalid constant table entry '{src}'")),
     }
 }
 
 /// Parses the burst `Bn` byte count,
 /// `n <= 3`.
-pub fn get_r0offset(
-    src: &str,
-    num: u32,
-    pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
-) -> Option<PruArg> {
+pub fn get_r0offset(src: &str, num: u32, cx: &mut ArgCx) -> Option<PruArg> {
     let bytes = src.as_bytes();
     let at = |idx: usize| -> u8 { bytes.get(idx).copied().unwrap_or(0) };
     let mut idx = 0usize;
@@ -447,56 +427,27 @@ pub fn get_r0offset(
             field: Field::B0,
             bit: None,
         }),
-        None => operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} invalid byte count '{src}'"),
-        ),
+        None => cx.fail(num, format!("invalid byte count '{src}'")),
     }
 }
 
 /// Parses the quick-branch offset — an
 /// expression minus `code_offset`, −512..511, **checked in pass 2 only**.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors the C inputs plus the globals the driver threads through"
-)]
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "a target above INT_MAX wraps, matching the reference behavior"
-)]
-#[expect(
-    clippy::as_conversions,
-    reason = "the same (int)val cast; documented above"
-)]
-pub fn get_jmp_offset(
-    src: &str,
-    num: u32,
-    code_offset: u32,
-    pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
-    lookup: &LabelLookup<'_>,
-    endianness: Endianness,
-) -> Option<PruArg> {
-    let Ok(val) = crate::expr::expression(src, pass, location, diags, lookup, endianness) else {
-        return operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} error in expression"),
-        );
+pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> Option<PruArg> {
+    let Ok(val) = crate::expr::expression(
+        src,
+        cx.pass,
+        cx.location,
+        cx.diags,
+        cx.lookup,
+        cx.endianness,
+    ) else {
+        return cx.fail(num, "error in expression".to_owned());
     };
     tracing::debug!(expression = src, value = val, "jump offset expression");
     let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
-    if pass == 2 && !(-512..=511).contains(&jmpoff) {
-        return operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} relative jump out of range"),
-        );
+    if cx.pass == 2 && !(-512..=511).contains(&jmpoff) {
+        return cx.fail(num, "relative jump out of range".to_owned());
     }
     Some(PruArg {
         ty: ArgType::Offset,
@@ -508,45 +459,21 @@ pub fn get_jmp_offset(
 
 /// Parses the `LOOP`/`ILOOP` back-edge — an
 /// expression minus `code_offset`, 2..255, pass 2 only.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "mirrors the C inputs plus the globals the driver threads through"
-)]
-#[expect(
-    clippy::cast_possible_wrap,
-    reason = "a target above INT_MAX wraps, matching the reference behavior"
-)]
-#[expect(
-    clippy::as_conversions,
-    reason = "the same (int)val cast; documented above"
-)]
-pub fn get_loop_offset(
-    src: &str,
-    num: u32,
-    code_offset: u32,
-    pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
-    lookup: &LabelLookup<'_>,
-    endianness: Endianness,
-) -> Option<PruArg> {
-    let Ok(val) = crate::expr::expression(src, pass, location, diags, lookup, endianness) else {
-        return operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} error in expression"),
-        );
+pub fn get_loop_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> Option<PruArg> {
+    let Ok(val) = crate::expr::expression(
+        src,
+        cx.pass,
+        cx.location,
+        cx.diags,
+        cx.lookup,
+        cx.endianness,
+    ) else {
+        return cx.fail(num, "error in expression".to_owned());
     };
     tracing::debug!(expression = src, value = val, "jump offset expression");
     let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
-    if pass == 2 && !(2..=255).contains(&jmpoff) {
-        return operand_fail(
-            diags,
-            pass,
-            location,
-            format!("Operand {num} invalid loop termination point"),
-        );
+    if cx.pass == 2 && !(2..=255).contains(&jmpoff) {
+        return cx.fail(num, "invalid loop termination point".to_owned());
     }
     Some(PruArg {
         ty: ArgType::Offset,
@@ -560,33 +487,25 @@ pub fn get_loop_offset(
 /// `*&Rn` immediate) back into a register plus field. Big-endian mirrors
 /// the field inside the register; alignment is enforced for 2- and 4-byte
 /// sizes.
-pub fn offset2_reg(
-    num: u32,
-    addr: u32,
-    size: u32,
-    endianness: Endianness,
-    pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
-) -> Option<PruArg> {
+pub fn offset2_reg(num: u32, addr: u32, size: u32, cx: &mut ArgCx) -> Option<PruArg> {
     let offset = addr & 3;
     if addr.wrapping_add(size) > 128 {
         return operand_fail(
-            diags,
-            pass,
-            location,
+            cx.diags,
+            cx.pass,
+            cx.location,
             format!("Operand {num}, field extends past register file"),
         );
     }
     if (size == 2 && offset == 3) || (size == 4 && offset != 0) {
         return operand_fail(
-            diags,
-            pass,
-            location,
+            cx.diags,
+            cx.pass,
+            cx.location,
             format!("Operand {num}, this field alignment not supported"),
         );
     }
-    let field = match (size, endianness) {
+    let field = match (size, cx.endianness) {
         (4, _) => Field::Full,
         (2, Endianness::Big) => match offset {
             0 => Field::W2,
@@ -862,11 +781,7 @@ pub fn check_token_type(word: &str) -> TokenType {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     #[test]
@@ -1017,11 +932,7 @@ mod tests {
 
 #[cfg(test)]
 mod operand_tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     fn loc() -> Location {
@@ -1040,17 +951,28 @@ mod operand_tests {
 
     // The label-lookup closure every engine call site supplies; `Ok(0)` is
     // the "unknown label in pass 1" verdict.
-    #[expect(
-        clippy::unnecessary_wraps,
-        reason = "the shape is LabelLookup's contract, not a choice"
-    )]
+
     fn lookup_ok(_name: &str) -> Result<u32, ()> {
         Ok(0)
     }
 
+    /// A context over one diagnostic buffer and the test's location, bound
+    /// to locals at the call site (`let location = loc();` first).
+    macro_rules! cx {
+        ($pass:expr, $diags:expr) => {
+            ArgCx::new($pass, &loc(), &mut $diags, &lookup_ok, Endianness::Little)
+        };
+    }
+
+    macro_rules! cx_be {
+        ($pass:expr, $diags:expr) => {
+            ArgCx::new($pass, &loc(), &mut $diags, &lookup_ok, Endianness::Big)
+        };
+    }
+
     fn reg(src: &str) -> Option<PruArg> {
         let mut diags = Diagnostics::new();
-        get_register(src, 1, false, 0, 1, 1, &loc(), &mut diags)
+        get_register(src, 1, false, 0, 1, &mut cx!(1, diags))
     }
 
     #[test]
@@ -1076,27 +998,27 @@ mod operand_tests {
     fn bit_operands_ride_along_where_allowed() {
         let mut diags = Diagnostics::new();
         // `CLR R1, R2.T5` — the fBitOk site.
-        let arg = get_register("r2.t5", 2, true, 0, 1, 1, &loc(), &mut diags).expect("parses");
+        let arg = get_register("r2.t5", 2, true, 0, 1, &mut cx!(1, diags)).expect("parses");
         assert_eq!(arg.ty, ArgType::RegisterBit);
         assert_eq!(arg.bit, Some(5));
         assert_eq!(arg.field, Field::Full);
         // `r2.b3.t7` ok; `.t8` out of an 8-bit width is invalid.
-        let arg = get_register("r2.b3.t7", 2, true, 0, 1, 1, &loc(), &mut diags).expect("parses");
+        let arg = get_register("r2.b3.t7", 2, true, 0, 1, &mut cx!(1, diags)).expect("parses");
         assert_eq!(arg.bit, Some(7));
         assert_eq!(arg.field, Field::B3);
         assert_eq!(
-            get_register("r2.b3.t8", 2, true, 0, 1, 1, &loc(), &mut diags),
+            get_register("r2.b3.t8", 2, true, 0, 1, &mut cx!(1, diags)),
             None
         );
         // `r2.w1.t15` ok; `.t16` out of a 16-bit width is invalid.
-        assert!(get_register("r2.w1.t15", 2, true, 0, 1, 1, &loc(), &mut diags).is_some());
+        assert!(get_register("r2.w1.t15", 2, true, 0, 1, &mut cx!(1, diags)).is_some());
         assert_eq!(
-            get_register("r2.w1.t16", 2, true, 0, 1, 1, &loc(), &mut diags),
+            get_register("r2.w1.t16", 2, true, 0, 1, &mut cx!(1, diags)),
             None
         );
         // Not at an fBitOk site: the .T message.
         assert_eq!(
-            get_register("r2.t5", 2, false, 0, 1, 1, &loc(), &mut diags),
+            get_register("r2.t5", 2, false, 0, 1, &mut cx!(1, diags)),
             None
         );
         assert_eq!(last(&diags), "Operand 2 use of .T field not allowed here");
@@ -1106,12 +1028,11 @@ mod operand_tests {
     fn the_mvim_postincrement_terminator_stops_at_plus() {
         let mut diags = Diagnostics::new();
         // The MVIx paths pass `*R1.b0++` minus the `*`, with termC='+'.
-        let arg =
-            get_register("R1.b0++", 1, false, b'+', 2, 1, &loc(), &mut diags).expect("parses");
+        let arg = get_register("R1.b0++", 1, false, b'+', 2, &mut cx!(1, diags)).expect("parses");
         assert_eq!((arg.value, arg.field), (1, Field::B0));
         // A `+` that is not the call site's terminator stays invalid.
         assert_eq!(
-            get_register("R1.b0++", 1, false, 0, 2, 1, &loc(), &mut diags),
+            get_register("R1.b0++", 1, false, 0, 2, &mut cx!(1, diags)),
             None
         );
     }
@@ -1119,7 +1040,7 @@ mod operand_tests {
     #[test]
     fn chained_fields_are_v0_rejected() {
         let mut diags = Diagnostics::new();
-        assert!(get_register("r1.w0.b1", 1, false, 0, 0, 1, &loc(), &mut diags).is_none());
+        assert!(get_register("r1.w0.b1", 1, false, 0, 0, &mut cx!(1, diags)).is_none());
         assert_eq!(
             last(&diags),
             "Operand 1 'r1.w0.b1' invalid register or register mode"
@@ -1129,51 +1050,16 @@ mod operand_tests {
     #[test]
     fn immediates_take_expressions_and_ranges() {
         let mut diags = Diagnostics::new();
-        let arg = get_im_value(
-            "#5",
-            3,
-            0,
-            255,
-            2,
-            &loc(),
-            &mut diags,
-            &lookup_ok,
-            Endianness::Little,
-        )
-        .expect("parses");
+        let arg = get_im_value("#5", 3, 0, 255, &mut cx!(1, diags)).expect("parses");
         assert_eq!(arg.value, 5);
         assert_eq!(arg.ty, ArgType::Immediate);
         assert_eq!(arg.field, Field::B0);
         // `#` is optional.
-        let arg = get_im_value(
-            "5",
-            3,
-            0,
-            255,
-            2,
-            &loc(),
-            &mut diags,
-            &lookup_ok,
-            Endianness::Little,
-        )
-        .expect("parses");
+        let arg = get_im_value("5", 3, 0, 255, &mut cx!(1, diags)).expect("parses");
         assert_eq!(arg.value, 5);
         // Out of range. A wrapped negative
         // always fails the u32 range test.
-        assert_eq!(
-            get_im_value(
-                "-1",
-                3,
-                0,
-                255,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            ),
-            None
-        );
+        assert_eq!(get_im_value("-1", 3, 0, 255, &mut cx!(1, diags),), None);
         assert_eq!(
             last(&diags),
             "Operand 3 immediate value out of range (0-255)"
@@ -1185,17 +1071,7 @@ mod operand_tests {
         let mut diags = Diagnostics::new();
         for src in ["R1", "*R1", "ADD", ".struct"] {
             assert_eq!(
-                get_im_value(
-                    src,
-                    1,
-                    0,
-                    255,
-                    2,
-                    &loc(),
-                    &mut diags,
-                    &lookup_ok,
-                    Endianness::Little
-                ),
+                get_im_value(src, 1, 0, 255, &mut cx!(1, diags),),
                 None,
                 "{src}"
             );
@@ -1206,18 +1082,7 @@ mod operand_tests {
             );
         }
         // `&Rn` is REG_ADDR: through the gate, resolved by the expression.
-        let arg = get_im_value(
-            "&r5",
-            1,
-            0,
-            127,
-            2,
-            &loc(),
-            &mut diags,
-            &lookup_ok,
-            Endianness::Little,
-        )
-        .expect("parses");
+        let arg = get_im_value("&r5", 1, 0, 127, &mut cx!(1, diags)).expect("parses");
         assert_eq!(arg.value, 20);
     }
 
@@ -1231,11 +1096,7 @@ mod operand_tests {
                 1,
                 0,
                 255,
-                2,
-                &loc(),
-                &mut diags,
-                &unknown,
-                Endianness::Little
+                &mut ArgCx::new(2, &loc(), &mut diags, &unknown, Endianness::Little),
             ),
             None
         );
@@ -1248,12 +1109,12 @@ mod operand_tests {
     fn constants_are_c0_through_c31() {
         let mut diags = Diagnostics::new();
         for (src, value) in [("c0", 0u32), ("C31", 31), ("c07", 7)] {
-            let arg = get_constant(src, 1, 1, &loc(), &mut diags).expect(src);
+            let arg = get_constant(src, 1, &mut cx!(1, diags)).expect(src);
             assert_eq!(arg.value, value, "{src}");
             assert_eq!(arg.ty, ArgType::Constant);
         }
         for src in ["c32", "c", "cx", "c1x", "r1"] {
-            assert_eq!(get_constant(src, 2, 1, &loc(), &mut diags), None, "{src}");
+            assert_eq!(get_constant(src, 2, &mut cx!(1, diags)), None, "{src}");
             assert_eq!(
                 last(&diags),
                 format!("Operand 2 invalid constant table entry '{src}'"),
@@ -1266,12 +1127,12 @@ mod operand_tests {
     fn byte_counts_are_b0_through_b3() {
         let mut diags = Diagnostics::new();
         for (src, value) in [("b0", 0u32), ("B3", 3), ("b01", 1)] {
-            let arg = get_r0offset(src, 4, 1, &loc(), &mut diags).expect(src);
+            let arg = get_r0offset(src, 4, &mut cx!(1, diags)).expect(src);
             assert_eq!(arg.value, value, "{src}");
             assert_eq!(arg.ty, ArgType::R0Byte);
         }
         for src in ["b4", "b", "bx", "c0"] {
-            assert_eq!(get_r0offset(src, 4, 1, &loc(), &mut diags), None, "{src}");
+            assert_eq!(get_r0offset(src, 4, &mut cx!(1, diags)), None, "{src}");
             assert_eq!(
                 last(&diags),
                 format!("Operand 4 invalid byte count '{src}'"),
@@ -1285,101 +1146,19 @@ mod operand_tests {
         let mut diags = Diagnostics::new();
         // Target 10 from offset 0: +10, both passes.
         for pass in [1u8, 2] {
-            let arg = get_jmp_offset(
-                "10",
-                1,
-                0,
-                pass,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little,
-            )
-            .expect("parses");
+            let arg = get_jmp_offset("10", 1, 0, &mut cx!(pass, diags)).expect("parses");
             assert_eq!(arg.value, 10);
             assert_eq!(arg.ty, ArgType::Offset);
         }
         // 600 away: silent in pass 1, reported in pass 2.
-        assert!(
-            get_jmp_offset(
-                "600",
-                1,
-                0,
-                1,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            )
-            .is_some()
-        );
-        assert_eq!(
-            get_jmp_offset(
-                "600",
-                1,
-                0,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            ),
-            None
-        );
+        assert!(get_jmp_offset("600", 1, 0, &mut cx!(1, diags),).is_some());
+        assert_eq!(get_jmp_offset("600", 1, 0, &mut cx!(2, diags),), None);
         assert_eq!(last(&diags), "Operand 1 relative jump out of range");
         // The window itself: -512 and 511 pass, -513 and 512 fail.
-        assert!(
-            get_jmp_offset(
-                "-512",
-                1,
-                0,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            )
-            .is_some()
-        );
-        assert_eq!(
-            get_jmp_offset(
-                "-513",
-                1,
-                0,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            ),
-            None
-        );
-        assert!(
-            get_jmp_offset(
-                "511",
-                1,
-                0,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            )
-            .is_some()
-        );
-        assert_eq!(
-            get_jmp_offset(
-                "512",
-                1,
-                0,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            ),
-            None
-        );
+        assert!(get_jmp_offset("-512", 1, 0, &mut cx!(1, diags),).is_some());
+        assert_eq!(get_jmp_offset("-513", 1, 0, &mut cx!(2, diags),), None);
+        assert!(get_jmp_offset("511", 1, 0, &mut cx!(1, diags),).is_some());
+        assert_eq!(get_jmp_offset("512", 1, 0, &mut cx!(2, diags),), None);
     }
 
     #[test]
@@ -1387,100 +1166,46 @@ mod operand_tests {
         let mut diags = Diagnostics::new();
         // The back-edge is relative to the LOOP's own address; from offset 0
         // the raw target is already the offset.
-        assert!(
-            get_loop_offset(
-                "2",
-                1,
-                0,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            )
-            .is_some()
-        );
-        assert!(
-            get_loop_offset(
-                "255",
-                1,
-                0,
-                2,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            )
-            .is_some()
-        );
+        assert!(get_loop_offset("2", 1, 0, &mut cx!(1, diags),).is_some());
+        assert!(get_loop_offset("255", 1, 0, &mut cx!(1, diags),).is_some());
         for target in ["0", "1", "256", "266"] {
             assert_eq!(
-                get_loop_offset(
-                    target,
-                    1,
-                    0,
-                    2,
-                    &loc(),
-                    &mut diags,
-                    &lookup_ok,
-                    Endianness::Little
-                ),
+                get_loop_offset(target, 1, 0, &mut cx!(2, diags),),
                 None,
                 "{target}"
             );
         }
         assert_eq!(last(&diags), "Operand 1 invalid loop termination point");
         // Pass 1 is silent.
-        assert!(
-            get_loop_offset(
-                "0",
-                1,
-                0,
-                1,
-                &loc(),
-                &mut diags,
-                &lookup_ok,
-                Endianness::Little
-            )
-            .is_some()
-        );
+        assert!(get_loop_offset("0", 1, 0, &mut cx!(1, diags),).is_some());
     }
 
     #[test]
     fn byte_addresses_convert_back_to_registers() {
         let mut diags = Diagnostics::new();
-        let arg = offset2_reg(1, 20, 4, Endianness::Little, 1, &loc(), &mut diags).expect("parses");
+        let arg = offset2_reg(1, 20, 4, &mut cx!(1, diags)).expect("parses");
         assert_eq!((arg.value, arg.field), (5, Field::Full));
-        let arg = offset2_reg(1, 21, 2, Endianness::Little, 1, &loc(), &mut diags).expect("parses");
+        let arg = offset2_reg(1, 21, 2, &mut cx!(1, diags)).expect("parses");
         assert_eq!((arg.value, arg.field), (5, Field::W1));
-        let arg = offset2_reg(1, 27, 1, Endianness::Little, 1, &loc(), &mut diags).expect("parses");
+        let arg = offset2_reg(1, 27, 1, &mut cx!(1, diags)).expect("parses");
         assert_eq!((arg.value, arg.field), (6, Field::B3));
         // BE mirrors: byte 0 of a word is the last field.
-        let arg = offset2_reg(1, 20, 1, Endianness::Big, 1, &loc(), &mut diags).expect("parses");
+        let arg = offset2_reg(1, 20, 1, &mut cx_be!(1, diags)).expect("parses");
         assert_eq!((arg.value, arg.field), (5, Field::B3));
-        let arg = offset2_reg(1, 20, 2, Endianness::Big, 1, &loc(), &mut diags).expect("parses");
+        let arg = offset2_reg(1, 20, 2, &mut cx_be!(1, diags)).expect("parses");
         assert_eq!((arg.value, arg.field), (5, Field::W2));
     }
 
     #[test]
     fn byte_addresses_enforce_file_extent_and_alignment() {
         let mut diags = Diagnostics::new();
-        assert_eq!(
-            offset2_reg(1, 125, 4, Endianness::Little, 1, &loc(), &mut diags),
-            None
-        );
+        assert_eq!(offset2_reg(1, 125, 4, &mut cx!(1, diags)), None);
         assert_eq!(last(&diags), "Operand 1, field extends past register file");
-        assert_eq!(
-            offset2_reg(2, 3, 4, Endianness::Little, 1, &loc(), &mut diags),
-            None
-        );
+        assert_eq!(offset2_reg(2, 3, 4, &mut cx!(1, diags)), None);
         assert_eq!(
             last(&diags),
             "Operand 2, this field alignment not supported"
         );
-        assert_eq!(
-            offset2_reg(2, 3, 2, Endianness::Little, 1, &loc(), &mut diags),
-            None
-        );
+        assert_eq!(offset2_reg(2, 3, 2, &mut cx!(1, diags)), None);
     }
 }

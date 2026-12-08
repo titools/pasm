@@ -7,7 +7,6 @@
 //! this path.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostics, Level, Location};
 
 /// Terms hold at most 127 bytes.
@@ -80,10 +79,6 @@ fn fail_span(
 
 /// Tokenizes `src` into a [`SrcLine`].
 /// Returns `None` (with a diagnostic) on any syntax error.
-#[expect(
-    clippy::too_many_lines,
-    reason = "one-to-one with ParseSourceLine; the C also runs in one function"
-)]
 pub fn parse_source_line(
     src: &[u8],
     pass: u8,
@@ -302,11 +297,7 @@ pub fn parse_source_line(
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
 
     fn parse(text: &str) -> (Option<SrcLine>, Vec<String>) {

@@ -7,7 +7,6 @@
 //! equates, structs and macros are rebuilt per pass.
 
 #![forbid(unsafe_code)]
-
 use std::path::Path;
 
 use crate::diag::{Diagnostics, Level, Location};
@@ -561,6 +560,12 @@ impl Assembler {
         let is_struct_or_scope = |name: &str| structs.check_struct(name);
         let is_macro = |name: &str| macros.check_macro(name);
         let reserved = |name: &str| !crate::isa::check_token_type(name).is_unreserved();
+        let checks = crate::preprocess::NameChecks {
+            reserved: &reserved,
+            is_label: &is_label,
+            is_struct_or_scope: &is_struct_or_scope,
+            is_macro: &is_macro,
+        };
         let pass = self.pass;
         match self.pp.dispatch(
             line,
@@ -568,10 +573,7 @@ impl Assembler {
             location,
             pass,
             &mut self.diags,
-            &reserved,
-            &is_label,
-            &is_struct_or_scope,
-            &is_macro,
+            &checks,
         ) {
             Directive::Include(spec) => PpOutcome::Include(spec),
             Directive::Handled => PpOutcome::Handled,
@@ -707,10 +709,6 @@ impl Assembler {
 
     /// One source line: parse, label, the struct-term
     /// rewrite, then the dot-command / macro / opcode dispatch.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "mirrors the C ProcessSourceLine ladder step for step"
-    )]
     fn process_source_line(
         &mut self,
         src: &[u8],
@@ -1006,17 +1004,14 @@ impl Assembler {
                 instance,
             } => {
                 let flags = self.name_flags(&instance);
+                let names = crate::structs::StructAssignNames {
+                    template_name: &template,
+                    rs_name: &rs,
+                    re_name: &re,
+                    def_name: &instance,
+                };
                 self.structs
-                    .assign(
-                        &template,
-                        &rs,
-                        &re,
-                        &instance,
-                        flags,
-                        pass,
-                        location,
-                        &mut self.diags,
-                    )
+                    .assign(names, flags, pass, location, &mut self.diags)
                     .is_ok()
             }
             DotRequest::ScopeEnter { name } => {
@@ -1113,17 +1108,16 @@ impl Assembler {
         let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
         let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
         let is_macro = |probe: &str| macros.check_macro(probe);
+        let reserved = |probe: &str| !crate::isa::check_token_type(probe).is_unreserved();
+        let checks = crate::preprocess::NameChecks {
+            reserved: &reserved,
+            is_label: &is_label,
+            is_struct_or_scope: &is_struct_or_scope,
+            is_macro: &is_macro,
+        };
         let pass = self.pass;
-        self.pp.define(
-            &args,
-            location,
-            pass,
-            &mut self.diags,
-            &|probe: &str| !crate::isa::check_token_type(probe).is_unreserved(),
-            &is_label,
-            &is_struct_or_scope,
-            &is_macro,
-        )
+        self.pp
+            .define(&args, location, pass, &mut self.diags, &checks)
     }
 
     /// Opens a macro definition, with the engine's line loop:
@@ -1337,11 +1331,7 @@ enum PpOutcome {
 
 #[cfg(test)]
 mod tests {
-    #![allow(
-        clippy::unwrap_used,
-        clippy::expect_used,
-        reason = "test code asserts with unwrap/expect"
-    )]
+
     use super::*;
     use std::fs;
 

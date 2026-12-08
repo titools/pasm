@@ -6,13 +6,7 @@
 //! snapshots; refreshing them is a corpus change (see `clpru-dialect` /
 //! `academy-corpus`).
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test code asserts with unwrap/expect"
-)]
 #![forbid(unsafe_code)]
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

@@ -8,14 +8,9 @@
 //! codes.
 
 #![forbid(unsafe_code)]
-
 use crate::diag::{Diagnostic, Diagnostics, Level};
 
 /// Colors on or off — derived from `io::IsTerminal`, never guessed.
-#[expect(
-    clippy::exhaustive_enums,
-    reason = "the two states are fixed: a terminal either wants ANSI or not"
-)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Colors {
     /// Emit ANSI escapes.

@@ -14,15 +14,7 @@
 //! regenerated on CI. Never feed the reference an input with an unterminated
 //! `/*` comment — it loops forever (see `PARITY-CONTRACT.md`).
 
-#![allow(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "test code asserts with unwrap/expect"
-)]
 #![forbid(unsafe_code)]
-#![expect(clippy::print_stdout, reason = "progress reporting for the maintainer")]
-#![expect(clippy::print_stderr, reason = "usage errors go to stderr")]
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,19 +40,11 @@ struct Entry {
     /// it (it records stdout anyway), but the field must parse here too so the
     /// manifest stays one format for both tools.
     #[serde(default)]
-    #[expect(
-        dead_code,
-        reason = "the runner reads this field; the recorder only parses it"
-    )]
     no_stdout_compare: bool,
     /// Documented divergences: the recorder still records the reference output
     /// into `expected/` (for the record); the hand-written gate lives in
     /// `expected-port/` and is read by the runner only.
     #[serde(default)]
-    #[expect(
-        dead_code,
-        reason = "the runner reads this field; the recorder only parses it"
-    )]
     port_expected: bool,
 }
 
@@ -98,7 +82,14 @@ fn main() {
     for entry in &manifest.entry {
         record_entry(&reference, entry);
         recorded += 1;
-        println!("recorded {}", entry.name);
+        let note = if entry.port_expected {
+            " (divergence-gated; see expected-port/)"
+        } else if entry.no_stdout_compare {
+            " (-z entry; stdout not compared)"
+        } else {
+            ""
+        };
+        println!("recorded {}{note}", entry.name);
     }
     println!("done: {recorded} entries recorded into {CORPUS_DIR}/<name>/expected/");
     if recorded == 0 {
