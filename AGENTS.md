@@ -433,6 +433,8 @@ contract under "To resolve" as the audit (task 1.5) finds them.
 
 - Third-party crates are infrastructure only and are kept at their latest stable versions
   (`openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md`).
+- **Dependency requirements use major.minor only** (`logos = "0.16"`, `serde = "1.0"`) — no
+  patch segment. The lock file pins the exact patch.
 - One crate, two targets. All logic lives in the library; keep `src/main.rs` a thin wrapper
   over the library API.
 - Diagnostics are structured internally and rendered rustc-style only at the CLI edge.

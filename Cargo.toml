@@ -23,25 +23,25 @@ clap = { version = "4.6", optional = true, default-features = false, features = 
     "error-context",
     "suggestions",
 ] }
-logos = "0.16.2"
-tracing = { version = "0.1.44", default-features = false, features = ["std"] }
-tracing-subscriber = { version = "0.3.23", optional = true, default-features = false, features = [
+logos = "0.16"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+tracing-subscriber = { version = "0.3", optional = true, default-features = false, features = [
     "fmt",
 ] }
 
 [dev-dependencies]
-serde = { version = "1.0.229", default-features = false, features = [
+serde = { version = "1.0", default-features = false, features = [
     "std",
     "derive",
 ] }
-toml = { version = "1.2.3", default-features = false, features = [
+toml = { version = "1.2", default-features = false, features = [
     "std",
     "serde",
     "parse",
 ] }
-tempfile = "3.27.0"
-proptest = "1.12.0"
-rstest = "0.29.1"
+tempfile = "3.27"
+proptest = "1.12"
+rstest = "0.29"
 
 [[bin]]
 name = "pasm"
