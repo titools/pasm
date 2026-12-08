@@ -407,6 +407,11 @@ fn default_output_base(input: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     #[test]

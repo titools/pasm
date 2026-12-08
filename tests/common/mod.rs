@@ -2,6 +2,11 @@
 //! artifacts/exit/file-set gate. Console output is pasm's own and is not
 //! compared (contract change log, 2026-12-08).
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code asserts with unwrap/expect"
+)]
 #![forbid(unsafe_code)]
 // Shared by the conformance, differential and property binaries; each uses a
 // different subset.

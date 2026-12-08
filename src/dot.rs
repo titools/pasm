@@ -732,6 +732,11 @@ pub fn dot_cleanup(
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use crate::r#macro::Macros;
     use crate::structs::NameFlags;
@@ -1368,6 +1373,11 @@ mod tests {
 
 #[cfg(test)]
 mod clpru_tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use crate::diag::Location as Loc;
     use crate::expr::Endianness;
@@ -1495,6 +1505,11 @@ mod clpru_tests {
 
 #[cfg(test)]
 mod include_bss_tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use crate::diag::Location as Loc2;
     use crate::expr::Endianness;

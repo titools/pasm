@@ -14,6 +14,11 @@
 //! regenerated on CI. Never feed the oracle an input with an unterminated
 //! `/*` comment — it loops forever (see `PARITY-CONTRACT.md`).
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "test code asserts with unwrap/expect"
+)]
 #![forbid(unsafe_code)]
 #![expect(clippy::print_stdout, reason = "progress reporting for the maintainer")]
 #![expect(clippy::print_stderr, reason = "usage errors go to stderr")]

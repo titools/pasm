@@ -124,6 +124,11 @@ pub fn trimmed_range(line: &[u8]) -> (u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     fn kinds(line: &str) -> Vec<Option<TokenKind>> {

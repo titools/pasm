@@ -100,10 +100,6 @@ pub enum SourceLine {
 /// Is `c` a legal label character? `first` restricts to a letter or `_`
 /// (`LabelChar`, pasm.c 1118–1131). ASCII only. The `first` bool mirrors the
 /// C signature.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "mirrors the two-argument C predicate LabelChar"
-)]
 fn label_char(c: u8, first: bool) -> bool {
     match c {
         b'a'..=b'z' | b'A'..=b'Z' | b'_' => true,
@@ -618,10 +614,6 @@ impl Preprocessor {
     /// even scanned: a level pushing false is opened without diagnostics. The
     /// depth limit fires inside skipped blocks too.
     // `ifdef`/`ifndef` share one handler, as in the C source.
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "ifdef/ifndef share one handler, as in the C source"
-    )]
     pub fn ifdef(
         &mut self,
         args: &[u8],
@@ -1033,6 +1025,11 @@ enum WordFlag {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use crate::diag::Level;
 

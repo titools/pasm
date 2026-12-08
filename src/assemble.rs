@@ -1338,6 +1338,11 @@ enum PpOutcome {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     fn run(source: &str) -> RunSummary {

@@ -159,10 +159,6 @@ fn operand_fail(
     reason = "mirrors the C inputs plus the globals the driver threads through"
 )]
 #[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "f_bit_ok is GetRegister's fBitOk flag, as in the C"
-)]
-#[expect(
     clippy::too_many_lines,
     reason = "one-to-one with GetRegister's suffix loop"
 )]
@@ -870,6 +866,11 @@ pub fn check_token_type(word: &str) -> TokenType {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     #[test]
@@ -1020,6 +1021,11 @@ mod tests {
 
 #[cfg(test)]
 mod operand_tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     fn loc() -> Location {

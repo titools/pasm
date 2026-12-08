@@ -101,10 +101,6 @@ impl Field {
 
 /// `LabelChar` (`pasm.c` 1118–1133): `[A-Za-z_]` first, then also digits.
 /// ASCII-only: bytes ≥ 0x80 are never label characters.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "mirrors the two-argument C predicate LabelChar"
-)]
 fn is_label_char(c: u8, first: bool) -> bool {
     match c {
         b'A'..=b'Z' | b'a'..=b'z' | b'_' => true,
@@ -490,10 +486,6 @@ impl Structs {
     /// # Errors
     /// No `.struct` open, a name of 128+ bytes, the 64-element limit or a
     /// duplicate name — all reported through `diags`.
-    #[expect(
-        clippy::fn_params_excessive_bools,
-        reason = "is_reserved is CheckTokenType's verdict, computed by the caller"
-    )]
     pub fn add_element(
         &mut self,
         name: &str,
@@ -1067,6 +1059,11 @@ impl Structs {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     fn loc() -> Location {

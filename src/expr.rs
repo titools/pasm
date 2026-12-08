@@ -598,10 +598,6 @@ fn skip_blanks(src: &[u8], idx: &mut usize) {
 
 /// `LabelChar` (pasm.c 1118–1131), ASCII only; `first` restricts to a letter
 /// or `_`.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "mirrors the two-argument C predicate"
-)]
 fn label_char(c: u8, first: bool) -> bool {
     // `?` extends the C's `LabelChar` for the TI local-label convention
     // (`SKIP?` renamed to `_SKIP?_<id>_<n>_` by macro expansion,
@@ -689,6 +685,11 @@ fn get_register_offset(rest: &str, endianness: Endianness) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use std::cell::RefCell;
 

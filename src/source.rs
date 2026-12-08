@@ -401,6 +401,11 @@ impl SourceReader {
     reason = "test helper tuple is local to this module"
 )]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use crate::diag::Level;
 

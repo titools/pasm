@@ -1826,6 +1826,11 @@ fn zero_field(start_mod4: u32, len: u32, endianness: Endianness) -> (Field, u32)
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     #![expect(
         clippy::unreadable_literal,
         reason = "oracle words are recorded as bare 8-digit hex, like the .bin dumps"
@@ -2197,6 +2202,11 @@ mod tests {
 
 #[cfg(test)]
 mod ldi32_tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     fn one(core: u8, imm: &str) -> Vec<u32> {

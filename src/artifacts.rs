@@ -510,6 +510,11 @@ impl<S: io::BufRead> SourceCursor<'_, S> {
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use crate::assemble::{Assembler, EngineConfig};
     use std::fs;

@@ -179,32 +179,32 @@ a verification step, and it takes precedence over any default a skill would othe
 It replaces the `docs/agents/rust.md` that `setup-rust-skills` expects — posture changes are
 recorded here, never in a second file.
 
-| Fact          | Value              | Source                                            |
-| ------------- | ------------------ | ------------------------------------------------- |
-| Edition       | 2024               | `Cargo.toml`                                      |
-| MSRV          | 1.88               | `Cargo.toml` `rust-version`; `clippy.toml` `msrv` |
-| Toolchain pin | 1.100.1            | `rust-toolchain.toml`                             |
-| Async runtime | none               | an assembler is batch and single-threaded         |
-| `no_std`      | no — std is linked | `src/lib.rs`                                      |
-| Unsafe policy | forbidden          | `#![forbid(unsafe_code)]` in `src/lib.rs`         |
-| Numeric casts | `as` on primitives | owner decision, 2026-12-08; see Lint and format   |
+| Fact          | Value              | Source                                          |
+| ------------- | ------------------ | ----------------------------------------------- |
+| Edition       | 2024               | `Cargo.toml`                                    |
+| MSRV          | 1.88               | `Cargo.toml` `rust-version` (clippy reads it)   |
+| Toolchain     | current stable     | no pin file; CI installs a fixed version        |
+| Async runtime | none               | an assembler is batch and single-threaded       |
+| `no_std`      | no — std is linked | `src/lib.rs`                                    |
+| Unsafe policy | forbidden          | `#![forbid(unsafe_code)]` in `src/lib.rs`       |
+| Numeric casts | `as` on primitives | owner decision, 2026-12-08; see Lint and format |
 
-The three MSRV places must agree: `rust-version`, `msrv` in `clippy.toml`, and the toolchain
-pin. MSRV 1.88 is verified, not only declared: `cargo +1.88.0 build` passes. `--all-features` is
+MSRV 1.88 is verified, not only declared: `cargo +1.88.0 build` passes. `--all-features` is
 meaningful: no — the only feature, `cli`, adds the binary's
 dependencies and does not change the library's public API.
 
 Tooling: `cargo audit` — run in CI. `cargo hack --feature-powerset check` — not needed, no
 feature matrix. `cargo udeps` — not installed. `cargo miri test` — not applicable, no `unsafe`.
 
-**Lint and format.** Levels live in `[lints.rust]` and `[lints.clippy]` in `Cargo.toml`,
-never in `clippy.toml`, which holds only knobs: `msrv`, `max-fn-params-bools = 0`, and the
-three test carve-outs. The set is the `setup-rust-skills` default, written by task 1.2:
+**Lint and format.** All levels live in `[lints.rust]` and `[lints.clippy]` in `Cargo.toml`;
+there is no `clippy.toml`. The set is the `setup-rust-skills` default, written by task 1.2:
 `rustfmt.toml` is `edition = "2024"` and `max_width = 100` and nothing else. One package means
 one set for every target, so `print_stdout`/`print_stderr` are expected narrowly in the CLI
 module, whose output is the contract. No `#![deny(warnings)]` in source: fix the code first,
 suppress narrowly, with a reason. Because `unwrap` and `expect` are denied, they appear in
-test code only; production code returns `Result` or a structured `Diagnostics`.
+test code only — each test module carries an `#![allow(clippy::unwrap_used,
+clippy::expect_used, reason = …)]`; production code returns `Result` or a structured
+`Diagnostics`.
 
 **Numeric casts.** Owner decision (2026-12-08): primitive conversions use `as`
 (`u32 as u16`, `byte as char`), never `from`/`try_from`/`Into` on primitive pairs; silent

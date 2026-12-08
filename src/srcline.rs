@@ -46,10 +46,6 @@ pub struct SrcLine {
 
 /// `LabelChar` (`pasm.c` 1118–1133), ASCII-only: `[A-Za-z_]`, digits when not
 /// the first character.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "mirrors the two-argument C predicate LabelChar"
-)]
 pub(crate) fn label_char(c: u8, first: bool) -> bool {
     match c {
         b'A'..=b'Z' | b'a'..=b'z' | b'_' | b'?' => true,
@@ -306,6 +302,11 @@ pub fn parse_source_line(
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
 
     fn parse(text: &str) -> (Option<SrcLine>, Vec<String>) {

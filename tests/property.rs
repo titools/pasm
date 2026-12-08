@@ -6,6 +6,13 @@
 //! exit code of 0 or 1. A second property feeds arbitrary byte garbage to the
 //! binary under a hard timeout: no panic, no hang, exit 0 or 1.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "test code asserts with unwrap/expect and reports with println"
+)]
 #![forbid(unsafe_code)]
 
 use std::fmt::Write as _;
@@ -106,10 +113,6 @@ fn program() -> impl Strategy<Value = String> {
 }
 
 /// Lays the generated pieces out as one source file.
-#[expect(
-    clippy::fn_params_excessive_bools,
-    reason = "one flag per optional generated section"
-)]
 fn build(
     expr: Option<String>,
     conditional: bool,

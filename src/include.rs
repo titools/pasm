@@ -397,6 +397,11 @@ pub fn resolve_source(
 
 #[cfg(test)]
 mod tests {
+    #![allow(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        reason = "test code asserts with unwrap/expect"
+    )]
     use super::*;
     use crate::diag::Level;
     use rstest::rstest;

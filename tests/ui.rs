@@ -3,6 +3,13 @@
 //! `<case>.stderr`. A message that outlives its checked-in expectation is a
 //! failing test; `BLESS=1 cargo test --test ui` re-records deliberately.
 
+#![allow(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "test code asserts with unwrap/expect and reports with println"
+)]
 #![forbid(unsafe_code)]
 
 use std::fs;
