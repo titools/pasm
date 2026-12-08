@@ -90,7 +90,7 @@ errors. For each entry, the expected artifacts were produced by the original pas
 compared byte-for-byte; stdout, stderr, the exit code and their locations have to match as
 well. Where pasm 0.87 contradicts TI's documentation, `pasm` follows the documentation, and
 every such divergence is recorded in the
-[parity contract](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md).
+[parity contract](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md).
 
 ### Library
 
@@ -117,33 +117,34 @@ The project is developed spec-first with [OpenSpec](https://github.com/Fission-A
 
 ```sh
 openspec list                                   # active changes
-openspec status --change rust-pru-assembler     # artifact and task progress
-openspec validate rust-pru-assembler --strict   # validate the change
+openspec validate --specs                       # validate the main specs
 cargo build
 cargo test                                      # unit tests + conformance suite
-cargo clippy --all-targets
+cargo clippy --all-targets --all-features
 cargo fmt --check
 ```
 
-The specification lives under
-[`openspec/changes/rust-pru-assembler/`](openspec/changes/rust-pru-assembler/):
+The behavior is specified under
+[`openspec/specs/pru-assembler/`](openspec/specs/pru-assembler/); the planning artifacts, the
+parity contract and the porting notes live in the archived change
+[`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/):
 
-| Document                                                             | Content                                      |
-| -------------------------------------------------------------------- | -------------------------------------------- |
-| [`proposal.md`](openspec/changes/rust-pru-assembler/proposal.md)     | why the project exists, what changes, impact |
-| [`design.md`](openspec/changes/rust-pru-assembler/design.md)         | goals, decisions, risks, migration plan      |
-| [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md)           | implementation checklist                     |
-| [`specs/`](openspec/changes/rust-pru-assembler/specs/pru-assembler/) | behavioral specification by capability       |
+| Document                                                                                                | Content                                      |
+| ------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| [`proposal.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/proposal.md)                     | why the project exists, what changes, impact |
+| [`design.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/design.md)                         | goals, decisions, risks, migration plan      |
+| [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md)                           | implementation checklist, all done           |
+| [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md)        | the definition of done                       |
 
 The spec is split into five capabilities:
 
-| Capability                                                                                             | Covers                                                                                     |
-| ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
-| [`cli`](openspec/changes/rust-pru-assembler/specs/pru-assembler/cli/spec.md)                           | flags, file resolution, diagnostics rendering, exit codes, determinism                     |
-| [`source-language`](openspec/changes/rust-pru-assembler/specs/pru-assembler/source-language/spec.md)   | preprocessing, labels, dot commands, expressions, macros, operand syntax                   |
-| [`isa-encoding`](openspec/changes/rust-pru-assembler/specs/pru-assembler/isa-encoding/spec.md)         | core versions V0–V3, instruction encodings, register / constant-table / bit-field operands |
-| [`output-artifacts`](openspec/changes/rust-pru-assembler/specs/pru-assembler/output-artifacts/spec.md) | `.bin`, `.img`, C-array header, FreeBasic array, listings, pView debug file                |
-| [`pasm-compat`](openspec/changes/rust-pru-assembler/specs/pru-assembler/pasm-compat/spec.md)           | golden corpus, byte-identical binaries, diagnostic parity                                  |
+| Capability                                                                  | Covers                                                                                     |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [`cli`](openspec/specs/pru-assembler/cli/spec.md)                           | flags, file resolution, diagnostics rendering, exit codes, determinism                     |
+| [`source-language`](openspec/specs/pru-assembler/source-language/spec.md)   | preprocessing, labels, dot commands, expressions, macros, operand syntax                   |
+| [`isa-encoding`](openspec/specs/pru-assembler/isa-encoding/spec.md)         | core versions V0–V3, instruction encodings, register / constant-table / bit-field operands |
+| [`output-artifacts`](openspec/specs/pru-assembler/output-artifacts/spec.md) | `.bin`, `.img`, C-array header, FreeBasic array, listings, pView debug file                |
+| [`pasm-compat`](openspec/specs/pru-assembler/pasm-compat/spec.md)           | golden corpus, byte-identical binaries, diagnostic parity                                  |
 
 See [AGENTS.md](AGENTS.md) for the contributor and agent guide, including the project's hard
 constraints and the location of the reference implementation.

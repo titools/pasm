@@ -177,7 +177,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       expectation is broken
 - [x] 5.2 Verify `cargo publish --dry-run` succeeds and the package contains no corpus; then
       cut `0.1.0`
-- [ ] 5.3 Archive the change with `openspec archive rust-pru-assembler` and update the links in
+- [x] 5.3 Archive the change with `openspec archive rust-pru-assembler` and update the links in
       `AGENTS.md`
 
 ## Follow-ups after parity

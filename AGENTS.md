@@ -17,21 +17,26 @@ V0–V3 and is a single crate with two targets:
 The bar is exact compatibility, not "close enough": for every corpus entry, stdout, stderr,
 the exit code and every artifact MUST be byte-identical to what pasm 0.87 produces, except
 where TI's documentation says otherwise. The definition of done is
-[`PARITY-CONTRACT.md`](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md).
+[`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md).
 
 The motivating consumer is the PB2 scan-engine firmware, which is assembled with the original
 pasm 0.87 binary today.
 
 ## Current status
 
-Planning is finished and the owner's decisions are recorded; implementation has not started.
+Implementation is complete and the change is archived.
 
-- OpenSpec change `rust-pru-assembler` has all four planning artifacts and passes
-  `openspec validate rust-pru-assembler --strict`.
-- The crate exists as a **`0.0.0` placeholder** that reserves the name on crates.io; the
-  assembler itself is not implemented. All tasks in
-  [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md) are open; begin with task 1.5.
-- `openspec/specs/` is empty by design; it is populated when the change is archived.
+- All 39 tasks in
+  [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md) are done; the
+  99-entry recorded corpus passes byte for byte through the binary, the side-by-side harness
+  (99 inputs, 0 differences) and the seeded property harness are green, and
+  `cargo test` passes with no TI toolchain installed.
+- `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
+- The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
+  [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
+- The crate is at **0.1.0**; the `0.0.0` placeholder on crates.io still reserves the name and
+  publishing `0.1.0` is the owner's step.
+- New behavior goes through a new OpenSpec change.
 
 ## Repository layout
 
@@ -40,24 +45,27 @@ Planning is finished and the owner's decisions are recorded; implementation has 
 ├── openspec/
 │   ├── config.yaml                   # schema: spec-driven; all artifacts in English
 │   ├── changes/
-│   │   ├── rust-pru-assembler/       # the active change: the whole project, planned
-│   │   │   ├── proposal.md           # why, what changes, capabilities, impact
-│   │   │   ├── design.md             # goals, decisions, risks, migration
-│   │   │   ├── tasks.md              # 39-task implementation plan, by port phase
-│   │   │   ├── PARITY-CONTRACT.md    # the definition of done: unit, acceptable differences
-│   │   │   ├── dependencies.md       # third-party crates: versions and rationale
-│   │   │   ├── porting-notes/        # behaviour of the C source, with line references
-│   │   │   └── specs/pru-assembler/  # spec deltas: requirements + scenarios
-│   │   │       ├── cli/spec.md
-│   │   │       ├── source-language/spec.md
-│   │   │       ├── isa-encoding/spec.md
-│   │   │       ├── output-artifacts/spec.md
-│   │   │       └── pasm-compat/spec.md
-│   │   └── archive/                  # archived changes (empty)
-│   └── specs/                        # main specs, filled in on archive (empty)
-├── Cargo.toml                        # the pasm package: lib + bin, a 0.0.0 placeholder
+│   │   └── archive/
+│   │       └── 2026-12-08-rust-pru-assembler/  # planning, contract, notes, audit
+│   │           ├── proposal.md
+│   │           ├── design.md
+│   │           ├── tasks.md          # 39 tasks, all done
+│   │           ├── PARITY-CONTRACT.md
+│   │           ├── dependencies.md
+│   │           ├── AUDIT.md
+│   │           └── porting-notes/
+│   └── specs/
+│       └── pru-assembler/            # the capability specs, merged on archive
+│           ├── cli/spec.md
+│           ├── source-language/spec.md
+│           ├── isa-encoding/spec.md
+│           ├── output-artifacts/spec.md
+│           └── pasm-compat/spec.md
+├── Cargo.toml                        # the pasm package: lib + bin, 0.1.0
 ├── src/                              # lib.rs, main.rs (thin wrapper)
+├── tests/                            # conformance, differential, property, library
 ├── AGENTS.md
+├── PORTING.md                        # correspondence, quirks, verification
 ├── LICENSE                           # MIT
 └── README.md
 ```
@@ -66,18 +74,18 @@ Planning is finished and the owner's decisions are recorded; implementation has 
 
 | Need to know                                                                              | Read                                                                                                           |
 | ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Why the project exists, what is in scope                                                  | [`proposal.md`](openspec/changes/rust-pru-assembler/proposal.md)                                               |
-| Architecture decisions, risks, migration plan                                             | [`design.md`](openspec/changes/rust-pru-assembler/design.md)                                                   |
-| What to build, in which order, and how to verify it                                       | [`tasks.md`](openspec/changes/rust-pru-assembler/tasks.md)                                                     |
-| Flags, file naming, diagnostics, exit codes                                               | [`cli/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/cli/spec.md)                           |
-| Preprocessor, labels, dot commands, expressions, macros, operand syntax                   | [`source-language/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/source-language/spec.md)   |
-| Core versions V0–V3, instruction and operand encoding                                     | [`isa-encoding/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/isa-encoding/spec.md)         |
-| `.bin`, `.img`, `_bin.h`, `.bi`, listings, `.dbg` formats                                 | [`output-artifacts/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/output-artifacts/spec.md) |
-| Golden corpus, differential harness, triage rules                                         | [`pasm-compat/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/pasm-compat/spec.md)           |
-| What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md)                                 |
-| How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/rust-pru-assembler/porting-notes/), then the upstream C source             |
-| Where the oracle contradicts TI's documentation                                           | [`AUDIT.md`](openspec/changes/rust-pru-assembler/AUDIT.md) — divergence and to-resolve tables                  |
-| Which third-party crates, at which version, and why                                      | [`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md)                                       |
+| Why the project exists, what is in scope                                                  | [`proposal.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/proposal.md)                    |
+| Architecture decisions, risks, migration plan                                             | [`design.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/design.md)                        |
+| What was built, in which order, and how it was verified                                   | [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md)                          |
+| Flags, file naming, diagnostics, exit codes                                               | [`cli/spec.md`](openspec/specs/pru-assembler/cli/spec.md)                                              |
+| Preprocessor, labels, dot commands, expressions, macros, operand syntax                   | [`source-language/spec.md`](openspec/specs/pru-assembler/source-language/spec.md)                      |
+| Core versions V0–V3, instruction and operand encoding                                     | [`isa-encoding/spec.md`](openspec/specs/pru-assembler/isa-encoding/spec.md)                            |
+| `.bin`, `.img`, `_bin.h`, `.bi`, listings, `.dbg` formats                                 | [`output-artifacts/spec.md`](openspec/specs/pru-assembler/output-artifacts/spec.md)                    |
+| Golden corpus, differential harness, triage rules                                         | [`pasm-compat/spec.md`](openspec/specs/pru-assembler/pasm-compat/spec.md)                              |
+| What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md)                                 |
+| How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/porting-notes/), then the upstream C source             |
+| Where the oracle contradicts TI's documentation                                           | [`AUDIT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/AUDIT.md) — divergence and to-resolve tables                  |
+| Which third-party crates, at which version, and why                                      | [`dependencies.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md)                                       |
 | Edition, MSRV, unsafe policy, lint levels, commands                                       | the Rust posture section below                                                                                 |
 
 If this file and a spec disagree, the spec wins — fix this file.
@@ -109,12 +117,12 @@ The work follows the `port-to-rust` skill (installed globally, with `port-from-c
 
 Development is spec-first with the OpenSpec CLI.
 
-1. **Implement the active change.**
-   `openspec instructions apply --change rust-pru-assembler` prints the context files and the
-   task list. Read them, then work through `tasks.md` top to bottom. Each task ends with a
-   verification clause ("…and verify: …") — that clause is the task's acceptance test; add it
-   as a test alongside the code, and mark the task `[x]` only once it has been seen failing
-   and then passing. Pause and ask when blocked.
+1. **Implement the active change.** `openspec list` shows it;
+   `openspec instructions apply --change <name>` prints the context files and the task list.
+   Read them, then work through `tasks.md` top to bottom. Each task ends with a verification
+   clause ("…and verify: …") — that clause is the task's acceptance test; add it as a test
+   alongside the code, and mark the task `[x]` only once it has been seen failing and then
+   passing. Pause and ask when blocked.
 2. **Propose new behavior as a change, not as a drive-by edit.**
    `openspec new change <name>`, then author the artifacts in schema order — `proposal` →
    `specs` → `design` → `tasks` — loading per-artifact guidance with
@@ -137,15 +145,15 @@ Writing rules from `openspec/config.yaml`:
 ```sh
 # OpenSpec
 openspec list                                   # active changes (--specs: main specs)
-openspec status --change rust-pru-assembler     # artifact and task progress
-openspec show rust-pru-assembler                # print a change or spec
-openspec validate rust-pru-assembler --strict   # validate (--all, --changes, --specs)
-openspec instructions apply --change rust-pru-assembler
+openspec status --change <name>                 # artifact and task progress
+openspec show <name>                            # print a change or spec
+openspec validate <name> --strict               # validate (--all, --changes, --specs)
+openspec instructions apply --change <name>
 
-# Rust (once the crate is scaffolded — task 1.1)
+# Rust
 cargo build
 cargo test                                      # must pass with no TI toolchain installed
-cargo clippy --all-targets                  # at the level configured in Cargo.toml
+cargo clippy --all-targets --all-features
 cargo fmt --check
 ```
 
@@ -295,8 +303,8 @@ source code and the utility is not TI's (owner's decision, 2026-12-07). The bann
 
 ## CLI contract quick reference
 
-Full details and scenarios: [`cli/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/cli/spec.md)
-and [`output-artifacts/spec.md`](openspec/changes/rust-pru-assembler/specs/pru-assembler/output-artifacts/spec.md).
+Full details and scenarios: [`cli/spec.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/specs/pru-assembler/cli/spec.md)
+and [`output-artifacts/spec.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/specs/pru-assembler/output-artifacts/spec.md).
 
 ```text
 pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=value]] [-Cname] InFile [OutFileBase]
@@ -353,7 +361,7 @@ The specs do mention a few things that live elsewhere. They are references, not 
 
 Third-party crates are infrastructure only, at their latest stable versions. The full list,
 with versions and rationale, is in
-[`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md).
+[`dependencies.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md).
 
 ## Open questions
 
@@ -364,7 +372,7 @@ contract under "To resolve" as the audit (task 1.5) finds them.
 ## Conventions
 
 - Third-party crates are infrastructure only and are kept at their latest stable versions
-  (`openspec/changes/rust-pru-assembler/dependencies.md`).
+  (`openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md`).
 - One crate, two targets. All logic lives in the library; keep `src/main.rs` a thin wrapper
   over the library API.
 - Diagnostics are structured internally — `Diagnostic { file, line, kind, message }` — and

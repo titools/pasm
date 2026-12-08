@@ -1,6 +1,6 @@
 # PORTING
 
-The parity contract is [`PARITY-CONTRACT.md`](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md).
+The parity contract is [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md).
 Unit of parity: one process invocation — `argv` in, stdout, stderr, exit code and files out.
 Acceptable and unacceptable differences, the documented divergences and what is not reproduced
 are all defined there; this file does not restate them.
@@ -10,7 +10,7 @@ It holds only what a reviewer of the port needs.
 ## Item correspondence
 
 Each C item and the Rust item that replaces it. The C source is indexed by the notes in
-[`porting-notes/`](openspec/changes/rust-pru-assembler/porting-notes/).
+[`porting-notes/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/porting-notes/).
 
 | C item                                                                                                                                        | Rust item                                                                                                | Notes                                                                                                                                                                               |
 | --------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -112,3 +112,4 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 5.1  | One changed byte in a recorded artifact + conformance | CI step is red — `first difference on syn_art_all_flags` |
 | 5.2  | `cargo package --list` | Only `src/`, `README.md`, `LICENSE`, manifest and lock — no corpus, tests or examples |
 | 5.2  | `cargo publish --dry-run` | Pass — 22 files, 110.6 KiB compressed, verification build succeeded; actual publish is the owner's step |
+| 5.3  | `openspec archive rust-pru-assembler` | Archived as `2026-12-08-rust-pru-assembler`; five capability specs merged into `openspec/specs/pru-assembler/` and validated |
