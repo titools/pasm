@@ -319,6 +319,35 @@ pub fn process_op(
             emit(opcode);
             true
         }
+        isa::OP_LDI32 => {
+            // `ldi32 rX, imm` (`clpru-dialect`): one LDI when the immediate
+            // fits 16 bits, otherwise the upper half first, then the low half.
+            if term_cnt != 3 {
+                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                return false;
+            }
+            let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, pass, loc, diags);
+            let Some(dst) = dst else { return false };
+            let imm = isa::get_im_value(
+                &term(terms, 2),
+                2,
+                0,
+                0xFFFF_FFFF,
+                pass,
+                loc,
+                diags,
+                env.lookup,
+                env.endianness,
+            );
+            let Some(imm) = imm else { return false };
+            if imm.value <= 0xFFFF {
+                emit(0x24u32 << 24 | dst.value | dst.field.bits() << 5 | imm.value << 8);
+                return true;
+            }
+            emit(0x24u32 << 24 | dst.value | Field::W2.bits() << 5 | (imm.value >> 16) << 8);
+            emit(0x24u32 << 24 | dst.value | Field::W0.bits() << 5 | (imm.value & 0xFFFF) << 8);
+            true
+        }
         OP_MOV => {
             if term_cnt != 3 {
                 fail(diags, pass, loc, "Expected 2 operands".to_owned());
@@ -2145,5 +2174,52 @@ mod tests {
             });
         assert!(ok, "{messages:?}");
         assert_eq!(words, vec![0x7900000a]);
+    }
+}
+
+#[cfg(test)]
+mod ldi32_tests {
+    use super::*;
+
+    fn one(core: u8, imm: &str) -> Vec<u32> {
+        let mut diags = Diagnostics::new();
+        let location = crate::diag::Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let lookup: &crate::expr::LabelLookup<'_> = &|_| Err(());
+        let env = OpEnv {
+            core,
+            endianness: crate::expr::Endianness::Little,
+            pass: 2,
+            code_offset: 0,
+            ret_reg_value: 30,
+            ret_reg_field: Field::W0,
+            lookup,
+        };
+        let terms = vec![b"ldi32".to_vec(), b"r5".to_vec(), imm.as_bytes().to_vec()];
+        let mut words = Vec::new();
+        let ok = process_op(&env, &terms, &location, &mut diags, &mut |w| words.push(w));
+        assert!(ok, "{imm}: unexpected failure");
+        assert_eq!(diags.items().len(), 0, "{imm}: unexpected diagnostics");
+        words
+    }
+
+    #[test]
+    fn small_immediate_is_one_ldi() {
+        // The same word `ldi r5, 1234` produces: the LDI default destination
+        // field is W1 (`FIELDTYPE_15_8`).
+        assert_eq!(one(3, "1234"), vec![0x2404_D2E5]);
+    }
+
+    #[test]
+    fn wide_immediate_is_two_ldis_upper_first() {
+        assert_eq!(
+            one(3, "0x00123456"),
+            vec![
+                0x24 << 24 | 5 | Field::W2.bits() << 5 | 0x0012 << 8,
+                0x24 << 24 | 5 | Field::W0.bits() << 5 | 0x3456 << 8,
+            ]
+        );
     }
 }

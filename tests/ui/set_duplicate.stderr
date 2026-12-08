@@ -1,0 +1,14 @@
+Error: Invalid opcode
+   ╭─[ set_duplicate.p:1:1 ]
+   │
+ 1 │ x .set 1
+   │ ────┬───  
+   │     ╰───── Error
+───╯
+Error: Invalid opcode
+   ╭─[ set_duplicate.p:1:1 ]
+   │
+ 1 │ x .set 2
+   │ ────┬───  
+   │     ╰───── Error
+───╯

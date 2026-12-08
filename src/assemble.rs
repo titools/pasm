@@ -664,6 +664,10 @@ impl Assembler {
 
     /// `ProcessSourceLine` (`pasm.c` 796–878): parse, label, the struct-term
     /// rewrite, then the dot-command / macro / opcode dispatch.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "mirrors the C ProcessSourceLine ladder step for step"
+    )]
     fn process_source_line(
         &mut self,
         src: &[u8],
@@ -735,8 +739,14 @@ impl Assembler {
                 }
             }
 
-            // The dot command dispatch.
+            // The dot command dispatch. The line's label rides along: the
+            // clpru `.set` names its equate from the label slot.
             if sl.flags & SRC_FLG_DOTCMD1 != 0 {
+                let line_label = if sl.flags & SRC_FLG_LABEL != 0 {
+                    Some(String::from_utf8_lossy(&sl.label).into_owned())
+                } else {
+                    None
+                };
                 let result = {
                     let lookup = label_lookup(&self.labels);
                     let env = DotEnv {
@@ -746,7 +756,14 @@ impl Assembler {
                         lookup: &lookup,
                         source_name: location.file.as_str(),
                     };
-                    dot::dot_command(&mut self.dot, &env, &terms, location, &mut self.diags)
+                    dot::dot_command(
+                        &mut self.dot,
+                        &env,
+                        &terms,
+                        line_label.as_deref(),
+                        location,
+                        &mut self.diags,
+                    )
                 };
                 match result {
                     DotResult::Failed => return false,
@@ -925,6 +942,36 @@ impl Assembler {
             DotRequest::MacroDefine { name } => self.define_macro(&name, reader, ctx, location),
             DotRequest::CodeWord { value } => {
                 self.gen_op_listed(value, terms, location, ctx.file_index);
+                true
+            }
+            DotRequest::Define { name, value } => {
+                // `name .set value` / `.asg replacement, name`: the same
+                // `#define` path — grammar, `CheckName` duplicates, per-pass
+                // re-creation — with the line's location on every diagnostic.
+                let mut args = name.into_bytes();
+                args.push(b' ');
+                args.extend_from_slice(value.as_bytes());
+                let labels = &self.labels;
+                let structs = &self.structs;
+                let macros = &self.macros;
+                let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
+                let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
+                let is_macro = |probe: &str| macros.check_macro(probe);
+                self.pp.define(
+                    &args,
+                    location,
+                    pass,
+                    &mut self.diags,
+                    &|probe: &str| crate::isa::check_token_type(probe).is_unreserved(),
+                    &is_label,
+                    &is_struct_or_scope,
+                    &is_macro,
+                )
+            }
+            DotRequest::EmitWords { words } => {
+                for word in words {
+                    self.gen_op_listed(word, terms, location, ctx.file_index);
+                }
                 true
             }
         }

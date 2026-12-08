@@ -629,24 +629,33 @@ pub fn offset2_reg(
 
 /// `OpText[]` (`pasmop.c` 73–81): index IS the `OP_*` value; `[0]` is the
 /// sentinel so a 0 from [`check_opcode`] means "not an opcode".
-pub const OP_TEXT: [&str; 73] = [
+/// `OP_TEXT` (`pasmop.c` 27–90); the index is the `CheckOpcode` value. Entry 0
+/// is the sentinel; `LDI32` at the end is the clpru pseudo-instruction
+/// (`clpru-dialect`), not in pasm 0.87.
+pub const OP_TEXT: [&str; 74] = [
     "$ERROR$", "ADD", "ADC", "SUB", "SUC", "LSL", "LSR", "RSB", "RSC", "AND", "OR", "XOR", "NOT",
     "MIN", "MAX", "CLR", "SET", "LDI", "LBBO", "LBCO", "SBBO", "SBCO", "LFC", "STC", "JAL", "JMP",
     "QBGT", "QBLT", "QBEQ", "QBGE", "QBLE", "QBNE", "QBA", "QBBS", "QBBC", "LMBD", "CALL", "WBC",
     "WBS", "MOV", "MVIB", "MVIW", "MVID", "SCAN", "HALT", "SLP", "RET", "ZERO", "FILL", "XIN",
     "XOUT", "XCHG", "SXIN", "SXOUT", "SXCHG", "LOOP", "ILOOP", "NOP0", "NOP1", "NOP2", "NOP3",
     "NOP4", "NOP5", "NOP6", "NOP7", "NOP8", "NOP9", "NOPA", "NOPB", "NOPC", "NOPD", "NOPE", "NOPF",
+    "LDI32",
 ];
 
-/// `OP_MAXIDX` (`pru_ins.h` 173).
+/// `OP_MAXIDX` (`pru_ins.h` 173): the last pasm-0.87 opcode. `LDI32` sits
+/// beyond it (`clpru-dialect`).
 pub const OP_MAXIDX: usize = 72;
+/// `LDI32`: the clpru pseudo-instruction.
+pub const OP_LDI32: usize = 73;
 
 /// The arithmetic block's first opcode: `ADD`..`SET` encode as `Op − OP_ADD`
 /// in bits 31:25 (`pasmop.c` 344).
 pub const OP_ADD: usize = 1;
 
 /// `DotCmds[]` (`pasmdot.c` 91–92); the index is the `DOTCMD_*` value.
-pub const DOT_CMDS: [&str; 20] = [
+/// Entries from index 20 on are the `clpru` compatibility directives
+/// (`clpru-dialect`): not in pasm 0.87.
+pub const DOT_CMDS: [&str; 34] = [
     ".main",
     ".end",
     ".proc",
@@ -667,6 +676,21 @@ pub const DOT_CMDS: [&str; 20] = [
     ".mparam",
     ".endm",
     ".codeword",
+    // clpru compatibility (`clpru-dialect`):
+    ".global",
+    ".def",
+    ".ref",
+    ".text",
+    ".data",
+    ".sect",
+    ".retain",
+    ".retainrefs",
+    ".clink",
+    ".list",
+    ".nolist",
+    ".set",
+    ".asg",
+    ".word",
 ];
 
 /// `CheckOpcode` (`pasmop.c` 98–112): case-insensitive linear scan; 0 means
@@ -842,7 +866,7 @@ mod tests {
 
     #[test]
     fn op_text_covers_exactly_72_mnemonics() {
-        assert_eq!(OP_TEXT.len(), 73);
+        assert_eq!(OP_TEXT.len(), 74);
         assert_eq!(OP_TEXT[0], "$ERROR$");
         assert_eq!(OP_TEXT[OP_ADD], "ADD");
         assert_eq!(OP_TEXT[OP_MAXIDX], "NOPF");
@@ -861,7 +885,9 @@ mod tests {
         // The gate itself lives in `process_op` (task 3.10); this test pins
         // the acceptance model this module must classify.
         let all: Vec<&str> = OP_TEXT.iter().copied().skip(1).collect();
-        assert_eq!(all.len(), 72);
+        // 72 pasm-0.87 mnemonics + the clpru `LDI32`.
+        assert_eq!(all.len(), 73);
+        assert!(all.contains(&"LDI32"));
         let in_set = |set: &[&str]| set.iter().all(|m| all.contains(m));
 
         let v1_plus = ["LMBD", "MVIB", "MVIW", "MVID", "HALT", "SLP", "ZERO"];
@@ -889,7 +915,7 @@ mod tests {
 
     #[test]
     fn dot_commands_are_reserved() {
-        assert_eq!(DOT_CMDS.len(), 20);
+        assert_eq!(DOT_CMDS.len(), 34);
         for cmd in DOT_CMDS {
             assert!(check_dot_command(cmd), "{cmd}");
             assert!(check_dot_command(&cmd.to_ascii_uppercase()), "{cmd}");

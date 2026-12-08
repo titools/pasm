@@ -147,6 +147,19 @@ pub enum DotRequest {
         /// The expression value.
         value: u32,
     },
+    /// `name .set value` / `.asg replacement, name` → the engine creates an
+    /// equate through the preprocessor, re-created every pass.
+    Define {
+        /// The equate name.
+        name: String,
+        /// The replacement text.
+        value: String,
+    },
+    /// `.word v1, …` → one `GenOp` word per value.
+    EmitWords {
+        /// The evaluated words, in order.
+        words: Vec<u32>,
+    },
 }
 
 /// Reports `message` at `location`.
@@ -178,6 +191,7 @@ pub fn dot_command(
     state: &mut DotState,
     env: &DotEnv<'_>,
     terms: &[Vec<u8>],
+    label: Option<&str>,
     location: &Location,
     diags: &mut Diagnostics,
 ) -> DotResult {
@@ -531,6 +545,66 @@ pub fn dot_command(
                 format!("{command} can not be used outside of macro"),
             )
         }
+        // clpru declarations (`clpru-dialect`): accepted, no image effect.
+        20..=30 => {
+            let _ = terms;
+            DotResult::Done
+        }
+        31 => {
+            // `name .set value`: the label slot names the equate.
+            if let Some(name) = label {
+                if term_cnt != 2 {
+                    return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                }
+                DotResult::Request(DotRequest::Define {
+                    name: name.to_owned(),
+                    value: term(terms, 1),
+                })
+            } else {
+                fail(
+                    diags,
+                    pass,
+                    loc,
+                    "Set requires a label: name .set value".to_owned(),
+                )
+            }
+        }
+        32 => {
+            // `.asg replacement, name`.
+            if term_cnt != 3 {
+                return fail(diags, pass, loc, "Expected 2 operands".to_owned());
+            }
+            DotResult::Request(DotRequest::Define {
+                name: term(terms, 2),
+                value: term(terms, 1),
+            })
+        }
+        33 => {
+            // `.word v1[, v2 ...]`: one word per operand.
+            if term_cnt < 2 {
+                return fail(diags, pass, loc, "Expected at least 1 operand".to_owned());
+            }
+            let mut words = Vec::with_capacity(term_cnt - 1);
+            for operand in &terms[1..] {
+                let Ok(val) = crate::expr::expression(
+                    &String::from_utf8_lossy(operand),
+                    pass,
+                    loc,
+                    diags,
+                    env.lookup,
+                    env.endianness,
+                ) else {
+                    return fail(
+                        diags,
+                        pass,
+                        loc,
+                        "Error in processing .word value".to_owned(),
+                    );
+                };
+                words.push(val);
+            }
+            DotResult::Request(DotRequest::EmitWords { words })
+        }
         _ => {
             // `.codeword EXPR` — one word through the caller's GenOp.
             if term_cnt != 2 {
@@ -627,7 +701,7 @@ mod tests {
         let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
         let location = loc();
         let mut diags = Diagnostics::new();
-        let result = dot_command(state, &env, &terms, &location, &mut diags);
+        let result = dot_command(state, &env, &terms, None, &location, &mut diags);
         let result = match result {
             DotResult::Request(req) => exec_request(req, state, structs, core, pass, &mut diags),
             other => other,
@@ -683,7 +757,12 @@ mod tests {
             DotRequest::ScopeUsing { name } => structs.using(&name, pass, &location, diags).is_ok(),
             // The macro body reader lives in the engine; these tests only
             // check that the ladder produced the request.
-            DotRequest::MacroDefine { .. } | DotRequest::CodeWord { .. } => return DotResult::Done,
+            // The engine-side consumers live in `assemble.rs`; these tests
+            // only check that the ladder produced the request.
+            DotRequest::MacroDefine { .. }
+            | DotRequest::CodeWord { .. }
+            | DotRequest::Define { .. }
+            | DotRequest::EmitWords { .. } => return DotResult::Done,
         };
         let _ = core;
         if ok {
@@ -1057,6 +1136,7 @@ mod tests {
                 source_name: "t.p",
             },
             &[b".macro".to_vec(), b"M".to_vec()],
+            None,
             &loc(),
             &mut Diagnostics::new(),
         );
@@ -1105,6 +1185,7 @@ mod tests {
                 source_name: "t.p",
             },
             &[b".codeword".to_vec(), b"0x1234".to_vec()],
+            None,
             &loc(),
             &mut Diagnostics::new(),
         );
@@ -1144,6 +1225,7 @@ mod tests {
                 source_name: "t.p",
             },
             &[b".CODEWORD".to_vec(), b"1".to_vec()],
+            None,
             &loc(),
             &mut Diagnostics::new(),
         );
@@ -1172,6 +1254,7 @@ mod tests {
                 source_name: "t.p",
             },
             &[b".origin".to_vec(), b"abc".to_vec()],
+            None,
             &loc(),
             &mut diags,
         );
@@ -1201,5 +1284,130 @@ mod tests {
         dot_cleanup(&mut structs, &mut macros, Endianness::Little, 1);
         // The fresh table still has exactly the root scope.
         assert!(structs.check_struct("_ROOT_"));
+    }
+}
+
+#[cfg(test)]
+mod clpru_tests {
+    use super::*;
+    use crate::diag::Location as Loc;
+    use crate::expr::Endianness;
+
+    fn loc() -> Loc {
+        Loc {
+            file: "t.p".to_owned(),
+            line: 1,
+        }
+    }
+
+    /// Runs `dot_command` with an optional label and returns the result.
+    fn cmd(terms: &[&str], label: Option<&str>, pass: u8) -> (DotResult, Vec<String>) {
+        let mut state = DotState::default();
+        let env = DotEnv {
+            core: 1,
+            pass,
+            endianness: Endianness::Little,
+            lookup: &|_| Ok(0),
+            source_name: "t.p",
+        };
+        let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
+        let location = loc();
+        let mut diags = Diagnostics::new();
+        let result = dot_command(&mut state, &env, &terms, label, &location, &mut diags);
+        let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+        (result, messages)
+    }
+
+    #[test]
+    fn declarations_are_accepted_and_emit_nothing() {
+        for argv in [
+            vec![".global", "main"],
+            vec![".def", "main"],
+            vec![".ref", "helper", "other"],
+            vec![".text"],
+            vec![".data"],
+            vec![".sect", "\".text:main\""],
+            vec![".retain"],
+            vec![".retainrefs"],
+            vec![".clink"],
+            vec![".list"],
+            vec![".nolist"],
+            vec![".global"],
+        ] {
+            let (result, messages) = cmd(&argv, None, 1);
+            assert_eq!(result, DotResult::Done, "{argv:?}");
+            assert_eq!(
+                messages,
+                Vec::<String>::new(),
+                "{argv:?}: unexpected diagnostics"
+            );
+        }
+    }
+
+    #[test]
+    fn set_creates_a_define_request_from_the_label() {
+        let (result, messages) = cmd(&[".set", "1"], Some("x"), 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::Define {
+                name: "x".to_owned(),
+                value: "1".to_owned(),
+            })
+        );
+        assert_eq!(messages, Vec::<String>::new());
+    }
+
+    #[test]
+    fn set_without_a_label_is_an_error() {
+        let (result, messages) = cmd(&[".set", "1"], None, 1);
+        assert_eq!(result, DotResult::Failed);
+        assert_eq!(
+            messages,
+            vec!["Set requires a label: name .set value".to_owned()]
+        );
+    }
+
+    #[test]
+    fn asg_swaps_the_operands() {
+        let (result, messages) = cmd(&[".asg", "R2", "TEMP_REG"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::Define {
+                name: "TEMP_REG".to_owned(),
+                value: "R2".to_owned(),
+            })
+        );
+        assert_eq!(messages, Vec::<String>::new());
+    }
+
+    #[test]
+    fn word_evaluates_every_operand() {
+        let (result, messages) = cmd(&[".word", "1", "0xFF"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::EmitWords {
+                words: vec![1, 255]
+            })
+        );
+        assert_eq!(messages, Vec::<String>::new());
+    }
+
+    #[test]
+    fn word_needs_at_least_one_operand() {
+        let (result, messages) = cmd(&[".word"], None, 1);
+        assert_eq!(result, DotResult::Failed);
+        assert_eq!(messages, vec!["Expected at least 1 operand".to_owned()]);
+    }
+
+    #[test]
+    fn word_reports_a_bad_expression() {
+        let (_, messages) = cmd(&[".word", "1/0"], None, 2);
+        assert_eq!(
+            messages,
+            vec![
+                "Divide by zero".to_owned(),
+                "Error in processing .word value".to_owned()
+            ]
+        );
     }
 }
