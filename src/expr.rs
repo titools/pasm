@@ -106,6 +106,20 @@ pub fn expression(
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
 ) -> Result<u32, ExprError> {
+    expression_at(text, pass, Some(location), diags, lookup, endianness)
+}
+
+/// `Expression` with the oracle's `ps` as an `Option`: `None` is the
+/// `Expression(0, …)` call that evaluates a parenthesised sub-expression, so
+/// every diagnostic it raises is unlocated.
+fn expression_at(
+    text: &str,
+    pass: u8,
+    location: Option<&Location>,
+    diags: &mut Diagnostics,
+    lookup: &LabelLookup<'_>,
+    endianness: Endianness,
+) -> Result<u32, ExprError> {
     let bytes = text.as_bytes();
     let mut values = [0u32; MAXTERM];
     // Entries above `opidx` are never read (the oracle leaves garbage there).
@@ -155,7 +169,7 @@ pub fn expression(
         diags.report(
             pass,
             Level::Error,
-            Some(location.clone()),
+            location.cloned(),
             "Max term count exceeded".to_owned(),
         );
         return Err(ExprError::MaxTermCount);
@@ -188,7 +202,7 @@ pub fn expression(
         diags.report(
             pass,
             Level::Error,
-            Some(location.clone()),
+            location.cloned(),
             "Exp internal error".to_owned(),
         );
         return Err(ExprError::Silent);
@@ -204,19 +218,19 @@ fn apply(
     left: u32,
     right: u32,
     pass: u8,
-    location: &Location,
+    location: Option<&Location>,
     diags: &mut Diagnostics,
 ) -> Result<u32, ExprError> {
     fn report_zero(
         diags: &mut Diagnostics,
         pass: u8,
-        location: &Location,
+        location: Option<&Location>,
         what: &str,
     ) -> Result<u32, ExprError> {
-        // Inside parentheses the oracle reports without a location; the
-        // caller passes an empty-file location for that case.
+        // Inside parentheses the oracle's `ps` is NULL, so the report carries
+        // no location.
         if pass == 2 {
-            diags.report(pass, Level::Error, Some(location.clone()), what.to_owned());
+            diags.report(pass, Level::Error, location.cloned(), what.to_owned());
             Err(ExprError::Silent)
         } else {
             Ok(0)
@@ -262,7 +276,7 @@ fn exp_get_value(
     idx: &mut usize,
     value: &mut u32,
     pass: u8,
-    location: &Location,
+    location: Option<&Location>,
     diags: &mut Diagnostics,
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
@@ -311,7 +325,7 @@ fn exp_get_value(
                 diags.report(
                     pass,
                     Level::Error,
-                    Some(location.clone()),
+                    location.cloned(),
                     format!("Not found: '{lblstr}'"),
                 );
                 0
@@ -366,11 +380,7 @@ fn exp_get_value(
         // The oracle overwrites the `)` with NUL and evaluates the inside
         // recursively with `ps == NULL` — inner diagnostics carry no location.
         let inner = String::from_utf8_lossy(&src[*idx + 1..close]).into_owned();
-        let no_loc = Location {
-            file: String::new(),
-            line: 0,
-        };
-        match expression(&inner, pass, &no_loc, diags, lookup, endianness) {
+        match expression_at(&inner, pass, None, diags, lookup, endianness) {
             Ok(v) => {
                 *value = v;
                 *idx = close + 1;
@@ -785,13 +795,7 @@ mod tests {
         assert_eq!(r, Err(ExprError::Silent));
         let msgs = messages(&pp);
         assert_eq!(msgs[0], "Divide by zero");
-        assert_eq!(
-            pp.items()[0].location,
-            Some(Location {
-                file: String::new(),
-                line: 0,
-            })
-        );
+        assert_eq!(pp.items()[0].location, None);
     }
 
     #[test]

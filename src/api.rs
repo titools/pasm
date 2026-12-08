@@ -163,6 +163,9 @@ pub enum AssembleError {
         diagnostics: Diagnostics,
         /// The last pass that ran.
         pass: u8,
+        /// `CodeOffset`: the words in the image. Nonzero after a writer failed,
+        /// so the CLI can still print `Writing Code Image`.
+        word_count: usize,
     },
     /// The source assembled to zero words: pasm exits 1 and writes no
     /// artifact (a requested `.lst` is still written).
@@ -221,8 +224,42 @@ impl std::error::Error for AssembleError {}
     reason = "one linear port of the driver's prerequisite and writer sequence"
 )]
 pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
-    let input_name = options.input.to_string_lossy();
-    let Ok(bytes) = fs::read(&options.input) else {
+    let input_name = options.input.to_string_lossy().into_owned();
+    // `InitSourceFile(0, infile, 0)`: the path bounds come before the open.
+    let plain = crate::include::IncludeSpec::Quoted {
+        path: input_name.clone(),
+    };
+    let resolved = match crate::include::resolve_source(
+        &input_name,
+        &plain,
+        &crate::include::IncludeDirs::new(),
+    ) {
+        Ok(resolved) => resolved,
+        Err(error) => {
+            let message = match error {
+                crate::include::ResolveError::NotFound(name) => {
+                    format!("Could not find '{name}' in include paths")
+                }
+                crate::include::ResolveError::IncludePathTooLong(name) => {
+                    format!("Absolute pathname too long in [include-dirs]/'{name}'")
+                }
+                crate::include::ResolveError::DirnameTooLong(name) => {
+                    format!("Dirname too long in '{name}'")
+                }
+                crate::include::ResolveError::BasenameTooLong(name) => {
+                    format!("base filename too long in '{name}'")
+                }
+            };
+            let mut diagnostics = Diagnostics::new();
+            diagnostics.report(0, Level::Fatal, None, message);
+            return Err(AssembleError::Diagnostics {
+                diagnostics,
+                pass: 0,
+                word_count: 0,
+            });
+        }
+    };
+    let Ok(bytes) = fs::read(&resolved.open_path) else {
         let mut diagnostics = Diagnostics::new();
         diagnostics.report(
             0,
@@ -233,6 +270,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
         return Err(AssembleError::Diagnostics {
             diagnostics,
             pass: 0,
+            word_count: 0,
         });
     };
 
@@ -260,6 +298,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
             return Err(AssembleError::Diagnostics {
                 diagnostics,
                 pass: 0,
+                word_count: 0,
             });
         };
         Some(file)
@@ -288,6 +327,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
         return Err(AssembleError::Diagnostics {
             diagnostics: summary.diags,
             pass: summary.pass,
+            word_count: usize::try_from(summary.code_offset).unwrap_or(0),
         });
     }
     let Ok(word_count) = usize::try_from(summary.code_offset) else {
@@ -336,6 +376,7 @@ pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
         return Err(AssembleError::Diagnostics {
             diagnostics,
             pass: summary.pass,
+            word_count,
         });
     }
 

@@ -455,13 +455,12 @@ impl Preprocessor {
             });
             return;
         }
-        let name = Self::name_operand(args, location, pass, diags);
-        let defined = match &name {
-            Ok(n) => self.find(n).is_some(),
-            Err(()) => false,
+        let Ok(name) = Self::name_operand(args, location, pass, diags) else {
+            // The C returns 0 without pushing the level.
+            return;
         };
         self.cc.push(CondLevel {
-            true_flag: defined == want_defined,
+            true_flag: self.find(&name).is_some() == want_defined,
             else_seen: false,
         });
     }
@@ -481,6 +480,7 @@ impl Preprocessor {
                 Some(location.clone()),
                 "Unexpected additional characters on line".to_owned(),
             );
+            return;
         }
         // A level opened inside a false block can never become true, so the
         // outer check runs on the flags before this level.
@@ -575,7 +575,7 @@ impl Preprocessor {
         // the first space/tab (or end), at most 127 characters.
         let mut idx = 1usize;
         if !line.get(1).is_some_and(|&c| label_char(c, true)) {
-            err(diags, pass, location, "Unknown # directive");
+            err(diags, pass, location, "Expected {a-z} after #");
             return Directive::Handled;
         }
         while let Some(&c) = line.get(idx) {

@@ -753,29 +753,26 @@ stream is defined, not its interleaving with the other.
   Linux aarch64
 - **THEN** all artifacts are byte-identical on the three hosts
 
-### Requirement: Accepted parser deviations on malformed invocations
+### Requirement: Exact parser behaviour on malformed invocations
 
-On three malformed invocations the Rust CLI SHALL accept differently from
-pasm 0.87, and these SHALL be the only CLI deviations from the oracle: a
-value separated by a space (`-I dir`, `-D name`, `-C name`) is taken as the
-value; a leading `=` on an attached value is stripped (`-I=dir` means
-`dir`); and `-V34` is read as the single value `34`. Each SHALL be pinned by
-a unit test; none affects a documented invocation.
+The CLI SHALL parse exactly as pasm 0.87 does, with no accepted deviations:
+values for `-I`, `-D` and `-C` MUST be attached to the option letter, a leading
+`=` is part of the value, and `-V` consumes exactly one digit before the
+cluster continues. Each case SHALL be pinned by a unit test.
 
-#### Scenario: Space-separated value
+#### Scenario: Space-separated value is a positional
 
 - **WHEN** the assembler is invoked as `pasm -I inc prog.p`
-- **THEN** `inc` is the include directory and `prog.p` is `InFile`, where
-  pasm 0.87 takes an empty directory and treats `inc` as `InFile` and
-  `prog.p` as `OutFileBase`
+- **THEN** the include directory is empty and `inc` is `InFile`, and `prog.p`
+  is `OutFileBase`, exactly as pasm 0.87 does
 
-#### Scenario: Leading equals sign
+#### Scenario: Leading equals sign stays in the value
 
 - **WHEN** the assembler is invoked as `pasm -I=dir prog.p`
-- **THEN** the include directory is `dir`, where pasm 0.87 registers `=dir`
+- **THEN** the include directory is `=dir`
 
 #### Scenario: Two-digit core version
 
 - **WHEN** the assembler is invoked as `pasm -V34 prog.p`
-- **THEN** `34` is read as one `-V` value, where pasm 0.87 selects V3 and
-  then reports `Unknown flag '4'`
+- **THEN** V3 is selected, the `4` is reported as `Unknown flag '4'`, the usage
+  block follows, and the exit code is 1

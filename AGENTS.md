@@ -45,7 +45,7 @@ Planning is finished and the owner's decisions are recorded; implementation has 
 │   │   │   ├── design.md             # goals, decisions, risks, migration
 │   │   │   ├── tasks.md              # 39-task implementation plan, by port phase
 │   │   │   ├── PARITY-CONTRACT.md    # the definition of done: unit, acceptable differences
-│   │   │   ├── dependencies.md       # third-party crates: versions, rationale, clap guardrails
+│   │   │   ├── dependencies.md       # third-party crates: versions and rationale
 │   │   │   ├── porting-notes/        # behaviour of the C source, with line references
 │   │   │   └── specs/pru-assembler/  # spec deltas: requirements + scenarios
 │   │   │       ├── cli/spec.md
@@ -77,7 +77,7 @@ Planning is finished and the owner's decisions are recorded; implementation has 
 | What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md)                                 |
 | How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/rust-pru-assembler/porting-notes/), then the upstream C source             |
 | Where the oracle contradicts TI's documentation                                           | [`AUDIT.md`](openspec/changes/rust-pru-assembler/AUDIT.md) — divergence and to-resolve tables                  |
-| Which third-party crates, at which version, and the `clap` parity guardrails              | [`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md)                                       |
+| Which third-party crates, at which version, and why                                      | [`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md)                                       |
 | Edition, MSRV, unsafe policy, lint levels, commands                                       | the Rust posture section below                                                                                 |
 
 If this file and a spec disagree, the spec wins — fix this file.
@@ -172,7 +172,7 @@ recorded here, never in a second file.
 
 The three MSRV places must agree: `rust-version`, `msrv` in `clippy.toml`, and the toolchain
 pin. MSRV 1.88 is verified, not only declared: `cargo +1.88.0 build` passes. `--all-features` is
-meaningful: no — the only feature planned, `cli`, adds the binary's
+meaningful: no — the only feature, `cli`, adds the binary's
 dependencies and does not change the library's public API.
 
 Tooling: `cargo audit` — run in CI. `cargo hack --feature-powerset check` — not needed, no
@@ -230,7 +230,7 @@ Where pasm 0.87 is quirky, the quirk is the spec — unless TI documents otherwi
   references resolve.
 - **Hand-rolled preprocessor, parser and evaluator.** Port `pasmpp.c` and `pasmexp.c` logic
   rather than using regexes or a parser crate. Third-party crates are acceptable for
-  infrastructure (e.g. `clap` for CLI flag parsing), never for semantics.
+  infrastructure, never for semantics.
 - **Expressions** are u32 wrapping arithmetic with exactly ten binary operators, evaluated in
   both passes; shift counts are masked to their low five bits.
 - **Under-documented formats** (`.dbg`): port the writer from the C source and copy the oracle
@@ -319,8 +319,8 @@ pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=va
 | `-z`             | debug trace on stdout through `tracing`; artifacts unchanged           |
 
 - **Attached values**: `-Idir`, `-Dname[=value]`, `-Cname` and `-V#` take their value in the
-  same argument; `-I dir` makes `dir` the input file in pasm (the Rust CLI accepts the space —
-  an agreed deviation, documented in the README).
+  same argument; `-I dir` makes `dir` the input file, exactly as in pasm — the parser is
+  hand-rolled so that these malformed invocations match byte for byte.
 - **Default output**: with none of `-b -B -c -m -d -f`, `-c` is selected and a `Note:` line is
   printed on stdout.
 - **Output base**: `OutFileBase` when given (no single `.`; `..` allowed), otherwise the input's
@@ -352,7 +352,7 @@ The specs do mention a few things that live elsewhere. They are references, not 
 | `am335x_pru_package`      | the upstream TI PRU package — reference source, examples, reference guide                 |
 
 Third-party crates are infrastructure only, at their latest stable versions. The full list,
-with versions, rationale and the `clap` parity guardrails, is in
+with versions and rationale, is in
 [`dependencies.md`](openspec/changes/rust-pru-assembler/dependencies.md).
 
 ## Open questions

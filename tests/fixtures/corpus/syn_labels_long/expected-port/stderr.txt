@@ -1,0 +1,2 @@
+m.p:2: Error: Label too long
+m.p:3: Error: Label too long

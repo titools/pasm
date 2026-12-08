@@ -14,14 +14,10 @@ fn entry_dir(name: &str) -> PathBuf {
 
 #[test]
 fn assembles_a_recorded_entry_and_reports_warnings() {
-    let entry = entry_dir("div_doc_d1_lsl_shift");
+    let entry = entry_dir("syn_pp_define_basic");
     let dir = tempfile::tempdir().unwrap();
-    fs::copy(
-        entry.join("div_lsl_shift.p"),
-        dir.path().join("div_lsl_shift.p"),
-    )
-    .unwrap();
-    let base = dir.path().join("div_lsl_shift");
+    fs::copy(entry.join("m.p"), dir.path().join("m.p")).unwrap();
+    let base = dir.path().join("m");
     let options = pasm::Options {
         output_base: Some(base.clone()),
         core: pasm::CoreVersion::V3,
@@ -29,16 +25,16 @@ fn assembles_a_recorded_entry_and_reports_warnings() {
             binary: true,
             ..pasm::Outputs::default()
         },
-        ..pasm::Options::new(dir.path().join("div_lsl_shift.p"))
+        ..pasm::Options::new(dir.path().join("m.p"))
     };
 
     let assembly = pasm::assemble(&options).unwrap();
 
-    assert_eq!(assembly.word_count, 10);
-    assert_eq!(assembly.warning_count(), 1);
-    assert_eq!(assembly.warnings().count(), 1);
+    assert_eq!(assembly.word_count, 15);
+    assert_eq!(assembly.warning_count(), 2);
+    assert_eq!(assembly.warnings().count(), 2);
     assert_eq!(assembly.artifacts, vec![base.with_extension("bin")]);
-    let expected = fs::read(entry.join("expected/files/div_lsl_shift.bin")).unwrap();
+    let expected = fs::read(entry.join("expected/files/m.bin")).unwrap();
     assert_eq!(fs::read(&assembly.artifacts[0]).unwrap(), expected);
 }
 

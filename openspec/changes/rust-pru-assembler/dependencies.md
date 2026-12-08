@@ -16,9 +16,9 @@ Versions and MSRVs were verified against crates.io and the installed toolchain o
    bump is not merged. Published on crates.io; a `0.0.0` placeholder reserves the
    name and the first real release is `0.1.0`.
 3. **Edition 2024, MSRV 1.88.** Rust edition is 2024. MSRV is `1.88` — a promise to
-   consumers, raised deliberately. It is the floor imposed by `proptest` (edition 2024,
-   `clap`, `toml` and `similar` need 1.85). The development toolchain is pinned separately to
-   the current stable, so failures are reproducible.
+   consumers, raised deliberately. It is the floor imposed by `proptest` (edition 2024;
+   `toml` and `similar` need 1.85). The development toolchain is pinned separately to the
+   current stable, so failures are reproducible.
 4. **Deterministic output.** Anything whose output can reach an artifact must be
    deterministic across runs and platforms. Iteration order of `std` hash maps
    must never leak into an artifact — sort, or use ordered structures.
@@ -39,7 +39,6 @@ Versions and MSRVs were verified against crates.io and the installed toolchain o
 | Crate                | Version | MSRV | License           | Used by                    | Purpose                                                      |
 | -------------------- | ------- | ---- | ----------------- | -------------------------- | ------------------------------------------------------------ |
 | `tracing`            | 0.1.44  | 1.65 | MIT               | `pasm` lib                 | structured debug events; the library never prints            |
-| `clap`               | 4.6.10  | 1.85 | MIT OR Apache-2.0 | `pasm` bin (feature `cli`) | CLI flag parsing                                             |
 | `tracing-subscriber` | 0.3.23  | 1.65 | MIT               | `pasm` bin (feature `cli`) | installs the stdout subscriber for `-z`                      |
 | `serde`              | 1.0.229 | 1.56 | MIT OR Apache-2.0 | dev — `tests/conformance`  | `derive` for manifest types                                  |
 | `toml`               | 1.2.3   | 1.85 | MIT OR Apache-2.0 | dev — `tests/conformance`  | read `manifest.toml`                                         |
@@ -50,12 +49,13 @@ Versions and MSRVs were verified against crates.io and the installed toolchain o
 `toml` is published as `1.2.3+spec-1.1.0`; the `+spec-1.1.0` part is build metadata and is
 not written in the dependency requirement.
 
-In `Cargo.toml`, versions are ordinary caret requirements (for example `clap = "4.6.10"`),
+In `Cargo.toml`, versions are ordinary caret requirements (for example `tracing = "0.1.44"`),
 so compatible patch and minor releases are picked up by `cargo update`. `Cargo.lock` is
-committed so every build is reproducible. `clap` is the only normal dependency and it is
-optional, behind the default-on `cli` feature that the `[[bin]]` requires; the harness crates
-are `[dev-dependencies]`, so a consumer of the library never builds them. Each dependency is
-declared with `default-features = false` and opts into exactly the features it uses.
+committed so every build is reproducible. `tracing` is the library's only normal dependency;
+`tracing-subscriber` is optional, behind the default-on `cli` feature that the `[[bin]]`
+requires, so a library consumer that disables default features does not build it. The harness
+crates are `[dev-dependencies]`. Each dependency is declared with `default-features = false`
+and opts into exactly the features it uses.
 
 ## Lint and format configuration
 
@@ -81,50 +81,28 @@ pin in `rust-toolchain.toml`.
 Not required. This repository stores no TI source code: the assembler is rewritten in Rust
 and the upstream C exists only as the test-time oracle (owner's decision, 2026-12-07).
 
-## `clap` configuration and parity guardrails
+## CLI parsing is hand-rolled
 
-`clap` is the flag parser, as infrastructure. What must stay exact is the pasm 0.87 CLI
-contract — accepted flag syntax, diagnostic wording, usage text and exit codes — not the
-parsing technique. To keep that contract:
+The CLI parser is part of `src/main.rs`, not a dependency. pasm's grammar is two
+linear scans: positionals first, then flag *clusters* in which `-I`, `-D` and `-C`
+consume the rest of the cluster and `-V` consumes exactly one digit. The recorded
+corpus pins the consequence: `syn_cli_i_space` invokes `-I incdir` with no input
+file, and the oracle registers the empty directory, treats `incdir` as `InFile`
+and fails with `Fatal Error: Can't open source file 'incdir'`. A general-purpose
+parser that accepts space-separated values produces the usage block instead, a
+one-entry corpus failure.
 
-```toml
-[features]
-default = ["cli"]
-cli = ["dep:clap", "dep:tracing-subscriber"]
-
-[dependencies]
-tracing = { version = "0.1.44", default-features = false, features = ["std"] }
-clap = { version = "4.6.10", optional = true, default-features = false, features = ["std", "derive", "error-context"] }
-tracing-subscriber = { version = "0.3.23", optional = true, default-features = false, features = ["fmt", "ansi"] }
-
-[[bin]]
-name = "pasm"
-required-features = ["cli"]
-```
-
-| Guardrail                                                                      | Reason                                                                                                                                                   |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `disable_help_flag(true)`, `disable_version_flag(true)`                        | pasm has no `-h`/`--help`: `-h` must report `Unknown flag 'h'`                                                                                           |
-| No long options                                                                | a flag outside the pasm set must be rejected, so `--foo` is `Unknown flag '-'`                                                                           |
-| Errors via `try_get_matches_from`, re-rendered by us                           | pasm's wording (`Unknown flag '%c'`, the `-V`/`-x`/`-X` conflict messages) replaces clap's `error: …` output                                             |
-| Usage block is a static string owned by this repository; the banner is our own | the usage block is printed in pasm's exact wording, to stderr; the banner is `pasm <version>` with no TI copyright, to stdout (see `PARITY-CONTRACT.md`) |
-| Positionals validated first                                                    | pasm scans for positional arguments before flags; a third positional reports the usage block without an `Unknown flag` message                           |
-
-### Known deviations
-
-These are cases where clap accepts slightly more than pasm 0.87 does. They only occur on
-malformed invocations, never on a documented one, and they are pinned by unit tests so
-they stay deliberate:
-
-- Space-separated values (`-I dir`, `-D name`, `-C name`) are accepted. pasm instead takes
-  the empty remainder as the value and treats `dir` as an input file.
-- A leading `=` is stripped (`-I=dir` means `dir`). pasm keeps it.
-- `-V34`: clap takes `34` as one value. pasm takes `3` and then reports `Unknown flag '4'`.
+`clap` was considered and rejected for this reason: reproducing pasm's scans with
+it required a hand-written positional pre-scan and per-cluster post-processing
+anyway, while its own error rendering still had to be discarded. The parser is
+about 150 lines and every message is written byte for byte from the oracle's
+`fprintf` calls.
 
 ## Considered and not used
 
 | Crate                 | Why not                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `clap`                | pasm's attached-only values and two-scan grammar cannot be expressed without rebuilding the parser around clap; see above    |
 | `annotate-snippets`   | pasm diagnostics are single lines (`<file>:<line>: Error: <message>`); there are no code snippets to render                  |
 | `regex`, `nom`        | semantics must be a hand-rolled port of the C source                                                                         |
 | `thiserror`, `anyhow` | the library returns a structured `Diagnostics` value and the CLI prints pasm-format messages; no error-enum machinery needed |

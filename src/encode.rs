@@ -29,6 +29,10 @@ use crate::isa::get_r0offset;
 use crate::isa::get_register;
 use crate::isa::offset2_reg;
 
+/// `OP_LSL` (`pru_ins.h` 105): shift immediate 0–31 per the guide (D1).
+const OP_LSL: usize = 5;
+/// `OP_LSR` (`pru_ins.h` 106): shift immediate 0–31 per the guide (D1).
+const OP_LSR: usize = 6;
 /// `OP_NOT` (`pru_ins.h` 110): the arithmetic group's 2-or-3-operand member.
 const OP_NOT: usize = 12;
 /// `OP_CLR` (`pru_ins.h` 115).
@@ -150,7 +154,7 @@ pub fn process_op(
                 );
                 return false;
             }
-            if !parse_arithmetic(env, terms, term_cnt, &mut inst, loc, diags) {
+            if !parse_arithmetic(env, terms, term_cnt, &mut inst, 255, loc, diags) {
                 return false;
             }
             code_arithmetic(env, op, &inst, emit);
@@ -180,7 +184,14 @@ pub fn process_op(
                 fail(diags, pass, loc, "Expected 3 operands".to_owned());
                 return false;
             }
-            if !parse_arithmetic(env, terms, term_cnt, &mut inst, loc, diags) {
+            // D1: the guide gives LSL/LSR `OP(31)`; the oracle accepts
+            // 0–255. Only the immediate form is affected.
+            let imm_max = if op == OP_LSL || op == OP_LSR {
+                31
+            } else {
+                255
+            };
+            if !parse_arithmetic(env, terms, term_cnt, &mut inst, imm_max, loc, diags) {
                 return false;
             }
             code_arithmetic(env, op, &inst, emit);
@@ -194,7 +205,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt == 4 {
-                if !parse_arithmetic(env, terms, term_cnt, &mut inst, loc, diags) {
+                if !parse_arithmetic(env, terms, term_cnt, &mut inst, 255, loc, diags) {
                     return false;
                 }
             } else if term_cnt == 2 {
@@ -1102,6 +1113,7 @@ fn parse_arithmetic(
     terms: &[Vec<u8>],
     term_cnt: usize,
     inst: &mut [PruArg; 4],
+    imm_max: u32,
     loc: &Location,
     diags: &mut Diagnostics,
 ) -> bool {
@@ -1121,7 +1133,7 @@ fn parse_arithmetic(
                 &term(terms, 3),
                 3,
                 0,
-                255,
+                imm_max,
                 env.pass,
                 loc,
                 diags,

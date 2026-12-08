@@ -13,7 +13,7 @@ workspace building and the corpus green.
 
 - [x] 1.1 The crate exists as a `0.0.0` placeholder. Finish it: edition 2024, `rust-version`
       1.88, `#![forbid(unsafe_code)]`, a **lib target** (`pub fn assemble(...)`) and a **bin
-      target** (`src/main.rs` thin wrapper); `clap` and `tracing-subscriber` as optional
+      target** (`src/main.rs` thin wrapper); `tracing-subscriber` as the binary's optional
       dependencies behind a default-on `cli` feature that the `[[bin]]` requires and the library
       never uses; the `include = ["src/", "README.md", "LICENSE"]` allow-list keeps the
       documentation and the corpus out of the package; verify `cargo build` builds both targets on
@@ -143,8 +143,8 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       `NoCode` for a zero-word program; verify an integration test in `tests/` assembles an
       entry and matches the recorded files, that warnings come back on a successful run, and a
       doctest shows the `build.rs` use
-- [ ] 3.15 `cli`: `clap` with the parity guardrails, our own banner (`pasm <version>`, no TI
-      copyright), the single `Pass 2 :` line,
+- [x] 3.15 `cli`: the hand-rolled two-scan parser (attached values only, exact messages), our
+      own banner (`pasm <version>`, no TI copyright), the single `Pass 2 :` line,
       `Writing Code Image`, default `-c`, default output base, exit code 1, the `.lst` left by a
       failed run, and `-z` installing the `tracing` subscriber on stdout; verify the complete
       recorded corpus passes through the binary, including the usage block byte-for-byte, and

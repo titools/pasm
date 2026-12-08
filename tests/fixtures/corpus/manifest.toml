@@ -304,6 +304,7 @@ sources = ["m.p"]
 name = "syn_labels_long"
 args = ["-V3", "-b", "-l", "m.p"]
 sources = ["m.p"]
+port_expected = true
 
 [[entry]]
 name = "syn_labels_duplicate"
