@@ -154,6 +154,10 @@ openspec show <name>                            # print a change or spec
 openspec validate <name> --strict               # validate (--all, --changes, --specs)
 openspec instructions apply --change <name>
 
+# Publishing
+
+cargo publish # NEVER run this — publishing to crates.io is the owner's step; agents stop at `cargo publish --dry-run`
+
 # Rust
 cargo build
 cargo test                                      # must pass with no TI toolchain installed
