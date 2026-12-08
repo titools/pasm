@@ -31,7 +31,7 @@ a timeout, always.
 
 ## 4. Docs and exit
 
-- [ ] 4.1 README dialect section (supported subset), AGENTS roadmap note, PORTING
+- [x] 4.1 README dialect section (supported subset), AGENTS roadmap note, PORTING
       catalogue rows and verification. …and verify: all relative links resolve.
 - [ ] 4.2 Archive the change with `openspec archive clpru-dialect` and update the links in
       `AGENTS.md`. …and verify: `openspec validate --specs` passes and `openspec list` is

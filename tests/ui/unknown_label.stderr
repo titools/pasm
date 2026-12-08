@@ -1,12 +1,12 @@
 Error: Not found: 'nosuch'
-   ╭─[ unknown_label.p:1:1 ]
+   ╭─[ unknown_label.p:3:1 ]
    │
  1 │ .codeword nosuch
    │ ────────┬───────  
    │         ╰───────── Error
 ───╯
 Error: Error in processing .codeword value
-   ╭─[ unknown_label.p:1:1 ]
+   ╭─[ unknown_label.p:3:1 ]
    │
  1 │ .codeword nosuch
    │ ────────┬───────  

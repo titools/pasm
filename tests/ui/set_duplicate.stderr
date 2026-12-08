@@ -1,12 +1,5 @@
-Error: Invalid opcode
-   ╭─[ set_duplicate.p:1:1 ]
-   │
- 1 │ x .set 1
-   │ ────┬───  
-   │     ╰───── Error
-───╯
-Error: Invalid opcode
-   ╭─[ set_duplicate.p:1:1 ]
+Error: Syntax error in Cmd/Opcode
+   ╭─[ set_duplicate.p:3:1 ]
    │
  1 │ x .set 2
    │ ────┬───  

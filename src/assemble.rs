@@ -739,6 +739,38 @@ impl Assembler {
                 }
             }
 
+            // clpru writes `name .set value` with the name in term 0, so the
+            // directive does not open the line; dispatch it here, before the
+            // opcode path, with term 0 as the equate name.
+            if terms.len() >= 3 && terms[1].eq_ignore_ascii_case(b".set") {
+                let name = String::from_utf8_lossy(&terms[0]).into_owned();
+                let value = terms[2..]
+                    .iter()
+                    .map(|t| String::from_utf8_lossy(t).into_owned())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let mut args = name.into_bytes();
+                args.push(b' ');
+                args.extend_from_slice(value.as_bytes());
+                let labels = &self.labels;
+                let structs = &self.structs;
+                let macros = &self.macros;
+                let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
+                let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
+                let is_macro = |probe: &str| macros.check_macro(probe);
+                let ok = self.pp.define(
+                    &args,
+                    location,
+                    self.pass,
+                    &mut self.diags,
+                    &|probe: &str| !crate::isa::check_token_type(probe).is_unreserved(),
+                    &is_label,
+                    &is_struct_or_scope,
+                    &is_macro,
+                );
+                return ok;
+            }
+
             // The dot command dispatch. The line's label rides along: the
             // clpru `.set` names its equate from the label slot.
             if sl.flags & SRC_FLG_DOTCMD1 != 0 {
@@ -962,7 +994,7 @@ impl Assembler {
                     location,
                     pass,
                     &mut self.diags,
-                    &|probe: &str| crate::isa::check_token_type(probe).is_unreserved(),
+                    &|probe: &str| !crate::isa::check_token_type(probe).is_unreserved(),
                     &is_label,
                     &is_struct_or_scope,
                     &is_macro,

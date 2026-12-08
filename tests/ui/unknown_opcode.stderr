@@ -1,5 +1,5 @@
 Error: Invalid opcode
-   ╭─[ unknown_opcode.p:1:1 ]
+   ╭─[ unknown_opcode.p:2:1 ]
    │
  1 │ bogus r1, r2
    │ ──────┬─────  

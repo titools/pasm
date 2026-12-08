@@ -1,5 +1,5 @@
 Error: Illegal label
-   ╭─[ define_illegal_name.p:1:1 ]
+   ╭─[ define_illegal_name.p:2:1 ]
    │
  1 │ #define 1A 2
    │ ──────┬─────  

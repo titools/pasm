@@ -1,5 +1,5 @@
 Error: Operand 3 immediate value out of range (0-31)
-   ╭─[ imm_range.p:1:1 ]
+   ╭─[ imm_range.p:2:1 ]
    │
  1 │ lsl r3, r3, 32
    │ ───────┬──────  

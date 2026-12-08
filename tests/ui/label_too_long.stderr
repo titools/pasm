@@ -1,12 +1,12 @@
 Error: Label too long
-   ╭─[ label_too_long.p:1:1 ]
+   ╭─[ label_too_long.p:2:1 ]
    │
  1 │ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
    │ ────────────────────────────────────┬────────────────────────────────────  
    │                                     ╰────────────────────────────────────── Error
 ───╯
 Error: Invalid opcode
-   ╭─[ label_too_long.p:1:1 ]
+   ╭─[ label_too_long.p:3:1 ]
    │
  1 │ nop
    │ ─┬─  

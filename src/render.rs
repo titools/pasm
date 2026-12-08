@@ -96,7 +96,10 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
         )
         .finish();
 
-    let source = Source::from(source_text);
+    // The snippet is one physical line, so the row inside it is always 1:
+    // `display_line_offset` makes ariadne print the file's real line instead.
+    let source = Source::from(source_text)
+        .with_display_line_offset((location.line as usize).saturating_sub(1));
     let mut out = Vec::new();
     if report.write((id, &source), &mut out).is_err() {
         // The renderer must never take the tool down: fall back to the plain
