@@ -197,8 +197,9 @@ Tooling: `cargo audit` — run in CI. `cargo hack --feature-powerset check` — 
 feature matrix. `cargo udeps` — not installed. `cargo miri test` — not applicable, no `unsafe`.
 
 **Lint and format.** All levels live in `[lints.rust]` and `[lints.clippy]` in `Cargo.toml`;
-there is no `clippy.toml`. The set is the `setup-rust-skills` default, written by task 1.2:
-`rustfmt.toml` is `edition = "2024"` and `max_width = 100` and nothing else. One package means
+there is no `clippy.toml`. The set is the `setup-rust-skills` default, written by task 1.2.
+There is no `rustfmt.toml` either: the rustfmt defaults already match this repo (`max_width`
+100), and the edition rides `Cargo.toml`. One package means
 one set for every target, so `print_stdout`/`print_stderr` are expected narrowly in the CLI
 module, whose output is the contract. No `#![deny(warnings)]` in source: fix the code first,
 suppress narrowly, with a reason. Because `unwrap` and `expect` are denied, they appear in
