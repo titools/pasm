@@ -75,7 +75,6 @@ Implementation is complete and the first change is archived.
 ├── src/                              # lib.rs, main.rs (thin wrapper)
 ├── tests/                            # conformance, property, library, ui
 ├── AGENTS.md
-├── PORTING.md                        # correspondence, quirks, verification
 ├── LICENSE                           # MIT
 └── README.md
 ```
@@ -110,9 +109,9 @@ The work follows the `port-to-rust` skill (installed globally, with `port-from-c
 - **A port changes no behaviour — with one exception.** Where the C implementation
   contradicts TI's ISA documentation, the documentation wins: the error is not ported. Every
   such divergence is a dated row in the contract's divergence table with a citation. Any
-  other improvement goes to the follow-up list in `PORTING.md`, never into the same commit.
-  Since the owner's 2026-12-08 decisions, this discipline applies to **flags and output
-  artifacts only**: console output is pasm's own (see Compatibility).
+  other improvement goes to the follow-up list in the Roadmap below, never into the same
+  commit. Since the owner's 2026-12-08 decisions, this discipline applies to **flags and
+  output artifacts only**: console output is pasm's own (see Compatibility).
 - **Expected artifact expectations come from running the oracle** (`examples/record.rs`),
   never from reading its code. Every new test is seen failing before it is accepted.
 - **Parity is about behaviour, not structure.** A Rust module that mirrors a C file one-to-one
@@ -260,9 +259,23 @@ Where pasm 0.87 is quirky, the quirk is the spec — unless TI documents otherwi
   rather than using regexes or a parser crate. Third-party crates are acceptable for
   infrastructure, never for semantics.
 - **Expressions** are u32 wrapping arithmetic with exactly ten binary operators, evaluated in
-  both passes; shift counts are masked to their low five bits.
+  both passes; shift counts are masked to their low five bits. The clpru conditional path
+  adds the comparison tier (`expression_clpru`); the pasm dialect keeps its ten.
 - **Under-documented formats** (`.dbg`): port the writer from the C source and copy the oracle
   bit-for-bit. It is deterministic per invocation.
+- **Quirks kept intact**, so a later cleanup does not erase them:
+
+  | Quirk                                                                      | Where                           | Why kept                                                               |
+  | -------------------------------------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------- |
+  | Default origin 8, with a warning off V0, and the V0 legacy `JMP #0x9` word | `assemble.rs` `validate_offset` | The oracle's lazy origin, and its listing                              |
+  | Labels and `.origin` move the address the next word gets                   | `assemble.rs`, `.lst`           | Listings and `.dbg` label offsets depend on it                         |
+  | Pass-1 unknown labels read 0; pass 2 reports `Not found`                   | `expr.rs`                       | Forward references need the asymmetry                                  |
+  | `.txt` counts the phantom record at address 0 and over-runs by one line    | `artifacts.rs` `list_source`    | `GetInfoFromAddr`'s `AddrOffset == address` test and `PrintLine`'s EOF |
+  | `.dbg` labels in reverse creation order; gap words keep `AddrOffset = 0`   | `artifacts.rs` `write_debug`    | The oracle walks its prepended list and copies the zeroed array        |
+  | Dot commands inside a `.macro` body are silently dropped                   | `macro.rs` `macro_body_line`    | The oracle stores only non-dot lines                                   |
+  | A repeated `-C` overwrites in place, keeping the earlier tail              | `main.rs` `parse`               | The oracle copies into a zeroed global without clearing it             |
+  | `-I` with nothing attached registers an empty directory                    | `main.rs`, `include.rs`         | The oracle's `new_dir[strlen-1]` reads before its buffer               |
+  | `#include` opens nested files inline; `OpenFiles` warns above 10           | `assemble.rs` `do_include`      | Recursion and file indices are observable in `.dbg` and warnings       |
 
 ### Conformance suite
 
