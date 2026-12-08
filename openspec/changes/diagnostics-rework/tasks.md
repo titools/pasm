@@ -6,14 +6,14 @@ and then passing. Commands run with a timeout, always.
 
 ## 1. Gate and harness
 
-- [ ] 1.1 Shrink `tests/common/mod.rs` + the conformance runner to artifacts + exit code +
+- [x] 1.1 Shrink `tests/common/mod.rs` + the conformance runner to artifacts + exit code +
       created-file set; stop reading recorded console files. …and verify: a planted reword
       of a message keeps the suite green while a planted `.bin` byte keeps it red (both
       observed).
-- [ ] 1.2 Delete `tests/differential.rs` and all `PASM_ORACLE` machinery; keep
+- [x] 1.2 Delete `tests/differential.rs` and all `PASM_ORACLE` machinery; keep
       `examples/record.rs`. …and verify: `grep -r PASM_ORACLE tests/` is empty and
       `cargo test` passes.
-- [ ] 1.3 Rewrite `tests/property.rs` oracle-free: seeded generated programs assert
+- [x] 1.3 Rewrite `tests/property.rs` oracle-free: seeded generated programs assert
       determinism (two runs byte-identical), well-formed artifacts, exit ∈ {0, 1}; report
       the case count. …and verify: the seeded run is green and prints the case count.
 

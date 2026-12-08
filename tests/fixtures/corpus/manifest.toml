@@ -8,7 +8,6 @@
 #   name              directory name under tests/fixtures/corpus/
 #   args              the exact command line, InFile relative to the entry dir
 #   sources           source files copied into the fresh run directory
-#   no_stdout_compare true for `-z` entries: stdout is not compared
 [[entry]]
 name = "PRU_PRUtoPRU_Interrupt_PRU_PRU0toPRU1_Interrupt"
 args = ["-V3", "-b", "PRU_PRU0toPRU1_Interrupt.p", "PRU_PRU0toPRU1_Interrupt"]
@@ -554,19 +553,16 @@ sources = ["only.p"]
 [[entry]]
 name = "syn_z_basic"
 args = ["-V3", "-b", "-z", "m.p"]
-no_stdout_compare = true
 sources = ["m.p"]
 
 [[entry]]
 name = "syn_z_macro"
 args = ["-V3", "-b", "-z", "m.p"]
-no_stdout_compare = true
 sources = ["m.p"]
 
 [[entry]]
 name = "syn_z_struct"
 args = ["-V3", "-b", "-z", "m.p"]
-no_stdout_compare = true
 sources = ["m.p"]
 
 [[entry]]

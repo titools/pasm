@@ -1,7 +1,6 @@
-//! Shared by the conformance and differential harnesses: the manifest, the
-//! expectation tree, and the two normalizations of `PARITY-CONTRACT.md` (the
-//! usage-line program name and the banner block). Every normalization lives
-//! here, in one reviewed place.
+//! Shared by the test binaries: the manifest, the expectation tree, and the
+//! artifacts/exit/file-set gate. Console output is pasm's own and is not
+//! compared (contract change log, 2026-12-08).
 
 #![forbid(unsafe_code)]
 // Shared by the conformance, differential and property binaries; each uses a
@@ -25,9 +24,6 @@ pub(crate) struct Entry {
     pub(crate) args: Vec<String>,
     /// Source files copied into the run directory, relative to the entry dir.
     pub(crate) sources: Vec<String>,
-    /// `-z` runs: stdout is not compared (see `PARITY-CONTRACT.md`).
-    #[serde(default)]
-    pub(crate) no_stdout_compare: bool,
     /// Documented divergences (contract, "Documentation over the oracle"): the
     /// port's gate is `expected-port/` — the hand-recorded expectation the
     /// documentation requires — while `expected/` keeps the oracle's output for
@@ -80,12 +76,11 @@ impl From<&Entry> for ExpectationSource {
     }
 }
 
-/// One side of a comparison: the console output, the exit code, and every file
-/// in the run directory (sources included — a stray file is a difference too).
+/// One side of a comparison: the exit code and every file in the run directory
+/// (sources included — a stray file is a difference too). Console output is
+/// pasm's own and is not part of the gate (contract change log, 2026-12-08).
 #[derive(Debug, Clone)]
 pub(crate) struct RunOutput {
-    pub(crate) stdout: Vec<u8>,
-    pub(crate) stderr: Vec<u8>,
     pub(crate) exit_code: i32,
     pub(crate) files: Vec<(String, Vec<u8>)>,
 }
@@ -124,11 +119,11 @@ pub(crate) fn collect_files(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
     }
 }
 
-/// Reads an expectation tree: `stdout.txt`, `stderr.txt`, `exit` and `files/`.
+/// Reads an expectation tree: `exit` and `files/`. The recorded console files
+/// (`stdout.txt`, `stderr.txt`) are kept in the tree for the record but are
+/// not read by the gate.
 pub(crate) fn read_expectation(entry_dir: &Path, source: ExpectationSource) -> RunOutput {
     let expected = entry_dir.join(source.dir_name());
-    let stdout = fs::read(expected.join("stdout.txt")).unwrap_or_default();
-    let stderr = fs::read(expected.join("stderr.txt")).unwrap_or_default();
     let exit_code = fs::read_to_string(expected.join("exit"))
         .unwrap_or_default()
         .trim()
@@ -151,12 +146,7 @@ pub(crate) fn read_expectation(entry_dir: &Path, source: ExpectationSource) -> R
         }
     }
     files.sort();
-    RunOutput {
-        stdout,
-        stderr,
-        exit_code,
-        files,
-    }
+    RunOutput { exit_code, files }
 }
 
 /// Runs `exe` with `args` in `cwd` (which must already hold the sources) and
@@ -172,42 +162,19 @@ pub(crate) fn run_process(exe: &str, args: &[String], cwd: &Path) -> RunOutput {
     collect_files(cwd, &mut files);
     files.sort();
     RunOutput {
-        stdout: output.stdout,
-        stderr: output.stderr,
         exit_code: output.status.code().unwrap_or(-1),
         files,
     }
 }
 
 /// Compares the two sides and returns a human-readable report of every
-/// difference. Empty means identical.
-pub(crate) fn compare(entry: &Entry, expected: &RunOutput, actual: &RunOutput) -> String {
+/// difference. Empty means identical. Only the exit code and the file set are
+/// gated; console output is pasm's own (contract change log, 2026-12-08).
+pub(crate) fn compare(expected: &RunOutput, actual: &RunOutput) -> String {
     use std::fmt::Write as _;
 
     let mut report = String::new();
 
-    // Normalization 1: the banner block — the oracle's banner carries the TI
-    // copyright; ours is `pasm <version>`. Both are reduced to `<banner>\n`.
-    let expected_stdout = normalize_banner(&expected.stdout);
-    let actual_stdout = normalize_banner(&actual.stdout);
-
-    if !entry.no_stdout_compare && expected_stdout != actual_stdout {
-        let _ = writeln!(
-            report,
-            "stdout: expected {:?}, got {:?}",
-            String::from_utf8_lossy(&expected_stdout),
-            String::from_utf8_lossy(&actual_stdout)
-        );
-    }
-    // Normalization 2: the program name in the usage line comes from argv[0].
-    if normalize_usage(&expected.stderr) != normalize_usage(&actual.stderr) {
-        let _ = writeln!(
-            report,
-            "stderr: expected {:?}, got {:?}",
-            String::from_utf8_lossy(&expected.stderr),
-            String::from_utf8_lossy(&actual.stderr)
-        );
-    }
     if expected.exit_code != actual.exit_code {
         let _ = writeln!(
             report,
@@ -238,37 +205,4 @@ pub(crate) fn compare(entry: &Entry, expected: &RunOutput, actual: &RunOutput) -
     }
 
     report
-}
-
-/// Replaces the banner block (the leading empty lines plus the lines up to the
-/// first empty line) with a single marker line.
-fn normalize_banner(stdout: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(stdout);
-    let body = match text.find("\n\n") {
-        Some(0) => match text[2..].find("\n\n") {
-            Some(end) => &text[2 + end + 2..],
-            None => "",
-        },
-        _ => &text[..],
-    };
-    let mut out = b"<banner>\n".to_vec();
-    out.extend_from_slice(body.as_bytes());
-    out
-}
-
-/// Replaces the program name in the `Usage: …` line with `<program>`.
-fn normalize_usage(stderr: &[u8]) -> Vec<u8> {
-    let text = String::from_utf8_lossy(stderr);
-    let mut out = String::new();
-    for line in text.split_inclusive('\n') {
-        if let Some(rest) = line.strip_prefix("Usage: ")
-            && let Some((_, tail)) = rest.split_once(' ')
-        {
-            out.push_str("Usage: <program> ");
-            out.push_str(tail);
-            continue;
-        }
-        out.push_str(line);
-    }
-    out.into_bytes()
 }
