@@ -4,10 +4,11 @@ A Rust reimplementation of **TI pasm 0.87**, the assembler for the PRU (Programm
 Unit) subsystem of TI Sitara processors — shipped as a drop-in command-line tool and as an
 embeddable library.
 
-> **Status: implemented, release 0.1.0.** The two passes, the full pasm 0.87 source language,
-> the ISA V0–V3 encodings, the CLI and all eight output writers are ported, and the recorded
-> 99-entry golden corpus passes byte for byte. The `0.0.0` placeholder on crates.io reserves
-> the name; publishing `0.1.0` is the owner's step.
+> **Status: released 0.1.0.** The two passes, the full pasm 0.87 source language, the ISA V0–V3
+> encodings, the CLI and all eight output writers are ported, and the recorded 99-entry golden
+> corpus passes byte for byte. The crate is published on
+> [crates.io](https://crates.io/crates/pasm) and documented on
+> [docs.rs](https://docs.rs/pasm).
 
 ## Why
 
@@ -49,7 +50,7 @@ pasm -V3 -b program.p out     # writes out.bin
 pasm -V3 -b program.p         # writes program.bin
 ```
 
-(or `cargo install pasm` once published).
+Install the CLI with `cargo install pasm`; use the library with `cargo add pasm`.
 
 | Flag | Artifact       | Content                                                    |
 | ---- | -------------- | ---------------------------------------------------------- |

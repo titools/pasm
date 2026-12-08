@@ -111,5 +111,6 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 5.1  | Planted `unwrap()` + `cargo clippy -- -D warnings` | CI step is red — clippy exit 101 |
 | 5.1  | One changed byte in a recorded artifact + conformance | CI step is red — `first difference on syn_art_all_flags` |
 | 5.2  | `cargo package --list` | Only `src/`, `README.md`, `LICENSE`, manifest and lock — no corpus, tests or examples |
-| 5.2  | `cargo publish --dry-run` | Pass — 22 files, 110.6 KiB compressed, verification build succeeded; actual publish is the owner's step |
+| 5.2  | `cargo publish --dry-run` | Pass — 22 files, 110.6 KiB compressed, verification build succeeded |
+| 5.2  | `cargo publish` (owner) | Published `pasm 0.1.0` on crates.io, 2026-12-08 |
 | 5.3  | `openspec archive rust-pru-assembler` | Archived as `2026-12-08-rust-pru-assembler`; five capability specs merged into `openspec/specs/pru-assembler/` and validated |

@@ -34,8 +34,8 @@ Implementation is complete and the change is archived.
 - `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
 - The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
   [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
-- The crate is at **0.1.0**; the `0.0.0` placeholder on crates.io still reserves the name and
-  publishing `0.1.0` is the owner's step.
+- The crate is at **0.1.0**, published on crates.io on 2026-12-08. A change that alters the
+  package bumps the version; registry publishing stays the owner's step.
 - New behavior goes through a new OpenSpec change.
 
 ## Repository layout
