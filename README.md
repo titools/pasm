@@ -146,7 +146,7 @@ word. The CLI is a drop-in replacement: same flags, same input language. Everyth
 console text and rendering — is pasm's own (owner decisions of 2026-12-08): the oracle
 harnesses are gone, and diagnostics are rustc-style.
 
-Landed in 0.2:
+Landed in 0.2–0.3:
 
 | Change               | What                                                                                                                                     | Why                                                                                                                                    |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
