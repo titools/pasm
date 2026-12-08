@@ -176,6 +176,43 @@ enum IncludeOutcome {
     NestedFailed,
 }
 
+/// Which `.if`-family member an expression ride along with: both push or
+/// re-test a level through the same evaluator.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConditionalKind {
+    /// `.if EXPR`.
+    If,
+    /// `.elseif EXPR`.
+    Elseif,
+}
+
+/// Is this line one of the clpru conditionals (`clpru-conditional`)? Only a
+/// directive that opens the line counts: inside a skipped region these must
+/// still dispatch so `.if`/`.endif` stay balanced.
+fn is_clpru_conditional(text: &[u8]) -> bool {
+    let rest = match text.iter().position(|b| !b.is_ascii_whitespace()) {
+        Some(start) => &text[start..],
+        None => return false,
+    };
+    for cmd in [".if", ".elseif", ".else", ".endif"] {
+        let Some(head) = rest.get(..cmd.len()) else {
+            continue;
+        };
+        if !head.eq_ignore_ascii_case(cmd.as_bytes()) {
+            continue;
+        }
+        // A word boundary: `.elseif` must not match the `.if` prefix, and
+        // `.ifX` must not match `.if`.
+        if rest[cmd.len()..]
+            .first()
+            .is_none_or(|b| b.is_ascii_whitespace() || *b == b',')
+        {
+            return true;
+        }
+    }
+    false
+}
+
 /// The run's outcome, for the CLI edge and the artifact writers.
 #[derive(Debug)]
 pub struct RunSummary {
@@ -491,6 +528,13 @@ impl Assembler {
                     if self.pp.in_false_block() {
                         continue;
                     }
+                    // A false clpru conditional swallows plain lines too, but
+                    // its own `.if`/`.elseif`/`.else`/`.endif` still dispatch:
+                    // they are plain text to the `#`-preprocessor and must
+                    // stay balanced inside a skipped region.
+                    if self.pp.in_false_clpru_block() && !is_clpru_conditional(&logical.text) {
+                        continue;
+                    }
                     // Equate expansion; a failure ends the file silently
                     // (the C's `_RETURN(0)`).
                     match self.pp.parse_source(
@@ -749,26 +793,22 @@ impl Assembler {
                     .map(|t| String::from_utf8_lossy(t).into_owned())
                     .collect::<Vec<_>>()
                     .join(", ");
-                let mut args = name.into_bytes();
-                args.push(b' ');
-                args.extend_from_slice(value.as_bytes());
-                let labels = &self.labels;
-                let structs = &self.structs;
-                let macros = &self.macros;
-                let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
-                let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
-                let is_macro = |probe: &str| macros.check_macro(probe);
-                let ok = self.pp.define(
-                    &args,
-                    location,
-                    self.pass,
-                    &mut self.diags,
-                    &|probe: &str| !crate::isa::check_token_type(probe).is_unreserved(),
-                    &is_label,
-                    &is_struct_or_scope,
-                    &is_macro,
-                );
-                return ok;
+                return self.define_equate(&name, &value, location);
+            }
+
+            // clpru writes `name .macro params` with the name in term 0; the
+            // same-line parameters become a synthetic `.mparam` prelude
+            // (`clpru-conditional`). This must run before the macro dispatch:
+            // the name in term 0 would expand an existing macro of that name.
+            if terms.len() >= 2 && terms[1].eq_ignore_ascii_case(b".macro") {
+                let name = String::from_utf8_lossy(&terms[0]).into_owned();
+                let params = terms[2..]
+                    .iter()
+                    .map(|t| String::from_utf8_lossy(t).into_owned())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let prelude = (!params.is_empty()).then(|| format!(".mparam {params}"));
+                return self.define_macro(&name, prelude.as_deref(), reader, ctx, location);
             }
 
             // The dot command dispatch. The line's label rides along: the
@@ -914,7 +954,9 @@ impl Assembler {
     /// One expanded line back through the full line processor — the
     /// re-entrant `ProcessSourceLine` of the C (`pasmmacro.c` 320). The
     /// reader stays with the invocation site: a `.macro` inside an expansion
-    /// reads its body from there too.
+    /// reads its body from there too. A false clpru conditional swallows the
+    /// expanded lines except the four directives, like `next_line` does for
+    /// file lines.
     fn process_expanded_line(
         &mut self,
         line: &str,
@@ -922,6 +964,9 @@ impl Assembler {
         ctx: &FileCtx,
         invocation: &Location,
     ) -> bool {
+        if self.pp.in_false_clpru_block() && !is_clpru_conditional(line.as_bytes()) {
+            return true;
+        }
         self.process_source_line(line.as_bytes(), reader, ctx, invocation)
     }
 
@@ -989,7 +1034,9 @@ impl Assembler {
                 .structs
                 .using(&name, pass, location, &mut self.diags)
                 .is_ok(),
-            DotRequest::MacroDefine { name } => self.define_macro(&name, reader, ctx, location),
+            DotRequest::MacroDefine { name } => {
+                self.define_macro(&name, None, reader, ctx, location)
+            }
             DotRequest::CodeWord { value } => {
                 self.gen_op_listed(value, terms, location, ctx.file_index);
                 true
@@ -998,25 +1045,7 @@ impl Assembler {
                 // `name .set value` / `.asg replacement, name`: the same
                 // `#define` path — grammar, `CheckName` duplicates, per-pass
                 // re-creation — with the line's location on every diagnostic.
-                let mut args = name.into_bytes();
-                args.push(b' ');
-                args.extend_from_slice(value.as_bytes());
-                let labels = &self.labels;
-                let structs = &self.structs;
-                let macros = &self.macros;
-                let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
-                let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
-                let is_macro = |probe: &str| macros.check_macro(probe);
-                self.pp.define(
-                    &args,
-                    location,
-                    pass,
-                    &mut self.diags,
-                    &|probe: &str| !crate::isa::check_token_type(probe).is_unreserved(),
-                    &is_label,
-                    &is_struct_or_scope,
-                    &is_macro,
-                )
+                self.define_equate(&name, &value, location)
             }
             DotRequest::EmitWords { words } => {
                 for word in words {
@@ -1028,15 +1057,84 @@ impl Assembler {
                 self.do_include(&spec, location);
                 true
             }
+            DotRequest::ClpruIf { expr } => {
+                self.run_clpru_conditional(&expr, location, ConditionalKind::If);
+                true
+            }
+            DotRequest::ClpruElseif { expr } => {
+                self.run_clpru_conditional(&expr, location, ConditionalKind::Elseif);
+                true
+            }
+            DotRequest::ClpruElse => {
+                self.pp.clpru_else(location, pass, &mut self.diags);
+                true
+            }
+            DotRequest::ClpruEndif => {
+                self.pp.clpru_endif(location, pass, &mut self.diags);
+                true
+            }
         }
     }
 
+    /// Evaluates one `.if`/`.elseif` expression and drives the preprocessor's
+    /// clpru stack with the engine's label lookup.
+    fn run_clpru_conditional(&mut self, expr: &str, location: &Location, kind: ConditionalKind) {
+        let lookup = label_lookup(&self.labels);
+        let pass = self.pass;
+        match kind {
+            ConditionalKind::If => self.pp.clpru_if(
+                expr,
+                location,
+                pass,
+                &mut self.diags,
+                &lookup,
+                self.config.endianness,
+            ),
+            ConditionalKind::Elseif => self.pp.clpru_elseif(
+                expr,
+                location,
+                pass,
+                &mut self.diags,
+                &lookup,
+                self.config.endianness,
+            ),
+        }
+    }
+
+    /// `name .set value` / `.asg replacement, name` through the `#define`
+    /// path: grammar, `CheckName` duplicates and per-pass re-creation, with
+    /// the line's location on every diagnostic.
+    fn define_equate(&mut self, name: &str, value: &str, location: &Location) -> bool {
+        let mut args = name.to_owned().into_bytes();
+        args.push(b' ');
+        args.extend_from_slice(value.as_bytes());
+        let labels = &self.labels;
+        let structs = &self.structs;
+        let macros = &self.macros;
+        let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
+        let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
+        let is_macro = |probe: &str| macros.check_macro(probe);
+        let pass = self.pass;
+        self.pp.define(
+            &args,
+            location,
+            pass,
+            &mut self.diags,
+            &|probe: &str| !crate::isa::check_token_type(probe).is_unreserved(),
+            &is_label,
+            &is_struct_or_scope,
+            &is_macro,
+        )
+    }
+
     /// `MacroEnter` (`pasmmacro.c` 119–201) with the engine's line loop:
-    /// `macro_start`, the body through `next_line`, `Missing .endm` at EOF,
-    /// `.endm` to finish.
+    /// `macro_start`, an optional synthetic `.mparam` prelude (the clpru
+    /// `name .macro params` orientation), the body through `next_line`,
+    /// `Missing .endm` at EOF, `.endm` to finish.
     fn define_macro(
         &mut self,
         name: &str,
+        prelude: Option<&str>,
         reader: &mut SourceReader,
         ctx: &FileCtx,
         location: &Location,
@@ -1052,6 +1150,18 @@ impl Assembler {
         ) else {
             return false;
         };
+        if let Some(prelude) = prelude {
+            match self.macros.macro_body_line(
+                handle,
+                prelude.as_bytes(),
+                location,
+                self.pass,
+                &mut self.diags,
+            ) {
+                BodyOutcome::Continue => {}
+                BodyOutcome::End => return true,
+            }
+        }
         loop {
             // Abort on a total disaster, silently (the line loop prints the
             // `Aborting...` line at its next iteration).
@@ -1412,5 +1522,85 @@ mod tests {
         assert_eq!(summary.code_offset, -1);
         assert_eq!(summary.image.len(), 0);
         assert_eq!(summary.diags.errors(), 0);
+    }
+
+    // clpru conditional assembly (`clpru-conditional`), the spec scenarios.
+
+    #[test]
+    fn the_else_branch_is_taken_when_the_if_is_false() {
+        let summary = run(".origin 0\n.if 0\n.codeword 1\n.else\n.codeword 7\n.endif\n");
+        assert_eq!(words(&summary), vec![7]);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn a_nested_false_if_assembles_only_the_outer_branch() {
+        let summary = run(".origin 0\n.if 1\n.if 0\n.codeword 2\n.endif\n.codeword 9\n.endif\n");
+        assert_eq!(words(&summary), vec![9]);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn a_defined_guard_assembles_its_block_once() {
+        // The `.set` inside the guard defines `G`; a second inclusion of the
+        // same guard must be skipped.
+        let summary = run(
+            ".origin 0\n.if !$defined(\"G\")\nG .set 1\n.codeword 3\n.endif\n\
+             .if !$defined(\"G\")\n.codeword 4\n.endif\n",
+        );
+        assert_eq!(words(&summary), vec![3]);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn isdefed_quoted_and_the_not_operator_agree() {
+        let summary = run(
+            ".origin 0\nN .set 5\n.if $isdefed(\"N\")\nLDI r30, 1\n.endif\n\
+             .if $isdefed(\"M\")\nLDI r30, 2\n.endif\n\
+             .if !$isdefed(\"M\")\nLDI r30, 3\n.endif\n",
+        );
+        let expected = run(".origin 0\nLDI r30, 1\nLDI r30, 3\n");
+        assert_eq!(words(&summary), words(&expected));
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn a_macro_parameter_comparison_gates_the_body() {
+        let summary = run(
+            ".origin 0\ngate .macro sections\n.if sections > 0\nLDI r30, sections\n.endif\n.endm\n\
+             gate 3\ngate 0\n",
+        );
+        let expected = run(".origin 0\nLDI r30, 3\n");
+        assert_eq!(words(&summary), words(&expected));
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn the_clpru_macro_orientation_binds_the_parameters() {
+        let summary =
+            run(".origin 0\nm_add .macro a, b\nLDI r30, a\nLDI r31, b\n.endm\nm_add 10, 11\n");
+        let expected = run(".origin 0\nLDI r30, 10\nLDI r31, 11\n");
+        assert_eq!(words(&summary), words(&expected));
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn elseif_takes_the_first_true_branch_only() {
+        let summary = run(
+            ".origin 0\n.if 0\n.codeword 1\n.elseif 1\n.codeword 2\n.elseif 1\n.codeword 3\n\
+             .else\n.codeword 4\n.endif\n",
+        );
+        assert_eq!(words(&summary), vec![2]);
+        assert_eq!(summary.diags.errors(), 0);
+    }
+
+    #[test]
+    fn unbalanced_directives_report_errors() {
+        let summary = run(".origin 0\n.else\n");
+        assert!(messages(&summary).contains(&".else without .if".to_string().as_str()));
+        let summary = run(".origin 0\n.endif\n");
+        assert!(messages(&summary).contains(&".endif without .if".to_string().as_str()));
+        let summary = run(".origin 0\n.elseif 1\n");
+        assert!(messages(&summary).contains(&".elseif without .if".to_string().as_str()));
     }
 }

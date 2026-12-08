@@ -171,6 +171,20 @@ pub enum DotRequest {
         /// The parsed include specification (quoted vs angle).
         spec: crate::include::IncludeSpec,
     },
+    /// `.if EXPR` (clpru) → the engine pushes a conditional level.
+    ClpruIf {
+        /// The expression text, unevaluated.
+        expr: String,
+    },
+    /// `.elseif EXPR` → the engine re-tests the innermost level.
+    ClpruElseif {
+        /// The expression text, unevaluated.
+        expr: String,
+    },
+    /// `.else` → the engine enables the remaining branch.
+    ClpruElse,
+    /// `.endif` → the engine pops the level.
+    ClpruEndif,
 }
 
 /// Reports `message` at `location`.
@@ -639,6 +653,22 @@ pub fn dot_command(
             // belong to RAM a linker places outside it.
             DotResult::Done
         }
+        36 | 37 => {
+            // `.if` / `.elseif EXPR` — clpru conditional assembly: the ladder
+            // hands the expression text over; the engine evaluates it against
+            // its own lookup every pass.
+            if term_cnt != 2 {
+                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+            }
+            let expr = term(terms, 1);
+            if index == 36 {
+                DotResult::Request(DotRequest::ClpruIf { expr })
+            } else {
+                DotResult::Request(DotRequest::ClpruElseif { expr })
+            }
+        }
+        38 => DotResult::Request(DotRequest::ClpruElse),
+        39 => DotResult::Request(DotRequest::ClpruEndif),
         _ => {
             // `.codeword EXPR` — one word through the caller's GenOp.
             if term_cnt != 2 {
@@ -799,7 +829,11 @@ mod tests {
             | DotRequest::CodeWord { .. }
             | DotRequest::Define { .. }
             | DotRequest::EmitWords { .. }
-            | DotRequest::Include { .. } => return DotResult::Done,
+            | DotRequest::Include { .. }
+            | DotRequest::ClpruIf { .. }
+            | DotRequest::ClpruElseif { .. }
+            | DotRequest::ClpruElse
+            | DotRequest::ClpruEndif => return DotResult::Done,
         };
         let _ = core;
         if ok {

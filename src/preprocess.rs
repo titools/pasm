@@ -117,17 +117,208 @@ fn label_char(c: u8, first: bool) -> bool {
 pub struct Preprocessor {
     equates: Vec<Equate>,
     cc: Vec<CondLevel>,
+    /// The clpru conditional stack (`.if`/`.elseif`/`.else`/`.endif`),
+    /// independent of the pasm `cc` one (`clpru-conditional`).
+    clpru: Vec<ClpruLevel>,
+}
+
+/// One clpru conditional level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ClpruLevel {
+    /// The current branch assembles.
+    active: bool,
+    /// Some branch was already taken: `.elseif`/`.else` stay false.
+    taken: bool,
 }
 
 /// Is the name reserved? The reserved set is the oracle's instruction and dot
 /// command tables, supplied by the engine (see `CheckName`, pasm.c 1227).
 pub type ReservedPredicate<'a> = &'a dyn Fn(&str) -> bool;
 
+/// Rewrites clpru-only expression syntax into the evaluator's dialect:
+/// `$defined("N")` / `$isdefed("N")` / `$isdefed(N)` become `(1)`/`(0)` by a
+/// direct equate lookup, and a logical `!` becomes `1 -` (exact on the 0/1
+/// domain the corpus uses; chained `!` is not supported).
+fn preprocess_clpru_expr(expr: &str, pp: &Preprocessor) -> String {
+    let mut out = String::with_capacity(expr.len());
+    let bytes = expr.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let rest = &expr[i..];
+        let lower = rest.to_ascii_lowercase();
+        let defined_prefix = ["$defined(", "$isdefed("]
+            .into_iter()
+            .find(|prefix| lower.starts_with(prefix));
+        if let Some(prefix) = defined_prefix {
+            // `open` is the first byte after the `(`; find the matching `)`.
+            let open = i + prefix.len();
+            let mut depth = 1usize;
+            let mut j = open;
+            while j < bytes.len() && depth > 0 {
+                match bytes[j] {
+                    b'(' => depth += 1,
+                    b')' => depth -= 1,
+                    _ => {}
+                }
+                j += 1;
+            }
+            if depth == 0 {
+                // The name sits between open and the closing paren (j-1).
+                let inner = &expr[open..j - 1];
+                let name = inner.trim().trim_matches('"');
+                let known = pp.has(name);
+                out.push_str(if known { "(1)" } else { "(0)" });
+                i = j;
+                continue;
+            }
+        }
+        if bytes[i] == b'!' {
+            // `!=` belongs to the clpru evaluator's comparison tier: pass it
+            // through untouched.
+            if bytes.get(i + 1) == Some(&b'=') {
+                out.push_str("!=");
+                i += 2;
+                continue;
+            }
+            out.push_str("1-");
+            i += 1;
+            // Skip one space after `!` if present.
+            if bytes.get(i) == Some(&b' ') {
+                i += 1;
+            }
+            continue;
+        }
+        let ch = expr[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
 impl Preprocessor {
     /// A fresh preprocessor: no equates, no conditional levels. Called at the
     /// start of every pass (the oracle's `ppCleanup`).
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// `.if expr`: evaluates `expr` (with `$defined`/`$isdefed` and logical
+    /// `!` preprocessed) and pushes a level.
+    pub fn clpru_if(
+        &mut self,
+        expr: &str,
+        location: &Location,
+        pass: u8,
+        diags: &mut Diagnostics,
+        lookup: &crate::expr::LabelLookup<'_>,
+        endianness: crate::expr::Endianness,
+    ) {
+        let value = self.clpru_eval(expr, location, pass, diags, lookup, endianness);
+        let active = self.outer_active() && value != 0;
+        self.clpru.push(ClpruLevel {
+            active,
+            taken: value != 0,
+        });
+    }
+
+    /// `.elseif expr`: re-tests only when no earlier branch was taken.
+    pub fn clpru_elseif(
+        &mut self,
+        expr: &str,
+        location: &Location,
+        pass: u8,
+        diags: &mut Diagnostics,
+        lookup: &crate::expr::LabelLookup<'_>,
+        endianness: crate::expr::Endianness,
+    ) {
+        let value = self.clpru_eval(expr, location, pass, diags, lookup, endianness);
+        let outer = self.outer_active();
+        if let Some(level) = self.clpru.last_mut() {
+            level.active = outer && !level.taken && value != 0;
+            level.taken |= level.active;
+        } else {
+            diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                ".elseif without .if".to_owned(),
+            );
+        }
+    }
+
+    /// `.else`: enables the remaining branch once.
+    pub fn clpru_else(&mut self, location: &Location, pass: u8, diags: &mut Diagnostics) {
+        let outer = self.outer_active();
+        if let Some(level) = self.clpru.last_mut() {
+            level.active = outer && !level.taken;
+            level.taken = true;
+        } else {
+            diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                ".else without .if".to_owned(),
+            );
+        }
+    }
+
+    /// `.endif`: pops the level; an unbalanced one is an error.
+    pub fn clpru_endif(&mut self, location: &Location, pass: u8, diags: &mut Diagnostics) {
+        if self.clpru.pop().is_none() {
+            diags.report(
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                ".endif without .if".to_owned(),
+            );
+        }
+    }
+
+    /// Is any enclosing clpru level inactive?
+    pub fn in_false_clpru_block(&self) -> bool {
+        self.clpru.iter().any(|level| !level.active)
+    }
+
+    /// Are all enclosing clpru levels active?
+    fn outer_active(&self) -> bool {
+        self.clpru
+            .iter()
+            .take(self.clpru.len().saturating_sub(1))
+            .all(|l| l.active)
+    }
+
+    /// Evaluates a clpru expression: `$defined`/`$isdefed` become 1/0, a
+    /// leading logical `!` becomes `1 -` (exact on the 0/1 domain), and the
+    /// comparison tier is enabled (`expression_clpru`).
+    fn clpru_eval(
+        &self,
+        expr: &str,
+        location: &Location,
+        pass: u8,
+        diags: &mut Diagnostics,
+        lookup: &crate::expr::LabelLookup<'_>,
+        endianness: crate::expr::Endianness,
+    ) -> u32 {
+        let prepared = preprocess_clpru_expr(expr, self);
+        let mut eval_diags = Diagnostics::new();
+        let value = crate::expr::expression_clpru(
+            &prepared,
+            pass,
+            location,
+            &mut eval_diags,
+            lookup,
+            endianness,
+        )
+        .unwrap_or(0);
+        for item in eval_diags.items() {
+            diags.report(
+                pass,
+                item.level,
+                item.location.clone(),
+                item.message.clone(),
+            );
+        }
+        value
     }
 
     /// The conditional depth the file was opened at; compared at EOF for

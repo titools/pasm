@@ -657,7 +657,7 @@ pub const OP_ADD: usize = 1;
 /// `DotCmds[]` (`pasmdot.c` 91–92); the index is the `DOTCMD_*` value.
 /// Entries from index 20 on are the `clpru` compatibility directives
 /// (`clpru-dialect`): not in pasm 0.87.
-pub const DOT_CMDS: [&str; 36] = [
+pub const DOT_CMDS: [&str; 40] = [
     ".main",
     ".end",
     ".proc",
@@ -695,6 +695,10 @@ pub const DOT_CMDS: [&str; 36] = [
     ".word",
     ".include",
     ".bss",
+    ".if",
+    ".elseif",
+    ".else",
+    ".endif",
 ];
 
 /// `CheckOpcode` (`pasmop.c` 98–112): case-insensitive linear scan; 0 means
@@ -920,7 +924,7 @@ mod tests {
 
     #[test]
     fn dot_commands_are_reserved() {
-        assert_eq!(DOT_CMDS.len(), 36);
+        assert_eq!(DOT_CMDS.len(), 40);
         for cmd in DOT_CMDS {
             assert!(check_dot_command(cmd), "{cmd}");
             assert!(check_dot_command(&cmd.to_ascii_uppercase()), "{cmd}");

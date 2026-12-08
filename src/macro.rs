@@ -308,8 +308,13 @@ impl Macros {
                 self.list[index].in_use = false;
                 return BodyOutcome::End;
             }
-            // Any other dot command: dropped, no diagnostic, no store.
-            return BodyOutcome::Continue;
+            // clpru conditionals evaluate per expansion, after the parameter
+            // substitution: store them like plain code lines
+            // (`clpru-conditional`). Any other dot command: dropped, no
+            // diagnostic, no store.
+            else if !matches!(&command[..], b".if" | b".elseif" | b".else" | b".endif") {
+                return BodyOutcome::Continue;
+            }
         }
         // Store the line verbatim with its defining line number.
         if self.list[index].code.len() == MACRO_MAX_LINES {

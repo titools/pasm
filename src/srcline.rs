@@ -197,6 +197,10 @@ pub fn parse_source_line(
                 && c != b'"'
                 && c != b'&'
                 && c != b'*'
+                // clpru conditional expressions begin with `$defined` or
+                // logical `!` (`clpru-conditional`); the C rejected both.
+                && c != b'!'
+                && c != b'$'
             {
                 return fail_span(
                     diags,

@@ -28,6 +28,8 @@ use crate::diag::{Diagnostics, Level, Location};
 pub const MAXTERM: usize = 32;
 
 /// The binary operators, in the oracle's enum order (`pasmexp.c` 77–97).
+/// The comparison tier is the clpru dialect's extension
+/// (`clpru-conditional`): the pasm dialect never produces it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Op {
     Multiply,
@@ -40,10 +42,17 @@ enum Op {
     And,
     Xor,
     Or,
+    Equal,
+    NotEqual,
+    Less,
+    LessEqual,
+    Greater,
+    GreaterEqual,
 }
 
 impl Op {
-    /// `prec[]`: smaller is higher precedence.
+    /// `prec[]`: smaller is higher precedence. Comparisons bind looser than
+    /// every pasm operator, C-style.
     fn precedence(self) -> u32 {
         match self {
             Self::Multiply | Self::Divide | Self::Mod => 1,
@@ -52,6 +61,12 @@ impl Op {
             Self::And => 4,
             Self::Xor => 5,
             Self::Or => 6,
+            Self::Equal
+            | Self::NotEqual
+            | Self::Less
+            | Self::LessEqual
+            | Self::Greater
+            | Self::GreaterEqual => 7,
         }
     }
 }
@@ -106,7 +121,48 @@ pub fn expression(
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
 ) -> Result<u32, ExprError> {
-    expression_at(text, pass, Some(location), diags, lookup, endianness)
+    expression_at(
+        text,
+        pass,
+        Some(location),
+        diags,
+        lookup,
+        endianness,
+        Dialect::Pasm,
+    )
+}
+
+/// Evaluates one `.if`/`.elseif` term (`clpru-conditional`): the pasm
+/// operators plus the comparison tier — `=`, `==`, `!=`, `<`, `<=`, `>`,
+/// `>=`, a non-zero comparison being 1 and a zero one 0.
+///
+/// # Errors
+/// Same contract as [`expression`].
+pub fn expression_clpru(
+    text: &str,
+    pass: u8,
+    location: &Location,
+    diags: &mut Diagnostics,
+    lookup: &LabelLookup<'_>,
+    endianness: Endianness,
+) -> Result<u32, ExprError> {
+    expression_at(
+        text,
+        pass,
+        Some(location),
+        diags,
+        lookup,
+        endianness,
+        Dialect::Clpru,
+    )
+}
+
+/// Which operator set `exp_get_operation` accepts: the oracle's ten, or the
+/// clpru extension with the comparison tier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dialect {
+    Pasm,
+    Clpru,
 }
 
 /// `Expression` with the oracle's `ps` as an `Option`: `None` is the
@@ -119,6 +175,7 @@ fn expression_at(
     diags: &mut Diagnostics,
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
+    dialect: Dialect,
 ) -> Result<u32, ExprError> {
     let bytes = text.as_bytes();
     let mut values = [0u32; MAXTERM];
@@ -144,6 +201,7 @@ fn expression_at(
             diags,
             lookup,
             endianness,
+            dialect,
         );
         last_rc = rc;
         if rc < 0 {
@@ -153,7 +211,7 @@ fn expression_at(
             break;
         }
         validx += 1;
-        let rc = exp_get_operation(bytes, &mut idx, &mut ops[opidx]);
+        let rc = exp_get_operation(bytes, &mut idx, &mut ops[opidx], dialect);
         last_rc = rc;
         if rc < 0 {
             return Err(ExprError::Silent);
@@ -257,6 +315,13 @@ fn apply(
         Op::And => left & right,
         Op::Xor => left ^ right,
         Op::Or => left | right,
+        // The clpru comparison tier (`clpru-conditional`): 1 or 0, unsigned.
+        Op::Equal => u32::from(left == right),
+        Op::NotEqual => u32::from(left != right),
+        Op::Less => u32::from(left < right),
+        Op::LessEqual => u32::from(left <= right),
+        Op::Greater => u32::from(left > right),
+        Op::GreaterEqual => u32::from(left >= right),
     })
 }
 
@@ -280,6 +345,7 @@ fn exp_get_value(
     diags: &mut Diagnostics,
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
+    dialect: Dialect,
 ) -> i32 {
     skip_blanks(src, idx);
     let Some(&c) = src.get(*idx) else {
@@ -337,7 +403,7 @@ fn exp_get_value(
         *idx += 1;
         let mut tval = 0u32;
         let rc = exp_get_value(
-            src, idx, &mut tval, pass, location, diags, lookup, endianness,
+            src, idx, &mut tval, pass, location, diags, lookup, endianness, dialect,
         );
         if rc < 0 {
             return rc;
@@ -349,7 +415,7 @@ fn exp_get_value(
         *idx += 1;
         let mut tval = 0u32;
         let rc = exp_get_value(
-            src, idx, &mut tval, pass, location, diags, lookup, endianness,
+            src, idx, &mut tval, pass, location, diags, lookup, endianness, dialect,
         );
         if rc < 0 {
             return rc;
@@ -380,7 +446,7 @@ fn exp_get_value(
         // The oracle overwrites the `)` with NUL and evaluates the inside
         // recursively with `ps == NULL` — inner diagnostics carry no location.
         let inner = String::from_utf8_lossy(&src[*idx + 1..close]).into_owned();
-        match expression_at(&inner, pass, None, diags, lookup, endianness) {
+        match expression_at(&inner, pass, None, diags, lookup, endianness, dialect) {
             Ok(v) => {
                 *value = v;
                 *idx = close + 1;
@@ -434,8 +500,9 @@ fn exp_get_value(
 }
 
 /// `EXP_getOperation` (420–479). Returns 0 = end of string, 1 = an operator
-/// was stored, −1 = silent error.
-fn exp_get_operation(src: &[u8], idx: &mut usize, op: &mut Op) -> i32 {
+/// was stored, −1 = silent error. The clpru dialect additionally accepts the
+/// comparison tier: `=`, `==`, `!=`, `<`, `<=`, `>`, `>=`.
+fn exp_get_operation(src: &[u8], idx: &mut usize, op: &mut Op, dialect: Dialect) -> i32 {
     skip_blanks(src, idx);
     let Some(&c) = src.get(*idx) else {
         return 0;
@@ -449,6 +516,52 @@ fn exp_get_operation(src: &[u8], idx: &mut usize, op: &mut Op) -> i32 {
         b'&' => Some(Op::And),
         b'^' => Some(Op::Xor),
         b'|' => Some(Op::Or),
+        b'<' | b'>' | b'=' | b'!' if dialect == Dialect::Clpru => {
+            // `<<`/`>>` stay shifts; then the two-char comparisons; the
+            // single-char remainder is the comparison itself (`=` is TI's
+            // equality spelling). Every two-char match advances past its
+            // second character here; the caller adds the common step.
+            let next = src.get(*idx + 1);
+            let mut advance = 0usize;
+            let two = match (c, next) {
+                (o @ (b'<' | b'>'), Some(n)) if *n == o => {
+                    advance = 1;
+                    Some(if o == b'<' {
+                        Op::LeftShift
+                    } else {
+                        Op::RightShift
+                    })
+                }
+                (b'<', Some(b'=')) => {
+                    advance = 1;
+                    Some(Op::LessEqual)
+                }
+                (b'>', Some(b'=')) => {
+                    advance = 1;
+                    Some(Op::GreaterEqual)
+                }
+                (b'=', Some(b'=')) => {
+                    advance = 1;
+                    Some(Op::Equal)
+                }
+                (b'!', Some(b'=')) => {
+                    advance = 1;
+                    Some(Op::NotEqual)
+                }
+                _ => None,
+            };
+            *idx += advance;
+            if let Some(o) = two {
+                Some(o)
+            } else {
+                match c {
+                    b'=' => Some(Op::Equal),
+                    b'!' => return -1,
+                    b'<' => Some(Op::Less),
+                    _ => Some(Op::Greater),
+                }
+            }
+        }
         b'<' | b'>' => {
             let shifted = if c == b'<' {
                 Op::LeftShift
@@ -623,6 +736,16 @@ mod tests {
         )
     }
 
+    fn eval_clpru(src: &str) -> Result<u32, ExprError> {
+        let (lookup, _) = table(&[]);
+        let mut diags = Diagnostics::new();
+        let location = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        expression_clpru(src, 2, &location, &mut diags, &lookup, Endianness::Little)
+    }
+
     fn eval_with(
         src: &str,
         pass: u8,
@@ -698,6 +821,41 @@ mod tests {
         assert_eq!(eval("2&3^3", 2), Ok(1));
         // `|` lowest: 1 | 2 ^ 2 == 1 | (2^2) == 1.
         assert_eq!(eval("1|2^2", 2), Ok(1));
+    }
+
+    // The clpru comparison tier (`clpru-conditional`): only the clpru
+    // dialect accepts it, and it binds looser than every pasm operator.
+
+    #[test]
+    fn clpru_comparisons_yield_one_or_zero() {
+        assert_eq!(eval_clpru("7 = 7"), Ok(1));
+        assert_eq!(eval_clpru("7 == 7"), Ok(1));
+        assert_eq!(eval_clpru("7 != 8"), Ok(1));
+        assert_eq!(eval_clpru("2 < 3"), Ok(1));
+        assert_eq!(eval_clpru("3 <= 3"), Ok(1));
+        assert_eq!(eval_clpru("3 > 0"), Ok(1));
+        assert_eq!(eval_clpru("2 >= 3"), Ok(0));
+        assert_eq!(eval_clpru("7 = 8"), Ok(0));
+        assert_eq!(eval_clpru("1 != 1"), Ok(0));
+        // Unsigned: -1 is the largest value.
+        assert_eq!(eval_clpru("-1 > 0"), Ok(1));
+    }
+
+    #[test]
+    fn comparisons_bind_looser_than_the_pasm_operators() {
+        assert_eq!(eval_clpru("1 + 1 = 2"), Ok(1));
+        assert_eq!(eval_clpru("2 * 3 > 5"), Ok(1));
+        assert_eq!(eval_clpru("1 << 4 = 16"), Ok(1));
+        // Left-associative: (3 > 2) = 1 → 1 = 1 → 1.
+        assert_eq!(eval_clpru("3 > 2 = 1"), Ok(1));
+    }
+
+    #[test]
+    fn the_pasm_dialect_still_rejects_comparisons() {
+        assert_eq!(eval("3 > 0", 2), Err(ExprError::Silent));
+        assert_eq!(eval("1 = 1", 2), Err(ExprError::Silent));
+        // `<<`/`>>` still work there.
+        assert_eq!(eval("1 << 4", 2), Ok(16));
     }
 
     #[test]
