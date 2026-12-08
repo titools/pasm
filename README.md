@@ -68,16 +68,28 @@ and `-V2`), `-E` selects a big-endian core, `-Idir` adds an include search direc
 `-Dname[=value]` predefines a preprocessor symbol. With none of `-b -B -c -m -d -f`, the C array
 is selected.
 
-Assembly is reported the way pasm 0.87 reports it:
+The run is reported the way pasm 0.87 reports it:
 
 ```text
 Pass 2 : 0 Error(s), 0 Warning(s)
 Writing Code Image of 5 word(s)
 ```
 
-Diagnostics are printed as `<basename>:<line>: Error: <message>` or
-`<basename>:<line>: Warning: <message>`. The exit code is 0 only on success, and a failed
-assembly leaves behind exactly what pasm leaves: with `-l`, an empty or partial `.lst`.
+Diagnostics are rustc-style: the level and message, a `-->` location line, the source line
+with a caret span, and colors on a terminal (plain when piped):
+
+```text
+Error: Operand 3 immediate value out of range (0-31)
+   ╭─[ move.p:3:1 ]
+   │
+ 3 │ lsl r3, r3, 32
+   │ ───────┬──────
+   │        ╰──────── Error
+───╯
+```
+
+The exit code is 0 only on success, and a failed assembly leaves behind exactly what pasm
+leaves: with `-l`, an empty or partial `.lst`.
 
 ## Compatibility
 
@@ -120,13 +132,13 @@ word. The CLI is a drop-in replacement: same flags, same input language. Everyth
 console text and rendering — is pasm's own (owner decisions of 2026-12-08): the oracle
 harnesses are gone, and diagnostics become rustc-style.
 
-| Next                          | What                                                                                                                                                | Why                                                                                                                                                      |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `diagnostics-rework` (active) | rustc-style diagnostics — source line, caret span, notes, colors on a terminal; oracle side-by-side harnesses removed; streaming I/O                | The oracle's bare `file:line: Error: text` cannot show which operand failed; spans and context cut debugging time                                        |
-| `elf-output`                  | Emit ELF objects (`EM_TI_PRU`) next to the classic artifacts                                                                                        | Lets PRU firmware link with the GNU toolchain instead of raw `.bin` + custom loaders; machine number verified against the ELF registry during the change |
-| `clpru-dialect`               | Accept the TI `clpru` assembly dialect (PRU Assembly Language Tools User's Guide) alongside the pasm dialect                                          | Assembly written for TI's toolchain assembles without hand-edits                                                                            |
-| `academy-corpus`              | Vendor the open-pru academy sample programs as extra corpus entries                                                                                  | Wider real-world coverage of the assembler, checked into the repo                                                                             |
-| `lexer-rework` (candidate)    | Replace the hand-rolled byte scanners with a `logos` token stream; token-granular spans                                                             | Big cleanup of the operand parsers and much sharper errors on malformed input; highest-risk change, scheduled last                                       |
+| Next                          | What                                                                                                                                 | Why                                                                                                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `diagnostics-rework` (active) | rustc-style diagnostics — source line, caret span, notes, colors on a terminal; oracle side-by-side harnesses removed; streaming I/O | The oracle's bare `file:line: Error: text` cannot show which operand failed; spans and context cut debugging time                                        |
+| `elf-output`                  | Emit ELF objects (`EM_TI_PRU`) next to the classic artifacts                                                                         | Lets PRU firmware link with the GNU toolchain instead of raw `.bin` + custom loaders; machine number verified against the ELF registry during the change |
+| `clpru-dialect`               | Accept the TI `clpru` assembly dialect (PRU Assembly Language Tools User's Guide) alongside the pasm dialect                         | Assembly written for TI's toolchain assembles without hand-edits                                                                                         |
+| `academy-corpus`              | Vendor the open-pru academy sample programs as extra corpus entries                                                                  | Wider real-world coverage of the assembler, checked into the repo                                                                                        |
+| `lexer-rework` (candidate)    | Replace the hand-rolled byte scanners with a `logos` token stream; token-granular spans                                              | Big cleanup of the operand parsers and much sharper errors on malformed input; highest-risk change, scheduled last                                       |
 
 Considered and rejected: `lasso` (name interning) — names are materialized into every
 message and rewritten into source text by struct parameter processing, so interning buys

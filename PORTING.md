@@ -88,6 +88,30 @@ Improvements found while porting. None ships before parity is proven.
 | Decide the public API surface before 0.1.0: the internal modules (`include`, `isa`, `encode`, `dot`, `structs`, `macro`, `preprocess`, `source`, `srcline`, `assemble`, `artifacts`) are `pub` because the binary and tests use them; hide or make them crate-private where possible | 4.5 |
 | `-z` emits a subset of the oracle's trace points (output base, labels, operand decisions); the contract accepts trace differences, but the remaining driver/PP points could be added | 4.5 |
 
+## Diagnostic catalogue
+
+Every diagnostic site, its current wording (owned by pasm since the 2026-12-08 policy
+change; the oracle's wording in `porting-notes/` is the meaning reference, not a gate), and
+the UI case pinning it. Rendering is rustc-style for all of them (`tests/ui.rs`).
+
+| Site (module) | Message | UI case |
+| ------------- | ------- | ------- |
+| `isa.rs` | `Invalid opcode` | `tests/ui/unknown_opcode.p` |
+| `isa.rs` | `Operand N immediate value out of range (min-max)` | `tests/ui/imm_range.p` |
+| `expr.rs` | `Not found: '<label>'` | `tests/ui/unknown_label.p` |
+| `preprocess.rs` | `#endif without corresponding #if` | `tests/ui/endif_without_if.p` |
+| `preprocess.rs` | `Expected {a-z} after #` | `tests/ui/bad_directive_char.p` |
+| `preprocess.rs` | `Unknown # directive` | `tests/ui/unknown_directive.p` |
+| `preprocess.rs` | `Illegal name` (on `#define`) | `tests/ui/define_illegal_name.p` |
+| `assemble.rs` | `Label too long` | `tests/ui/label_too_long.p` |
+| `dot.rs` | `Unrecognized dot command` | `tests/ui/unrecognized_dot.p` |
+| `macro.rs` | `Expected at least N arguments on 'M'` / `Expected no more than …` | `tests/ui/macro_args.p` |
+| `macro.rs` | `Missing .endm on macro` | `tests/ui/macro_missing_endm.p` |
+| `include.rs` | `Can't open source file '<path>'` | `tests/ui/include_missing.p` |
+| `api.rs` | `Can't open source file '<input>'` (driver level) | `tests/ui/driver_missing_input.p` |
+| `assemble.rs` | `Aborting...` (25-error cap) | covered by unit tests (`diag.rs`, `assemble.rs`) |
+| — | zero-word program (exit 1, no artifacts) | `tests/ui/zero_words.p` / `tests/ui/empty.p` |
+
 ## Verification
 
 Commands run for the port as a whole, and what they returned. Updated at phase exits.
@@ -107,6 +131,11 @@ Commands run for the port as a whole, and what they returned. Updated at phase e
 | 4.4  | Oracle shift mask on Linux | Pending a Linux oracle run; see Follow-ups |
 | 4.5  | `rust-code-review` (standards + spec passes) | Approve — 0 blocking; 2 panic-safety findings fixed (`encode::term`, `argv[1..]`); API-surface notes go to Follow-ups |
 | 4.6  | `cargo audit` (0.23.0), `cargo tree -d` | Pass — 61 crates, 0 advisories, exit 0; no duplicates; licences permissive |
+| dr-1 | `cargo test --test conformance` | Pass — the gate compares artifacts + exit + file set only; a planted reworded message is green, a planted `.bin` byte is red |
+| dr-1 | Oracle harness removal | `tests/differential.rs` deleted; `PASM_ORACLE` appears only in `examples/record.rs` |
+| dr-1 | `cargo test --test property` | Pass — seeded generated programs: determinism, well-formed artifacts, exit ∈ {0,1}; byte-soup fuzzer: no panic, no hang |
+| dr-3 | `cargo test --test ui` | Pass — 15 cases; a planted reword fails the runner, `BLESS=1` re-records |
+| dr-5 | `cargo test --all-features` | Pass — sources stream through `BufReader`, artifacts write through `BufWriter` |
 | 5.1  | `.github/workflows/ci.yml` — fmt, clippy `-D warnings`, tests on macOS arm64 / Linux x86_64 / Linux arm64, MSRV 1.88, weekly audit | Written; the first run is the push that carries it |
 | 5.1  | Planted `unwrap()` + `cargo clippy -- -D warnings` | CI step is red — clippy exit 101 |
 | 5.1  | One changed byte in a recorded artifact + conformance | CI step is red — `first difference on syn_art_all_flags` |
