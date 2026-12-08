@@ -787,6 +787,7 @@ impl Assembler {
                         endianness: self.config.endianness,
                         lookup: &lookup,
                         source_name: location.file.as_str(),
+                        base_dir: ctx.base_dir.as_str(),
                         spans: &sl.term_span,
                     };
                     dot::dot_command(
@@ -1021,6 +1022,10 @@ impl Assembler {
                 for word in words {
                     self.gen_op_listed(word, terms, location, ctx.file_index);
                 }
+                true
+            }
+            DotRequest::Include { spec } => {
+                self.do_include(&spec, location);
                 true
             }
         }

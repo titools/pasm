@@ -98,9 +98,9 @@ leaves: with `-l`, an empty or partial `.lst`.
 The pasm 0.87 dialect is the native one. The TI `clpru` dialect is accepted where the two
 meet: `.set`/`.asg` equates (including register names), the declaration directives
 (`.global`, `.def`, `.ref`, `.text`, `.data`, `.sect`, `.retain`, `.retainrefs`, `.clink`,
-`.list`, `.nolist`), the `.word` data directive and the `ldi32`/`NOP` pseudo-instructions —
-enough to assemble the open-pru academy labs unmodified. clpru `.include` and `.bss` are
-not supported yet.
+`.list`, `.nolist`, `.bss`), the `.include` file inclusion, the `.word` data directive and
+the `ldi32`/`NOP` pseudo-instructions — enough to assemble the open-pru academy labs
+unmodified (labs using clpru conditional assembly `.if`/`$defined` are next).
 
 ## Compatibility
 

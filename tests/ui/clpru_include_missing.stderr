@@ -1,0 +1,8 @@
+Error: Can't open source file './consts.inc'
+   ╭─[ clpru_include_missing.p:3:1 ]
+   │
+ 1 │ .include "consts.inc"
+   │ ──────────┬──────────  
+   │           ╰──────────── Fatal Error
+───╯
+Aborting...

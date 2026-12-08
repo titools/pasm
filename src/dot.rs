@@ -33,6 +33,9 @@ pub struct DotEnv<'a> {
     pub lookup: &'a LabelLookup<'a>,
     /// The basename of the file being read — `.main` compares against it.
     pub source_name: &'a str,
+    /// The including file's base directory: quoted `.include` resolves
+    /// against it (`clpru-include-bss`).
+    pub base_dir: &'a str,
     /// Byte ranges of the terms inside the line, parallel to `terms`: value
     /// failures annotate the failing operand's token span (`lexer-rework`).
     pub spans: &'a [(u32, u32)],
@@ -162,6 +165,11 @@ pub enum DotRequest {
     EmitWords {
         /// The evaluated words, in order.
         words: Vec<u32>,
+    },
+    /// `.include "file"` / `.include <file>` → the engine's include path.
+    Include {
+        /// The parsed include specification (quoted vs angle).
+        spec: crate::include::IncludeSpec,
     },
 }
 
@@ -608,6 +616,29 @@ pub fn dot_command(
             }
             DotResult::Request(DotRequest::EmitWords { words })
         }
+        34 => {
+            // `.include "file"` / `.include <file>` — same resolution rules as
+            // `#include`; the engine runs its `LoadInclude` path.
+            if term_cnt != 2 {
+                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+            }
+            match crate::include::parse_include_operand(
+                term(terms, 1).as_bytes(),
+                env.base_dir,
+                loc,
+                pass,
+                diags,
+            ) {
+                Ok(spec) => DotResult::Request(DotRequest::Include { spec }),
+                Err(error) => fail(diags, pass, loc, error.message),
+            }
+        }
+        35 => {
+            // `.bss name, size[, alignment]` — accepted, image-neutral: pasm's
+            // model is one flat instruction image, and `.bss` reservations
+            // belong to RAM a linker places outside it.
+            DotResult::Done
+        }
         _ => {
             // `.codeword EXPR` — one word through the caller's GenOp.
             if term_cnt != 2 {
@@ -700,6 +731,7 @@ mod tests {
             endianness: Endianness::Little,
             lookup: &|_| Ok(0),
             source_name,
+            base_dir: "t.d",
             spans: &[],
         };
         let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
@@ -766,7 +798,8 @@ mod tests {
             DotRequest::MacroDefine { .. }
             | DotRequest::CodeWord { .. }
             | DotRequest::Define { .. }
-            | DotRequest::EmitWords { .. } => return DotResult::Done,
+            | DotRequest::EmitWords { .. }
+            | DotRequest::Include { .. } => return DotResult::Done,
         };
         let _ = core;
         if ok {
@@ -1138,6 +1171,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
                 source_name: "t.p",
+                base_dir: "t.p",
                 spans: &[],
             },
             &[b".macro".to_vec(), b"M".to_vec()],
@@ -1188,6 +1222,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
                 source_name: "t.p",
+                base_dir: "t.p",
                 spans: &[],
             },
             &[b".codeword".to_vec(), b"0x1234".to_vec()],
@@ -1229,6 +1264,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
                 source_name: "t.p",
+                base_dir: "t.p",
                 spans: &[],
             },
             &[b".CODEWORD".to_vec(), b"1".to_vec()],
@@ -1259,6 +1295,7 @@ mod tests {
                 endianness: Endianness::Little,
                 lookup: &|_| Err(()),
                 source_name: "t.p",
+                base_dir: "t.p",
                 spans: &[],
             },
             &[b".origin".to_vec(), b"abc".to_vec()],
@@ -1317,6 +1354,7 @@ mod clpru_tests {
             endianness: Endianness::Little,
             lookup: &|_| Ok(0),
             source_name: "t.p",
+            base_dir: "t.p",
             spans: &[],
         };
         let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
@@ -1418,5 +1456,87 @@ mod clpru_tests {
                 "Error in processing .word value".to_owned()
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod include_bss_tests {
+    use super::*;
+    use crate::diag::Location as Loc2;
+    use crate::expr::Endianness;
+
+    fn loc2() -> Loc2 {
+        Loc2 {
+            file: "t.p".to_owned(),
+            line: 1,
+        }
+    }
+
+    fn cmd(terms: &[&str], base_dir: &str) -> (DotResult, Vec<String>) {
+        let mut state = DotState::default();
+        let env = DotEnv {
+            core: 1,
+            pass: 1,
+            endianness: Endianness::Little,
+            lookup: &|_| Ok(0),
+            source_name: "t.p",
+            base_dir,
+            spans: &[],
+        };
+        let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
+        let location = loc2();
+        let mut diags = Diagnostics::new();
+        let result = dot_command(&mut state, &env, &terms, None, &location, &mut diags);
+        let messages = diags.items().iter().map(|d| d.message.clone()).collect();
+        (result, messages)
+    }
+
+    #[test]
+    fn include_quoted_builds_the_request() {
+        let (result, messages) = cmd(&[".include", "\"defs.inc\""], "n/s");
+        assert!(messages.is_empty(), "{messages:?}");
+        match result {
+            DotResult::Request(DotRequest::Include { spec }) => {
+                assert_eq!(
+                    spec,
+                    crate::include::IncludeSpec::Quoted {
+                        path: "n/s/defs.inc".to_owned()
+                    }
+                );
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn include_angle_keeps_the_bare_name() {
+        let (result, _) = cmd(&[".include", "<defs.inc>"], "");
+        match result {
+            DotResult::Request(DotRequest::Include { spec }) => {
+                assert!(spec.use_include_path());
+            }
+            other => panic!("unexpected: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn include_needs_exactly_one_operand() {
+        let (result, _) = cmd(&[".include"], "t.d");
+        assert_eq!(result, DotResult::Failed);
+        let (result, _) = cmd(&[".include", "a.p", "b.p"], "t.d");
+        assert_eq!(result, DotResult::Failed);
+    }
+
+    #[test]
+    fn bss_is_accepted_and_neutral() {
+        for argv in [
+            vec![".bss", "table,", "64"],
+            vec![".bss", "table,", "64,", "4"],
+            vec![".bss", "table"],
+        ] {
+            let (result, messages) = cmd(&argv, "t.d");
+            assert_eq!(result, DotResult::Done, "{argv:?}");
+            assert_eq!(messages, Vec::<String>::new(), "{argv:?}");
+        }
     }
 }

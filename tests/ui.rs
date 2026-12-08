@@ -61,6 +61,19 @@ fn run_case(exe: &str, case: &Path, ui_dir: &Path) -> Vec<u8> {
     let file_name = case.file_name().expect("case has a file name");
     fs::copy(case, run_dir.path().join(file_name))
         .unwrap_or_else(|e| panic!("copy {}: {e}", case.display()));
+    // The case's data directory (`<case>.d/`, e.g. `.inc` includes) is staged
+    // under its own names; `.args`/`.stderr` stay out of the run directory.
+    let data_dir = case.with_extension("d");
+    if data_dir.is_dir() {
+        for entry in
+            fs::read_dir(&data_dir).unwrap_or_else(|e| panic!("read {}: {e}", data_dir.display()))
+        {
+            let from = entry.expect("data entry").path();
+            let name = from.file_name().expect("data name").to_owned();
+            fs::copy(&from, run_dir.path().join(&name))
+                .unwrap_or_else(|e| panic!("copy {}: {e}", from.display()));
+        }
+    }
 
     let args_path = case.with_extension("args");
     let mut args: Vec<String> = if args_path.exists() {
