@@ -14,9 +14,12 @@ V0–V3 and is a single crate with two targets:
 - **Binary** — the `pasm` CLI, a drop-in replacement for the TI binary: same flags, same input
   language, same output artifacts.
 
-The bar is exact compatibility, not "close enough": for every corpus entry, stdout, stderr,
-the exit code and every artifact MUST be byte-identical to what pasm 0.87 produces, except
-where TI's documentation says otherwise. The definition of done is
+The bar is exact compatibility, not "close enough": for every corpus entry, every artifact,
+the exit code, the file set and the pinned console lines (banner, `Pass N :` summary,
+writing line) MUST be byte-identical to what pasm 0.87 produces, except where TI's
+documentation says otherwise. Console **diagnostic text** is no longer gated byte-for-byte —
+the owner relaxed it on 2026-12-08 (see the contract's change log); the follow-up work is
+planned in the `diagnostics-rework` change. The definition of done is
 [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md).
 
 The motivating consumer is the PB2 scan-engine firmware, which is assembled with the original
@@ -24,13 +27,16 @@ pasm 0.87 binary today.
 
 ## Current status
 
-Implementation is complete and the change is archived.
+Implementation is complete and the first change is archived.
 
+- The active change is
+  [`diagnostics-rework`](openspec/changes/diagnostics-rework/) — drafted, validated, not
+  implemented: rustc-style diagnostics (`ariadne` spans, single format), console gating
+  reduced to artifacts/exit/file set, oracle harnesses removed, style sweeps, lazy IO.
 - All 39 tasks in
   [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md) are done; the
-  99-entry recorded corpus passes byte for byte through the binary, the side-by-side harness
-  (99 inputs, 0 differences) and the seeded property harness are green, and
-  `cargo test` passes with no TI toolchain installed.
+  99-entry recorded corpus passes byte for byte through the binary (artifacts, exit codes,
+  file sets), and `cargo test` passes with no TI toolchain installed.
 - `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
 - The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
   [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
@@ -63,7 +69,7 @@ Implementation is complete and the change is archived.
 │           └── pasm-compat/spec.md
 ├── Cargo.toml                        # the pasm package: lib + bin, 0.1.0
 ├── src/                              # lib.rs, main.rs (thin wrapper)
-├── tests/                            # conformance, differential, property, library
+├── tests/                            # conformance, property, library, ui
 ├── AGENTS.md
 ├── PORTING.md                        # correspondence, quirks, verification
 ├── LICENSE                           # MIT
@@ -81,7 +87,7 @@ Implementation is complete and the change is archived.
 | Preprocessor, labels, dot commands, expressions, macros, operand syntax                   | [`source-language/spec.md`](openspec/specs/pru-assembler/source-language/spec.md)                      |
 | Core versions V0–V3, instruction and operand encoding                                     | [`isa-encoding/spec.md`](openspec/specs/pru-assembler/isa-encoding/spec.md)                            |
 | `.bin`, `.img`, `_bin.h`, `.bi`, listings, `.dbg` formats                                 | [`output-artifacts/spec.md`](openspec/specs/pru-assembler/output-artifacts/spec.md)                    |
-| Golden corpus, differential harness, triage rules                                         | [`pasm-compat/spec.md`](openspec/specs/pru-assembler/pasm-compat/spec.md)                              |
+| Golden corpus, harness gating, triage rules                                               | [`pasm-compat/spec.md`](openspec/specs/pru-assembler/pasm-compat/spec.md)                              |
 | What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md)                                 |
 | How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/porting-notes/), then the upstream C source             |
 | Where the oracle contradicts TI's documentation                                           | [`AUDIT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/AUDIT.md) — divergence and to-resolve tables                  |
@@ -99,15 +105,12 @@ The work follows the `port-to-rust` skill (installed globally, with `port-from-c
   owner, in one place, with a dated change-log line.
 - **A port changes no behaviour — with one exception.** Where the C implementation
   contradicts TI's ISA documentation, the documentation wins: the error is not ported. Every
-  such divergence is a dated row in the contract's divergence table with a citation. If it is
-  unclear which side is wrong, port the oracle's behaviour and record the case; never decide
-  alone. Any other improvement goes to the follow-up list in `PORTING.md`, never into the same
-  commit.
-- **When the two implementations disagree, an agent fixes the port, applies a documented
-  divergence, or asks the contract's owner.** It never decides on its own that the oracle has a
-  bug outside the documentation rule, and never quarantines an input without a contract row.
-- **Expected values come from running the oracle**, never from reading its code. Every new
-  test is seen failing before it is accepted.
+  such divergence is a dated row in the contract's divergence table with a citation. Any
+  other improvement goes to the follow-up list in `PORTING.md`, never into the same commit.
+  Since the owner's 2026-12-08 decisions, this discipline applies to **flags and output
+  artifacts only**: console output is pasm's own (see Compatibility).
+- **Expected artifact expectations come from running the oracle** (`examples/record.rs`),
+  never from reading its code. Every new test is seen failing before it is accepted.
 - **Parity is about behaviour, not structure.** A Rust module that mirrors a C file one-to-one
   is a warning sign; port the behaviour and let Rust's types carry it.
 - Every difference report states its denominator: inputs compared, differences found, checks
@@ -177,6 +180,7 @@ recorded here, never in a second file.
 | Async runtime | none               | an assembler is batch and single-threaded         |
 | `no_std`      | no — std is linked | `src/lib.rs`                                      |
 | Unsafe policy | forbidden          | `#![forbid(unsafe_code)]` in `src/lib.rs`         |
+| Numeric casts | `as` on primitives | owner decision, 2026-12-08; see Lint and format   |
 
 The three MSRV places must agree: `rust-version`, `msrv` in `clippy.toml`, and the toolchain
 pin. MSRV 1.88 is verified, not only declared: `cargo +1.88.0 build` passes. `--all-features` is
@@ -195,12 +199,18 @@ module, whose output is the contract. No `#![deny(warnings)]` in source: fix the
 suppress narrowly, with a reason. Because `unwrap` and `expect` are denied, they appear in
 test code only; production code returns `Result` or a structured `Diagnostics`.
 
+**Numeric casts.** Owner decision (2026-12-08): primitive conversions use `as`
+(`u32 as u16`, `byte as char`), never `from`/`try_from`/`Into` on primitive pairs; silent
+narrowing is accepted. `as_conversions`, `cast_possible_truncation`, `cast_sign_loss` and
+`cast_possible_wrap` are allowed in `[lints.clippy]`. `From`/`Into`/`TryFrom` remain the
+tools for non-primitive conversions (domain types, strings).
+
 **Shape.** The library never prints: debug output goes through `tracing` events, and only the
 binary installs a subscriber (`-z`). Raw bytes are handled with `[u8; N]`, `Vec<u8>` and
 wrapping arithmetic, never pointer casts.
 
 **Skills.** Work with the `rewrite-rs/skills` set: `port-to-rust` runs first and stays running,
-`port-from-c` maps the constructs, `rust-testing` builds the differential harness,
+`port-from-c` maps the constructs, `rust-testing` owns the test design,
 `rust-observability` governs the `tracing` events, `rust-code-review` runs before merge. Run
 `rust-skills-map` when unsure which skill owns a decision.
 
@@ -210,13 +220,15 @@ These come from the spec deltas and `design.md`. They are requirements, not pref
 
 ### Compatibility
 
-- For every corpus entry, stdout, stderr, the exit code and every artifact (`.bin`, `.bib`,
-  `.img`, `_bin.h`, `.bi`, `.lst`, `.txt`, `.dbg`) MUST be byte-identical to the oracle's
+- For every corpus entry, every artifact (`.bin`, `.bib`, `.img`, `_bin.h`, `.bi`, `.lst`,
+  `.txt`, `.dbg`), the exit code and the set of created files MUST be byte-identical to the
   recorded expectation, except for the acceptable differences and documented divergences in
-  `PARITY-CONTRACT.md`. The only normalizations are the program name in the usage line and
-  the banner block.
-- Diagnostic wording MUST match exactly, with the same `basename:line:` locations, the same
-  blank-line framing, and the same stream (stdout or stderr).
+  `PARITY-CONTRACT.md`. Console output — banner, summary, diagnostics — is owned by pasm and
+  is not compared (owner decisions of 2026-12-08; `diagnostics-rework` implements the
+  gating).
+- Diagnostic **streams** stay as they are: errors, warnings and fatal errors on stderr,
+  notes on stdout, the same stop-on-abort behaviour. Message wording and rendering are
+  rustc-style and fully owned by pasm (no oracle catalogue); every message needs a UI test.
 - Listings are compared byte-for-byte; column layout and header text do not differ.
 - Output MUST be deterministic: the same input, flags and assembler version give byte-identical
   results across runs and across macOS arm64, Linux x86_64 and Linux aarch64.
@@ -247,12 +259,18 @@ Where pasm 0.87 is quirky, the quirk is the spec — unless TI documents otherwi
 ### Conformance suite
 
 - The recorded corpus runs under plain `cargo test` and passes with no TI toolchain installed.
-  Expectations are committed, never generated on CI. The side-by-side harness reports when the
-  oracle is missing instead of failing or passing silently.
+  Expectations are committed, never generated on CI.
+- The harness gates artifacts, the exit code and the created-file set — nothing else.
+  There is no side-by-side oracle harness and no console comparison: pasm owns its console
+  output (owner decisions of 2026-12-08; the oracle is invoked only by
+  `examples/record.rs` to record artifact expectations).
 - The suite must fail when one instruction encodes a wrong word. Never weaken the runner, add
   an undocumented normalization, or exclude an input to get a green build.
 - Changing the corpus, an expectation, or the contract is a spec-level change: it needs an
   OpenSpec change that records the regeneration steps.
+- Diagnostics are covered rustc-style: `tests/ui/` holds one source file per diagnostic with
+  the exact expected output checked in; a reworded message that outlives its UI file is a
+  failing test.
 
 ### Scope
 
@@ -346,10 +364,11 @@ pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=va
 This is a dedicated repository for the `pasm` assembler: one crate, no workspace. The crate
 lives here at the repository root (`Cargo.toml`, `src/`), with the binary as its second target.
 The conformance suite is integration tests, not a separate crate: `tests/conformance/` replays
-the recorded corpus through the binary, `tests/differential.rs` runs side-by-side and property
-comparisons, the corpus lives under `tests/fixtures/corpus/`, and `examples/record.rs` records
-expectations from the oracle. Nothing in this repository is built from, or depends on, another
-workspace.
+the recorded corpus through the binary (artifacts, exit codes, file sets), `tests/property.rs`
+checks generated-program invariants, `tests/ui/` holds one source per diagnostic with its
+expected output, the corpus lives under `tests/fixtures/corpus/`, and `examples/record.rs`
+records artifact expectations from the oracle. Nothing in this repository is built from, or
+depends on, another workspace.
 
 The specs do mention a few things that live elsewhere. They are references, not missing files:
 
@@ -363,6 +382,23 @@ Third-party crates are infrastructure only, at their latest stable versions. The
 with versions and rationale, is in
 [`dependencies.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md).
 
+## Roadmap
+
+Planned after `diagnostics-rework`, each as its own OpenSpec change (see `README.md` for the
+user-facing view):
+
+| Change | What | Notes |
+| ------ | ---- | ----- |
+| `elf-output` | Write ELF objects (`EM_TI_PRU`) alongside the existing artifacts | New capability; verify the machine number against the ELF registry before implementing (believed 164, not 144); `object` crate or a ~150-line hand-rolled writer, decided in the change |
+| `lexer-rework` | Replace the byte scanners with a `logos` token stream and token-granular spans | Candidate, only after diagnostics land; acceptance of valid programs is pinned by the corpus, malformed-input diagnostics may shift |
+| `clpru-dialect` | Accept the TI `clpru` assembly dialect (directives, syntax per the PRU Assembly Language Tools User's Guide) | New capability behind the existing sources; the pasm dialect stays the default; scope decided in the change |
+| `academy-corpus` | Vendor the open-pru academy sample programs into `tests/fixtures/academy/` as extra corpus entries | Check the samples' licence before copying; expectations recorded from our own binary (determinism gate) plus, where both exist, the oracle's artifacts |
+| — | `lasso` (name interning) | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing |
+| — | Lazy IO | Part of `diagnostics-rework`: stream source reads and artifact writes instead of buffering whole files |
+
+`proptest` stays: extend the generators whenever behaviour changes (the byte-soup fuzzer is
+part of `diagnostics-rework`).
+
 ## Open questions
 
 None. The owner's decisions of 2026-12-07 are recorded in `PARITY-CONTRACT.md`. Cases where the
@@ -375,9 +411,22 @@ contract under "To resolve" as the audit (task 1.5) finds them.
   (`openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md`).
 - One crate, two targets. All logic lives in the library; keep `src/main.rs` a thin wrapper
   over the library API.
-- Diagnostics are structured internally — `Diagnostic { file, line, kind, message }` — and
-  rendered in pasm 0.87 format only at the CLI edge.
+- Diagnostics are structured internally and rendered rustc-style only at the CLI edge.
 - Encodings are pinned by unit tests with exact expected `u32` words recorded from the oracle.
+- **Imports.** Types (structs, enums, traits) are imported by name; functions are called
+  through their module — `use std::env;` then `env::var(..)`, `use crate::dot;` then
+  `dot::dot_command(..)`. Traits needed only for their methods are imported as
+  `use std::fmt::Write as _;`. Import groups run std → external crates → `crate`/`super`,
+  separated by one blank line; the same order applies in test modules (global to local).
+- **No redundant annotations.** Do not write type annotations the compiler infers (`let x =
+  Vec::new();` followed by a push needs none). Annotate public signatures, and the spots
+  where inference fails or the annotation carries meaning.
+- **No magic numbers.** A number with domain meaning gets a named, documented constant
+  (`const ERROR_CAP: u32 = 25;`), not an inline literal; loop bounds over indices are fine
+  inline.
+- **Tests mirror rustc.** Diagnostics are pinned by UI tests — `tests/ui/<case>.p` with the
+  exact expected output checked in next to it; artifacts by golden files; parametrized cases
+  use `rstest` `#[case]` where it beats a hand-written loop.
 - English only.
 - Code comments are in English, as brief as possible, and only where genuinely necessary —
   to explain what the code cannot say itself (a pasm 0.87 quirk being ported, a constraint, a

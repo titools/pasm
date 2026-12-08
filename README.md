@@ -6,9 +6,9 @@ embeddable library.
 
 > **Status: released 0.1.0.** The two passes, the full pasm 0.87 source language, the ISA V0–V3
 > encodings, the CLI and all eight output writers are ported, and the recorded 99-entry golden
-> corpus passes byte for byte. The crate is published on
-> [crates.io](https://crates.io/crates/pasm) and documented on
-> [docs.rs](https://docs.rs/pasm).
+> corpus passes byte for byte (artifacts, exit codes, file sets, summary lines). The crate is
+> published on [crates.io](https://crates.io/crates/pasm) and documented on
+> [docs.rs](https://docs.rs/pasm). Diagnostics are being reworked for 0.2 — see [Roadmap](#roadmap).
 
 ## Why
 
@@ -112,7 +112,28 @@ println!("{} word(s)", assembly.word_count);
 never prints. See `pasm::Options` for flags, core versions and include directories. MSRV is
 Rust 1.88 (edition 2024).
 
-## Development
+## Roadmap
+
+Compatibility stays strict where it matters: artifacts, exit codes and the created-file set
+remain byte-exact against pasm 0.87, and the golden corpus keeps gating every instruction
+word. The CLI is a drop-in replacement: same flags, same input language. Everything else —
+console text and rendering — is pasm's own (owner decisions of 2026-12-08): the oracle
+harnesses are gone, and diagnostics become rustc-style.
+
+| Next                          | What                                                                                                                                                | Why                                                                                                                                                      |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `diagnostics-rework` (active) | rustc-style diagnostics — source line, caret span, notes, colors on a terminal; oracle side-by-side harnesses removed; streaming I/O                | The oracle's bare `file:line: Error: text` cannot show which operand failed; spans and context cut debugging time                                        |
+| `elf-output`                  | Emit ELF objects (`EM_TI_PRU`) next to the classic artifacts                                                                                        | Lets PRU firmware link with the GNU toolchain instead of raw `.bin` + custom loaders; machine number verified against the ELF registry during the change |
+| `clpru-dialect`               | Accept the TI `clpru` assembly dialect (PRU Assembly Language Tools User's Guide) alongside the pasm dialect                                          | Assembly written for TI's toolchain assembles without hand-edits                                                                            |
+| `academy-corpus`              | Vendor the open-pru academy sample programs as extra corpus entries                                                                                  | Wider real-world coverage of the assembler, checked into the repo                                                                             |
+| `lexer-rework` (candidate)    | Replace the hand-rolled byte scanners with a `logos` token stream; token-granular spans                                                             | Big cleanup of the operand parsers and much sharper errors on malformed input; highest-risk change, scheduled last                                       |
+
+Considered and rejected: `lasso` (name interning) — names are materialized into every
+message and rewritten into source text by struct parameter processing, so interning buys
+nothing at this scale.
+
+See [`AGENTS.md`](AGENTS.md) for the contributor and agent guide, including the project's
+hard constraints and the location of the reference implementation.
 
 The project is developed spec-first with [OpenSpec](https://github.com/Fission-AI/OpenSpec).
 
@@ -130,12 +151,12 @@ The behavior is specified under
 parity contract and the porting notes live in the archived change
 [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/):
 
-| Document                                                                                                | Content                                      |
-| ------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| [`proposal.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/proposal.md)                     | why the project exists, what changes, impact |
-| [`design.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/design.md)                         | goals, decisions, risks, migration plan      |
-| [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md)                           | implementation checklist, all done           |
-| [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md)        | the definition of done                       |
+| Document                                                                                          | Content                                      |
+| ------------------------------------------------------------------------------------------------- | -------------------------------------------- |
+| [`proposal.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/proposal.md)               | why the project exists, what changes, impact |
+| [`design.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/design.md)                   | goals, decisions, risks, migration plan      |
+| [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md)                     | implementation checklist, all done           |
+| [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md) | the definition of done                       |
 
 The spec is split into five capabilities:
 
@@ -145,10 +166,7 @@ The spec is split into five capabilities:
 | [`source-language`](openspec/specs/pru-assembler/source-language/spec.md)   | preprocessing, labels, dot commands, expressions, macros, operand syntax                   |
 | [`isa-encoding`](openspec/specs/pru-assembler/isa-encoding/spec.md)         | core versions V0–V3, instruction encodings, register / constant-table / bit-field operands |
 | [`output-artifacts`](openspec/specs/pru-assembler/output-artifacts/spec.md) | `.bin`, `.img`, C-array header, FreeBasic array, listings, pView debug file                |
-| [`pasm-compat`](openspec/specs/pru-assembler/pasm-compat/spec.md)           | golden corpus, byte-identical binaries, diagnostic parity                                  |
-
-See [AGENTS.md](AGENTS.md) for the contributor and agent guide, including the project's hard
-constraints and the location of the reference implementation.
+| [`pasm-compat`](openspec/specs/pru-assembler/pasm-compat/spec.md)           | golden corpus, byte-identical artifacts and pinned console lines                           |
 
 ## License
 

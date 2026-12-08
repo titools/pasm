@@ -178,3 +178,15 @@ Apart from the rows of "Documentation over the oracle", anything that would make
 - 2026-12-07 — Task 1.5 audit: D1 recorded as a divergence; D2–D7 and T1–T7 recorded as to
   resolve; four guide example errors confirmed as documentation bugs. Source:
   [`AUDIT.md`](AUDIT.md).
+- 2026-12-08 — Owner's decision: console **diagnostic text** is no longer compared
+  byte-for-byte against the oracle. Still pinned byte-for-byte: every artifact, the exit
+  code, the set of created files, the banner (normalized), the `Pass N : E Error(s),
+  W Warning(s)` summary line, the `Writing Code Image` line, and the CLI grammar. Message
+  wording and rendering become owned by pasm; the oracle's wording stays the meaning
+  catalogue. The harness compares the pinned projection; the work is planned in the
+  `diagnostics-rework` change (`openspec/changes/diagnostics-rework/`).
+- 2026-12-08 — Owner's decision, second step: the oracle side-by-side harnesses are removed.
+  The gate is the recorded corpus (artifacts, exit code, created-file set); the property
+  harness runs without an oracle; `examples/record.rs` stays as the artifact-expectation
+  source. Console output — banner, summary, diagnostics — is owned by pasm and is not
+  compared. Implementation: `diagnostics-rework`.
