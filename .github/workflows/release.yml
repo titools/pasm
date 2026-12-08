@@ -1,17 +1,11 @@
 name: release
 
-# A v* tag push (or a manual run) builds the CLI for the main platforms and
-# attaches the archives to the GitHub release named after the tag.
+# A v* tag push builds the CLI for the main platforms and attaches the
+# archives to the GitHub release named after the tag.
 on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
-    inputs:
-      tag:
-        description: "Existing tag to release (e.g. v0.4.0)"
-        required: true
-        type: string
 
 permissions:
   contents: write
@@ -36,8 +30,7 @@ jobs:
       run:
         shell: bash
     env:
-      # The tag to release: the pushed tag, or the manual input.
-      TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+      TAG: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v7
 
