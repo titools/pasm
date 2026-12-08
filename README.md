@@ -4,11 +4,10 @@ A Rust reimplementation of **TI pasm 0.87**, the assembler for the PRU (Programm
 Unit) subsystem of TI Sitara processors — shipped as a drop-in command-line tool and as an
 embeddable library.
 
-> **Status: specified, implementation not started.** The design, behavior and acceptance
-> criteria are fully defined in the OpenSpec change
-> [`rust-pru-assembler`](openspec/changes/rust-pru-assembler/). The crate on crates.io is a
-> `0.0.0` placeholder that reserves the name; the assembler itself does not exist yet.
-> Everything below describes the target behavior.
+> **Status: implemented.** The two passes, the full pasm 0.87 source language, the ISA V0–V3
+> encodings, the CLI and all eight output writers are ported, and the recorded 99-entry
+> golden corpus passes byte for byte. The crate on crates.io is still the `0.0.0`
+> placeholder that reserves the name; the first release will be `0.1.0`.
 
 ## Why
 
@@ -39,7 +38,7 @@ original binary.
 - pView GUI compatibility beyond the `.dbg` byte format
 - Interactive or incremental assembly
 
-## Usage (target CLI)
+## Usage
 
 ```text
 pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=value]] [-Cname] InFile [OutFileBase]
@@ -49,6 +48,8 @@ pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=va
 pasm -V3 -b program.p out     # writes out.bin
 pasm -V3 -b program.p         # writes program.bin
 ```
+
+(or `cargo install pasm` once published).
 
 | Flag | Artifact       | Content                                                    |
 | ---- | -------------- | ---------------------------------------------------------- |
@@ -91,6 +92,25 @@ well. Where pasm 0.87 contradicts TI's documentation, `pasm` follows the documen
 every such divergence is recorded in the
 [parity contract](openspec/changes/rust-pru-assembler/PARITY-CONTRACT.md).
 
+### Library
+
+The same assembler is available in process, so a `build.rs` needs no subprocess:
+
+```rust,no_run
+let options = pasm::Options {
+    output_base: Some(std::path::PathBuf::from(
+        std::env::var("OUT_DIR").expect("OUT_DIR"),
+    ).join("firmware")),
+    ..pasm::Options::new("firmware.p")
+};
+let assembly = pasm::assemble(&options).expect("assemble");
+println!("{} word(s)", assembly.word_count);
+```
+
+`assemble` writes the files and returns their paths, the word count and the diagnostics; it
+never prints. See `pasm::Options` for flags, core versions and include directories. MSRV is
+Rust 1.88 (edition 2024).
+
 ## Development
 
 The project is developed spec-first with [OpenSpec](https://github.com/Fission-AI/OpenSpec).
@@ -99,8 +119,10 @@ The project is developed spec-first with [OpenSpec](https://github.com/Fission-A
 openspec list                                   # active changes
 openspec status --change rust-pru-assembler     # artifact and task progress
 openspec validate rust-pru-assembler --strict   # validate the change
-cargo build                                     # once the crate exists
+cargo build
 cargo test                                      # unit tests + conformance suite
+cargo clippy --all-targets
+cargo fmt --check
 ```
 
 The specification lives under

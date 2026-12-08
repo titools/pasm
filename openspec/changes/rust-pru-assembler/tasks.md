@@ -149,7 +149,7 @@ NOT`, burst, `XIN` family (`cnt − 1`), `LFC`/`STC`, jumps (absolute) and quick
       failed run, and `-z` installing the `tracing` subscriber on stdout; verify the complete
       recorded corpus passes through the binary, including the usage block byte-for-byte, and
       that a `-z` run leaves the artifacts unchanged
-- [ ] 3.16 Verify phase 3 exit: the full recorded corpus is green through the binary; fill the
+- [x] 3.16 Verify phase 3 exit: the full recorded corpus is green through the binary; fill the
       item-correspondence table in `PORTING.md` and list every C item deliberately not ported
 
 ## 4. Run both
