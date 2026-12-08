@@ -1,2 +1,2 @@
-Fatal Error: Can't open source file 'missing.p'
+error: Can't open source file 'missing.p'
 

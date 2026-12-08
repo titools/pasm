@@ -1,7 +1,6 @@
-Error: Operand 3 immediate value out of range (0-31)
-   ╭─[ imm_range.p:2:1 ]
-   │
- 1 │ lsl r3, r3, 32
-   │ ─┬─  
-   │  ╰─── Error
-───╯
+error: Operand 3 immediate value out of range (0-31)
+  --> imm_range.p:2:1
+   |
+ 2 | lsl r3, r3, 32
+   | ^^^ error
+

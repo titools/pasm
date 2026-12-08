@@ -1,7 +1,6 @@
-Error: Syntax error in Cmd/Opcode
-   ╭─[ set_duplicate.p:3:1 ]
-   │
- 1 │ x .set 2
-   │ ────┬───  
-   │     ╰───── Error
-───╯
+error: Syntax error in Cmd/Opcode
+  --> set_duplicate.p:3:1
+   |
+ 3 | x .set 2
+   | ^^^^^^^^ error
+

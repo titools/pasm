@@ -1,7 +1,6 @@
-Error: Label too long
-   ╭─[ label_too_long.p:2:1 ]
-   │
- 1 │ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
-   │ ────────────────────────────────────┬────────────────────────────────────  
-   │                                     ╰────────────────────────────────────── Error
-───╯
+error: Label too long
+  --> label_too_long.p:2:1
+   |
+ 2 | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ error
+

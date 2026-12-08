@@ -1,7 +1,6 @@
-Error: Unrecognized dot command
-   ╭─[ unrecognized_dot.p:2:1 ]
-   │
- 1 │ .org 4
-   │ ───┬──  
-   │    ╰──── Error
-───╯
+error: Unrecognized dot command
+  --> unrecognized_dot.p:2:1
+   |
+ 2 | .org 4
+   | ^^^^^^ error
+

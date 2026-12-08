@@ -1,13 +1,13 @@
 //! The rustc-style diagnostic renderer — the CLI edge of `diagnostics-rework`.
 //!
-//! One format: the level and message, a `-->` line naming `basename:line`,
-//! the source line, and a caret span over the trimmed line, with colors only
-//! when the sink is a terminal. Driver-level diagnostics render without a
-//! snippet. Rendering never touches artifacts, counters, or exit codes.
+//! One format, hand-rolled to rustc's layout: the level and message, a `-->`
+//! line naming `basename:line:col`, the gutter, the source line, and a caret
+//! span over the trimmed line with the level word as the inline label, with
+//! colors only when the sink is a terminal. Driver-level diagnostics render
+//! without a snippet. Rendering never touches artifacts, counters, or exit
+//! codes.
 
 #![forbid(unsafe_code)]
-
-use ariadne::{Color, Config, Label, Report, ReportKind, Source};
 
 use crate::diag::{Diagnostic, Diagnostics, Level};
 
@@ -24,9 +24,9 @@ pub enum Colors {
     Off,
 }
 
-/// Renders `diagnostics` for `pass` in the rustc-style format into two sinks:
-/// stdout bytes (notes) and stderr bytes (everything else). `color` controls
-/// ANSI escapes; pass it `io::stderr().is_terminal()`.
+/// Renders `diagnostics` for `pass` into two sinks: stdout bytes (notes) and
+/// stderr bytes (everything else). `color` controls ANSI escapes; pass it
+/// `io::stderr().is_terminal()`.
 pub fn render_for_pass(
     diagnostics: &Diagnostics,
     pass: u8,
@@ -73,85 +73,114 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
 
     // Driver-level: level + message, then a blank line — no snippet.
     let Some((location, line)) = item.location.as_ref().zip(snippet) else {
-        return format!("{}: {}\n\n", plain_kind(item.level), item.message).into_bytes();
+        let kind = if colors == Colors::On {
+            format!(
+                "{}{}{}",
+                ansi_color(item.level),
+                plain_kind(item.level),
+                "\x1b[0m"
+            )
+        } else {
+            plain_kind(item.level).to_owned()
+        };
+        return format!("{kind}: {}\n\n", item.message).into_bytes();
     };
 
     // One-line source: the trimmed logical line. The span is the diagnostic's
     // token range (byte offsets in the raw line) mapped into the trimmed
-    // snippet as char offsets; without one it covers the whole line. The id
-    // doubles as the `-->` label (`basename:line`).
+    // snippet as char offsets; without one it covers the whole line.
     let text = String::from_utf8_lossy(line);
-    let trimmed = text.trim_start();
-    let source_text = trimmed.trim_end().to_owned();
+    let trimmed_chars = text.len() - text.trim_start().len();
+    let source_text = text.trim().to_owned();
     let char_at = |byte: usize| text[..byte.min(text.len())].chars().count();
     let (span_start, span_end) = item.span.map_or_else(
         || (0, source_text.chars().count()),
-        |(s, e)| (char_at(s as usize), char_at(e as usize)),
-    );
-    let span = span_start..span_end.max(span_start);
-    let id = location.file.clone();
-
-    let kind = report_kind(item.level);
-    let report = Report::build(kind, (id.clone(), span.clone()))
-        .with_message(item.message.clone())
-        .with_config(Config::default().with_color(colors == Colors::On))
-        .with_label(
-            Label::new((id.clone(), span))
-                .with_message(plain_kind(item.level))
-                .with_color(label_color(item.level, colors).unwrap_or(Color::Fixed(245))),
-        )
-        .finish();
-
-    // The snippet is one physical line, so the row inside it is always 1:
-    // `display_line_offset` makes ariadne print the file's real line instead.
-    let source = Source::from(source_text)
-        .with_display_line_offset((location.line as usize).saturating_sub(1));
-    let mut out = Vec::new();
-    if report.write((id, &source), &mut out).is_err() {
-        // The renderer must never take the tool down: fall back to the plain
-        // one-line form, which is still exact about location and level.
-        out.extend_from_slice(
-            format!(
-                "{}:{}: {}: {}\n\n",
-                location.file,
-                location.line,
-                plain_kind(item.level),
-                item.message
+        |(s, e)| {
+            (
+                char_at(s as usize).saturating_sub(trimmed_chars),
+                char_at(e as usize).saturating_sub(trimmed_chars),
             )
-            .as_bytes(),
-        );
-    }
+        },
+    );
+    let span_start = span_start.min(source_text.chars().count());
+    let span_end = span_end.clamp(span_start, source_text.chars().count());
+
+    let mut out = Vec::new();
+    let kind = if colors == Colors::On {
+        format!(
+            "{}{}{}",
+            ansi_color(item.level),
+            plain_kind(item.level),
+            "\x1b[0m"
+        )
+    } else {
+        plain_kind(item.level).to_owned()
+    };
+    out.extend_from_slice(format!("{kind}: {}\n", item.message).as_bytes());
+
+    // The gutter width follows the line number; every block line aligns.
+    let width = location.line.to_string().len();
+    let margin_bar = format!("{:>width$} |", "", width = width + 1);
+    let arrow = format!(
+        "{:>width$}--> {}:{}:{}",
+        "",
+        location.file,
+        location.line,
+        span_start + 1,
+        width = width + 1
+    );
+
+    let (arrow, margin_bar) = if colors == Colors::On {
+        (
+            format!("{}{}{}", "\x1b[1;34m", arrow, "\x1b[0m"),
+            format!("{}{}{}", "\x1b[1;34m", margin_bar, "\x1b[0m"),
+        )
+    } else {
+        (arrow, margin_bar)
+    };
+
+    out.extend_from_slice(format!("{arrow}\n{margin_bar}\n").as_bytes());
+    out.extend_from_slice(
+        format!(
+            " {:>width$} | {source_text}\n",
+            location.line,
+            width = width
+        )
+        .as_bytes(),
+    );
+
+    // The underline: carets over the span, the level word as the inline label.
+    let carets = "^".repeat((span_end - span_start).max(1));
+    let label = plain_kind(item.level);
+    let pad = " ".repeat(span_start);
+    let (carets, label) = if colors == Colors::On {
+        let color = ansi_color(item.level);
+        (
+            format!("{}{carets}{}", color, "\x1b[0m"),
+            format!("{}{label}{}", "\x1b[1m", "\x1b[0m"),
+        )
+    } else {
+        (carets, label.to_owned())
+    };
+    out.extend_from_slice(format!("{margin_bar} {pad}{carets} {label}\n").as_bytes());
+    out.push(b'\n');
     out
 }
 
-/// The plain-text kind prefix for the fallback and driver-level forms.
+/// The plain-text kind word, as the header prefix and the inline label.
 fn plain_kind(level: Level) -> &'static str {
     match level {
-        Level::Info => "Note",
-        Level::Warn1 | Level::Warn2 => "Warning",
-        Level::Error => "Error",
-        Level::Fatal => "Fatal Error",
-        Level::Abort => "",
+        Level::Info => "note",
+        Level::Warn1 | Level::Warn2 => "warning",
+        Level::Error | Level::Fatal | Level::Abort => "error",
     }
 }
 
-/// The ariadne report kind for a level.
-fn report_kind(level: Level) -> ReportKind<'static> {
+/// The ANSI color for a level's carets: rustc's error/warning/note scheme.
+fn ansi_color(level: Level) -> &'static str {
     match level {
-        Level::Info => ReportKind::Custom("Note", Color::Blue),
-        Level::Warn1 | Level::Warn2 => ReportKind::Warning,
-        Level::Error | Level::Fatal | Level::Abort => ReportKind::Error,
-    }
-}
-
-/// The label color for a level, or no color when colors are off.
-fn label_color(level: Level, colors: Colors) -> Option<Color> {
-    if colors == Colors::Off {
-        return None;
-    }
-    match level {
-        Level::Info => Some(Color::Blue),
-        Level::Warn1 | Level::Warn2 => Some(Color::Yellow),
-        Level::Error | Level::Fatal | Level::Abort => Some(Color::Red),
+        Level::Info => "\x1b[1;34m",
+        Level::Warn1 | Level::Warn2 => "\x1b[1;33m",
+        Level::Error | Level::Fatal | Level::Abort => "\x1b[1;31m",
     }
 }
