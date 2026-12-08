@@ -11,8 +11,7 @@ use std::fs::{self, File};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use crate::artifacts;
-use crate::artifacts::ArtifactRequest;
+use crate::artifacts::{self, ArtifactRequest};
 use crate::assemble::{Assembler, EngineConfig};
 use crate::diag::{Diagnostic, Diagnostics, Level};
 use crate::expr::Endianness;

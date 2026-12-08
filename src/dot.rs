@@ -15,9 +15,7 @@
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
-use crate::isa;
-use crate::isa::DOT_CMDS;
-use crate::isa::Field;
+use crate::isa::{self, DOT_CMDS, Field};
 
 /// The per-command environment: the globals `DotCommand` reads.
 #[expect(

@@ -13,9 +13,7 @@
 #![forbid(unsafe_code)]
 
 use crate::diag::{Diagnostics, Level, Location};
-use crate::srcline;
-use crate::srcline::SRC_FLG_DOTCMD1;
-use crate::srcline::SRC_FLG_LABEL;
+use crate::srcline::{self, SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
 use crate::structs::NameFlags;
 
 /// `MACRO_NAME_LEN` = `TOKEN_MAX_LEN` (`pasmmacro.c` 72, `pasm.h` 65).

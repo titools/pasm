@@ -15,17 +15,14 @@
 use std::fs;
 
 use crate::diag::{Diagnostics, Level, Location};
-use crate::dot;
-use crate::dot::{DotEnv, DotRequest, DotResult, DotState};
-use crate::encode;
-use crate::encode::OpEnv;
+use crate::dot::{self, DotEnv, DotRequest, DotResult, DotState};
+use crate::encode::{self, OpEnv};
 use crate::expr::Endianness;
 use crate::include::{IncludeSpec, SourceFile};
 use crate::r#macro::{BodyOutcome, Macros};
 use crate::preprocess::{Directive, Preprocessor};
 use crate::source::{GetLine, RAW_SOURCE_MAX, SourceReader};
-use crate::srcline;
-use crate::srcline::{SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
+use crate::srcline::{self, SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
 use crate::structs::{NameFlags, Structs};
 
 /// `MAX_SOURCE_LINE` (`pasm.c` 758).

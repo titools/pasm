@@ -78,21 +78,21 @@ Implementation is complete and the first change is archived.
 
 ## Where the truth lives
 
-| Need to know                                                                              | Read                                                                                                           |
-| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| Why the project exists, what is in scope                                                  | [`proposal.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/proposal.md)                    |
-| Architecture decisions, risks, migration plan                                             | [`design.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/design.md)                        |
-| What was built, in which order, and how it was verified                                   | [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md)                          |
-| Flags, file naming, diagnostics, exit codes                                               | [`cli/spec.md`](openspec/specs/pru-assembler/cli/spec.md)                                              |
-| Preprocessor, labels, dot commands, expressions, macros, operand syntax                   | [`source-language/spec.md`](openspec/specs/pru-assembler/source-language/spec.md)                      |
-| Core versions V0–V3, instruction and operand encoding                                     | [`isa-encoding/spec.md`](openspec/specs/pru-assembler/isa-encoding/spec.md)                            |
-| `.bin`, `.img`, `_bin.h`, `.bi`, listings, `.dbg` formats                                 | [`output-artifacts/spec.md`](openspec/specs/pru-assembler/output-artifacts/spec.md)                    |
-| Golden corpus, harness gating, triage rules                                               | [`pasm-compat/spec.md`](openspec/specs/pru-assembler/pasm-compat/spec.md)                              |
-| What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md)                                 |
-| How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/porting-notes/), then the upstream C source             |
-| Where the oracle contradicts TI's documentation                                           | [`AUDIT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/AUDIT.md) — divergence and to-resolve tables                  |
-| Which third-party crates, at which version, and why                                      | [`dependencies.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md)                                       |
-| Edition, MSRV, unsafe policy, lint levels, commands                                       | the Rust posture section below                                                                                 |
+| Need to know                                                                              | Read                                                                                                                  |
+| ----------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Why the project exists, what is in scope                                                  | [`proposal.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/proposal.md)                                   |
+| Architecture decisions, risks, migration plan                                             | [`design.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/design.md)                                       |
+| What was built, in which order, and how it was verified                                   | [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md)                                         |
+| Flags, file naming, diagnostics, exit codes                                               | [`cli/spec.md`](openspec/specs/pru-assembler/cli/spec.md)                                                             |
+| Preprocessor, labels, dot commands, expressions, macros, operand syntax                   | [`source-language/spec.md`](openspec/specs/pru-assembler/source-language/spec.md)                                     |
+| Core versions V0–V3, instruction and operand encoding                                     | [`isa-encoding/spec.md`](openspec/specs/pru-assembler/isa-encoding/spec.md)                                           |
+| `.bin`, `.img`, `_bin.h`, `.bi`, listings, `.dbg` formats                                 | [`output-artifacts/spec.md`](openspec/specs/pru-assembler/output-artifacts/spec.md)                                   |
+| Golden corpus, harness gating, triage rules                                               | [`pasm-compat/spec.md`](openspec/specs/pru-assembler/pasm-compat/spec.md)                                             |
+| What "done" means; differences that are and are not acceptable; what the oracle cannot do | [`PARITY-CONTRACT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/PARITY-CONTRACT.md)                     |
+| How TI pasm 0.87 actually behaves                                                         | [`porting-notes/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/porting-notes/), then the upstream C source |
+| Where the oracle contradicts TI's documentation                                           | [`AUDIT.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/AUDIT.md) — divergence and to-resolve tables      |
+| Which third-party crates, at which version, and why                                       | [`dependencies.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/dependencies.md)                           |
+| Edition, MSRV, unsafe policy, lint levels, commands                                       | the Rust posture section below                                                                                        |
 
 If this file and a spec disagree, the spec wins — fix this file.
 
@@ -387,14 +387,14 @@ with versions and rationale, is in
 Planned after `diagnostics-rework`, each as its own OpenSpec change (see `README.md` for the
 user-facing view):
 
-| Change | What | Notes |
-| ------ | ---- | ----- |
-| `elf-output` | Write ELF objects (`EM_TI_PRU`) alongside the existing artifacts | New capability; verify the machine number against the ELF registry before implementing (believed 164, not 144); `object` crate or a ~150-line hand-rolled writer, decided in the change |
-| `lexer-rework` | Replace the byte scanners with a `logos` token stream and token-granular spans | Candidate, only after diagnostics land; acceptance of valid programs is pinned by the corpus, malformed-input diagnostics may shift |
-| `clpru-dialect` | Accept the TI `clpru` assembly dialect (directives, syntax per the PRU Assembly Language Tools User's Guide) | New capability behind the existing sources; the pasm dialect stays the default; scope decided in the change |
-| `academy-corpus` | Vendor the open-pru academy sample programs into `tests/fixtures/academy/` as extra corpus entries | Check the samples' licence before copying; expectations recorded from our own binary (determinism gate) plus, where both exist, the oracle's artifacts |
-| — | `lasso` (name interning) | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing |
-| — | Lazy IO | Part of `diagnostics-rework`: stream source reads and artifact writes instead of buffering whole files |
+| Change           | What                                                                                                         | Notes                                                                                                                                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `elf-output`     | Write ELF objects (`EM_TI_PRU`) alongside the existing artifacts                                             | New capability; verify the machine number against the ELF registry before implementing (believed 164, not 144); `object` crate or a ~150-line hand-rolled writer, decided in the change |
+| `lexer-rework`   | Replace the byte scanners with a `logos` token stream and token-granular spans                               | Candidate, only after diagnostics land; acceptance of valid programs is pinned by the corpus, malformed-input diagnostics may shift                                                     |
+| `clpru-dialect`  | Accept the TI `clpru` assembly dialect (directives, syntax per the PRU Assembly Language Tools User's Guide) | New capability behind the existing sources; the pasm dialect stays the default; scope decided in the change                                                                             |
+| `academy-corpus` | Vendor the open-pru academy sample programs into `tests/fixtures/academy/` as extra corpus entries           | Check the samples' licence before copying; expectations recorded from our own binary (determinism gate) plus, where both exist, the oracle's artifacts                                  |
+| —                | `lasso` (name interning)                                                                                     | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing                                            |
+| —                | Lazy IO                                                                                                      | Part of `diagnostics-rework`: stream source reads and artifact writes instead of buffering whole files                                                                                  |
 
 `proptest` stays: extend the generators whenever behaviour changes (the byte-soup fuzzer is
 part of `diagnostics-rework`).
@@ -416,10 +416,12 @@ contract under "To resolve" as the audit (task 1.5) finds them.
 - **Imports.** Types (structs, enums, traits) are imported by name; functions are called
   through their module — `use std::env;` then `env::var(..)`, `use crate::dot;` then
   `dot::dot_command(..)`. Traits needed only for their methods are imported as
-  `use std::fmt::Write as _;`. Import groups run std → external crates → `crate`/`super`,
+  `use std::fmt::Write as _;`. Imports from one module are merged into a single `use` —
+  `use crate::isa::{self, ArgType, Field};`, never a bare module import plus separate items
+  from the same module. Import groups run std → external crates → `crate`/`super`,
   separated by one blank line; the same order applies in test modules (global to local).
 - **No redundant annotations.** Do not write type annotations the compiler infers (`let x =
-  Vec::new();` followed by a push needs none). Annotate public signatures, and the spots
+Vec::new();` followed by a push needs none). Annotate public signatures, and the spots
   where inference fails or the annotation carries meaning.
 - **No magic numbers.** A number with domain meaning gets a named, documented constant
   (`const ERROR_CAP: u32 = 25;`), not an inline literal; loop bounds over indices are fine

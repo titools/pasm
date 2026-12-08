@@ -14,12 +14,7 @@
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::expr::{Endianness, LabelLookup};
-use crate::isa;
-use crate::isa::ArgType;
-use crate::isa::Field;
-use crate::isa::OP_ADD;
-use crate::isa::PruArg;
-use crate::isa::TokenType;
+use crate::isa::{self, ArgType, Field, OP_ADD, PruArg, TokenType};
 
 /// `OP_LSL` (`pru_ins.h` 105): shift immediate 0–31 per the guide (D1).
 const OP_LSL: usize = 5;

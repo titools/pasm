@@ -148,15 +148,18 @@ impl Diagnostic {
 /// (`ProcessSourceFile`, pasm.c 764).
 pub const ERROR_CAP: u32 = 25;
 
-/// The accumulator behind the passes: keeps every diagnostic and the cumulative
-/// `Errors` / `Warnings` counters. `fatal` is not a counter — it is the flag
-/// the engine reads to stop.
+/// The accumulator behind the passes: keeps every diagnostic, the cumulative
+/// `Errors` / `Warnings` counters, and the source lines the diagnostics refer
+/// to. `fatal` is not a counter — it is the flag the engine reads to stop.
 #[derive(Debug, Default)]
 pub struct Diagnostics {
     items: Vec<Diagnostic>,
     errors: u32,
     warnings: u32,
     fatal: bool,
+    /// The expanded source lines seen so far, keyed by `file:line`; the
+    /// renderer looks a diagnostic's snippet up here.
+    lines: std::collections::HashMap<(String, u32), Vec<u8>>,
 }
 
 impl Diagnostics {
@@ -212,6 +215,21 @@ impl Diagnostics {
     /// The `"Aborting..."` condition: a fatal error, or `ERROR_CAP`+ errors.
     pub fn must_abort(&self) -> bool {
         self.fatal || self.errors >= ERROR_CAP
+    }
+
+    /// Registers the expanded logical line the next diagnostics refer to. The
+    /// renderer reads snippets from this registry; line-granular spans are the
+    /// contract for this change (`diagnostics-rework`, design §3).
+    pub fn note_source_line(&mut self, file: &str, line: u32, text: &[u8]) {
+        self.lines
+            .entry((file.to_owned(), line))
+            .or_insert_with(|| text.to_vec());
+    }
+
+    /// The registered source line for a location, if any.
+    #[must_use]
+    pub fn source_line(&self, file: &str, line: u32) -> Option<&[u8]> {
+        self.lines.get(&(file.to_owned(), line)).map(Vec::as_slice)
     }
 
     /// Cumulative error count (both passes).
