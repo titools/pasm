@@ -17,12 +17,11 @@
 )]
 #![forbid(unsafe_code)]
 
-#[path = "../common/mod.rs"]
 mod common;
 
 use std::path::Path;
 
-use common::{ExpectationSource, compare, read_expectation, run_process};
+use common::{ExpectationSource, PASM_BIN, compare, read_expectation, run_process};
 
 /// The acceptance gate: every corpus entry replays through the binary and must
 /// match the recorded expectation exactly, modulo the contract's rules.
@@ -30,7 +29,7 @@ use common::{ExpectationSource, compare, read_expectation, run_process};
 #[test]
 fn corpus_matches_reference_expectations() {
     let manifest = common::read_manifest();
-    let pasm_exe = env!("CARGO_BIN_EXE_pasm");
+    let pasm_exe = PASM_BIN;
 
     let mut compared = 0usize;
     let mut differences = 0usize;
@@ -72,7 +71,7 @@ fn corpus_matches_reference_expectations() {
 #[test]
 fn repeated_runs_are_byte_identical() {
     let manifest = common::read_manifest();
-    let pasm_exe = env!("CARGO_BIN_EXE_pasm");
+    let pasm_exe = PASM_BIN;
 
     for entry in &manifest.entry {
         let entry_dir = Path::new(common::CORPUS_DIR).join(&entry.name);

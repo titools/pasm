@@ -512,6 +512,7 @@ mod tests {
     )]
     use super::*;
     use crate::assemble::{Assembler, EngineConfig};
+    use std::env;
     use std::fs;
     use std::sync::Mutex;
 
@@ -535,8 +536,8 @@ mod tests {
         fs::copy(entry.join("inc.hp"), dir.path().join("inc.hp")).unwrap();
         let source = fs::read(dir.path().join("m.p")).unwrap();
 
-        let previous = std::env::current_dir().unwrap();
-        std::env::set_current_dir(dir.path()).unwrap();
+        let previous = env::current_dir().unwrap();
+        env::set_current_dir(dir.path()).unwrap();
         let config = EngineConfig {
             core: 3,
             listing: true,
@@ -555,7 +556,7 @@ mod tests {
         };
         let outcomes = write_artifacts(&summary, &request);
         fs::write(dir.path().join("out.lst"), listing_bytes(&summary)).unwrap();
-        std::env::set_current_dir(previous).unwrap();
+        env::set_current_dir(previous).unwrap();
 
         for outcome in &outcomes {
             assert!(

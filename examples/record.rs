@@ -23,9 +23,11 @@
 #![expect(clippy::print_stdout, reason = "progress reporting for the maintainer")]
 #![expect(clippy::print_stderr, reason = "usage errors go to stderr")]
 
+use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::thread;
 use std::time::{Duration, Instant};
 
 use serde::Deserialize;
@@ -35,7 +37,7 @@ const MANIFEST: &str = "tests/fixtures/corpus/manifest.toml";
 const REFERENCE_TIMEOUT: Duration = Duration::from_secs(15);
 
 /// One corpus entry; must stay in sync with the runner in
-/// `tests/conformance/main.rs`.
+/// `tests/conformance.rs`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Entry {
@@ -78,7 +80,7 @@ struct RunOutput {
 // A maintainer tool, not a test: it prints its progress and installs no
 // subscriber, so the printing lints are expected on the whole file.
 fn main() {
-    let Some(reference) = std::env::var_os("PASM_ORACLE").map(PathBuf::from) else {
+    let Some(reference) = env::var_os("PASM_ORACLE").map(PathBuf::from) else {
         eprintln!("set PASM_ORACLE to the reference pasm 0.87 binary");
         std::process::exit(2);
     };
@@ -176,7 +178,7 @@ fn run_reference(reference: &Path, args: &[String], cwd: &Path, name: &str) -> R
                     "the reference on {name} did not finish within {REFERENCE_TIMEOUT:?}: killed"
                 );
             }
-            None => std::thread::sleep(Duration::from_millis(20)),
+            None => thread::sleep(Duration::from_millis(20)),
         }
     }
 }

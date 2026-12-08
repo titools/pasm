@@ -404,6 +404,7 @@ mod tests {
     use super::*;
     use crate::diag::Level;
     use rstest::rstest;
+    use std::fs;
 
     fn spec_quoted() -> IncludeSpec {
         IncludeSpec::Quoted {
@@ -513,8 +514,8 @@ mod tests {
     fn include_dirs_strip_trailing_slash_and_search_in_order() {
         let dir = tempfile::tempdir().unwrap();
         let inc = dir.path().join("inc");
-        std::fs::create_dir_all(&inc).unwrap();
-        std::fs::write(inc.join("defs.p"), b"").unwrap();
+        fs::create_dir_all(&inc).unwrap();
+        fs::write(inc.join("defs.p"), b"").unwrap();
         let mut dirs = IncludeDirs::new();
         // The trailing slash exercises the strip rule; the path is absolute
         // and process-private, so parallel runs cannot collide.
@@ -534,8 +535,8 @@ mod tests {
         let inc = dir.path().join("inc");
         let mut dirs = IncludeDirs::new();
         dirs.add(inc.to_str().unwrap());
-        std::fs::create_dir_all(&inc).unwrap();
-        std::fs::write(inc.join("defs.p"), b"").unwrap();
+        fs::create_dir_all(&inc).unwrap();
+        fs::write(inc.join("defs.p"), b"").unwrap();
         let resolved = resolve_source("defs.p", &spec_angle(), &dirs).unwrap();
         assert_eq!(
             resolved.open_path,

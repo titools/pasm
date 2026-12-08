@@ -1,5 +1,5 @@
-//! Library-entry acceptance: `pasm::assemble` writes the recorded artifacts and
-//! returns the paths, the word count and the warnings — without printing.
+//! Library-entry acceptance: `Options::assemble` writes the recorded artifacts
+//! and returns the paths, the word count and the warnings — without printing.
 
 #![allow(
     clippy::unwrap_used,
@@ -23,17 +23,13 @@ fn assembles_a_recorded_entry_and_reports_warnings() {
     let dir = tempfile::tempdir().unwrap();
     fs::copy(entry.join("m.p"), dir.path().join("m.p")).unwrap();
     let base = dir.path().join("m");
-    let options = pasm::Options {
-        output_base: Some(base.clone()),
-        core: pasm::CoreVersion::V3,
-        outputs: pasm::Outputs {
-            binary: true,
-            ..pasm::Outputs::default()
-        },
-        ..pasm::Options::new(dir.path().join("m.p"))
-    };
 
-    let assembly = pasm::assemble(&options).unwrap();
+    let assembly = pasm::Options::new(dir.path().join("m.p"))
+        .output_base(&base)
+        .core(pasm::CoreVersion::V3)
+        .binary(true)
+        .assemble()
+        .unwrap();
 
     assert_eq!(assembly.word_count, 15);
     assert_eq!(assembly.warning_count(), 2);
@@ -48,12 +44,11 @@ fn the_default_artifact_is_the_c_array() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("prog.p");
     fs::write(&source, ".origin 0\nmov r1, r2\n").unwrap();
-    let options = pasm::Options {
-        output_base: Some(dir.path().join("prog")),
-        ..pasm::Options::new(&source)
-    };
 
-    let assembly = pasm::assemble(&options).unwrap();
+    let assembly = pasm::Options::new(&source)
+        .output_base(dir.path().join("prog"))
+        .assemble()
+        .unwrap();
 
     let expected = dir.path().join("prog_bin.h");
     assert_eq!(assembly.artifacts, vec![expected.clone()]);
@@ -69,7 +64,7 @@ fn a_zero_word_program_is_no_code() {
     let source = dir.path().join("empty.p");
     fs::write(&source, "").unwrap();
 
-    let error = pasm::assemble(&pasm::Options::new(&source)).unwrap_err();
+    let error = pasm::Options::new(&source).assemble().unwrap_err();
 
     assert!(matches!(error, pasm::AssembleError::NoCode { pass: 2, .. }));
     assert_eq!(error.diagnostics().errors(), 0);
@@ -84,7 +79,7 @@ fn a_missing_source_reports_the_reference_message() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("missing.p");
 
-    let error = pasm::assemble(&pasm::Options::new(&source)).unwrap_err();
+    let error = pasm::Options::new(&source).assemble().unwrap_err();
 
     assert_eq!(error.pass(), 0);
     let messages: Vec<&str> = error
@@ -103,16 +98,12 @@ fn a_failed_run_leaves_only_the_listing_file() {
     let source = dir.path().join("bad.p");
     fs::write(&source, ".origin 0\nbogus\n").unwrap();
     let base = dir.path().join("bad");
-    let options = pasm::Options {
-        output_base: Some(base.clone()),
-        outputs: pasm::Outputs {
-            listing: true,
-            ..pasm::Outputs::default()
-        },
-        ..pasm::Options::new(&source)
-    };
 
-    let error = pasm::assemble(&options).unwrap_err();
+    let error = pasm::Options::new(&source)
+        .output_base(&base)
+        .listing(true)
+        .assemble()
+        .unwrap_err();
 
     assert!(matches!(
         error,
@@ -133,16 +124,11 @@ fn the_elf_flag_writes_a_linkable_object() {
     let source = dir.path().join("prog.p");
     fs::write(&source, ".origin 0\nstart:\nqba start\n.codeword 7\n").unwrap();
     let base = dir.path().join("prog");
-    let options = pasm::Options {
-        output_base: Some(base.clone()),
-        outputs: pasm::Outputs {
-            elf: true,
-            ..pasm::Outputs::default()
-        },
-        ..pasm::Options::new(&source)
-    };
-
-    let assembly = pasm::assemble(&options).unwrap();
+    let assembly = pasm::Options::new(&source)
+        .output_base(&base)
+        .elf(true)
+        .assemble()
+        .unwrap();
     let elf = base.with_extension("elf");
     assert_eq!(assembly.artifacts, vec![elf.clone()]);
 
@@ -155,6 +141,10 @@ fn the_elf_flag_writes_a_linkable_object() {
     assert_eq!(bytes[16], 1);
 
     // Deterministic: a second run gives identical bytes.
-    pasm::assemble(&options).unwrap();
+    pasm::Options::new(&source)
+        .output_base(&base)
+        .elf(true)
+        .assemble()
+        .unwrap();
     assert_eq!(fs::read(&elf).unwrap(), bytes);
 }

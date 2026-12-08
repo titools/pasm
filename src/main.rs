@@ -7,8 +7,10 @@
 
 #![forbid(unsafe_code)]
 
+use std::env;
+use std::fs::File;
 use std::io::{self, IsTerminal as _, Write as _};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use pasm::{AssembleError, CoreVersion, Diagnostics, Endianness, Level, Options, Outputs};
@@ -267,16 +269,32 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
         None
     };
 
-    let options = Options {
-        input: PathBuf::from(infile),
-        output_base: outfile.map(PathBuf::from),
-        core: core.unwrap_or(CoreVersion::V1),
-        endianness,
-        include_dirs: include_dirs.into_iter().map(PathBuf::from).collect(),
-        defines,
-        outputs,
-        c_name: symbol,
-    };
+    let mut options = Options::new(infile);
+    if let Some(outfile) = outfile {
+        options.output_base(outfile);
+    }
+    options.core(core.unwrap_or(CoreVersion::V1));
+    options.endianness(endianness);
+    for dir in include_dirs {
+        options.include_dir(dir);
+    }
+    for (name, value) in defines {
+        options.define(name, value);
+    }
+    if let Some(symbol) = symbol {
+        options.c_name(symbol);
+    }
+    let outputs = outputs;
+    options.binary(outputs.binary);
+    options.binary_big(outputs.binary_big);
+    options.c_array(outputs.c_array);
+    options.fb_array(outputs.fb_array);
+    options.image(outputs.image);
+    options.debug(outputs.debug);
+    options.listing(outputs.listing);
+    options.source_listing(outputs.source_listing);
+    options.elf(outputs.elf);
+
     Ok(Parsed {
         options,
         debug_trace,
@@ -286,11 +304,9 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
 /// The output base: `OutFileBase` when given, else the input's basename
 /// up to its first dot.
 fn output_base(options: &Options) -> PathBuf {
-    options.output_base.clone().unwrap_or_else(|| {
-        let input = options.input.to_string_lossy();
-        let basename = pasm::include::posix_basename(&input);
-        PathBuf::from(basename.split('.').next().unwrap_or(""))
-    })
+    options
+        .output_base_path()
+        .map_or_else(|| options.default_output_base(), Path::to_path_buf)
 }
 
 /// Does the main source pass `InitSourceFile`'s path checks and open? The
@@ -301,7 +317,7 @@ fn source_opens(name: &str) -> bool {
         path: name.to_owned(),
     };
     match pasm::include::resolve_source(name, &spec, &pasm::include::IncludeDirs::new()) {
-        Ok(resolved) => std::fs::File::open(resolved.open_path).is_ok(),
+        Ok(resolved) => File::open(resolved.open_path).is_ok(),
         Err(_) => false,
     }
 }
@@ -343,7 +359,7 @@ fn write_stderr(bytes: &[u8]) {
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = env::args().collect();
     let program = args.first().map_or("pasm", |argv0| program_name(argv0));
 
     write_stdout(format!("\n\npasm {}\n\n", env!("CARGO_PKG_VERSION")).as_bytes());
@@ -368,7 +384,7 @@ fn main() -> ExitCode {
     };
 
     let mut options = parsed.options;
-    let input_name = options.input.to_string_lossy().into_owned();
+    let input_name = options.source_path().to_string_lossy().into_owned();
     if source_opens(&input_name) {
         if parsed.debug_trace {
             install_trace();
@@ -377,13 +393,13 @@ fn main() -> ExitCode {
                 "output base filename"
             );
         }
-        if !options.outputs.any_artifact() {
+        if !options.any_artifact() {
             write_stdout(b"Note: Using default output '-c' (C array *_bin.h)\n\n");
-            options.outputs.c_array = true;
+            options.select_default_c_array();
         }
     }
 
-    match pasm::assemble(&options) {
+    match options.assemble() {
         Ok(assembly) => {
             let diagnostics = &assembly.diagnostics;
             render(diagnostics, 1);
@@ -446,14 +462,14 @@ mod tests {
     #[test]
     fn values_are_attached_and_the_rest_is_a_positional() {
         let parsed = parse(&args(&["-I", "inc"])).unwrap();
-        assert_eq!(parsed.options.include_dirs, vec![PathBuf::from("")]);
-        assert_eq!(parsed.options.input, PathBuf::from("inc"));
+        assert_eq!(parsed.options.include_dirs(), [PathBuf::from("")]);
+        assert_eq!(parsed.options.source_path(), Path::new("inc"));
     }
 
     #[test]
     fn a_leading_equals_stays_in_the_value() {
         let parsed = parse(&args(&["-I=dir", "m.p"])).unwrap();
-        assert_eq!(parsed.options.include_dirs, vec![PathBuf::from("=dir")]);
+        assert_eq!(parsed.options.include_dirs(), [PathBuf::from("=dir")]);
     }
 
     #[rstest]
@@ -468,8 +484,8 @@ mod tests {
     #[test]
     fn a_cluster_continues_after_the_core_digit() {
         let parsed = parse(&args(&["-V3b", "m.p"])).unwrap();
-        assert_eq!(parsed.options.core, CoreVersion::V3);
-        assert!(parsed.options.outputs.binary);
+        assert_eq!(parsed.options.core_version(), CoreVersion::V3);
+        assert!(parsed.options.binary_flag());
     }
 
     #[test]
@@ -483,14 +499,14 @@ mod tests {
     #[test]
     fn the_elf_flag_selects_the_object() {
         let parsed = parse(&args(&["-e", "m.p"])).unwrap();
-        assert!(parsed.options.outputs.elf);
-        assert!(!parsed.options.outputs.c_array);
+        assert!(parsed.options.elf_flag());
+        assert!(!parsed.options.c_array_flag());
     }
 
     #[test]
     fn a_repeated_c_name_keeps_the_earlier_tail() {
         let parsed = parse(&args(&["-Cabc", "-CX", "m.p"])).unwrap();
-        assert_eq!(parsed.options.c_name.as_deref(), Some("Xbc"));
+        assert_eq!(parsed.options.c_symbol(), Some("Xbc"));
     }
 
     #[test]

@@ -12,20 +12,23 @@
 )]
 #![forbid(unsafe_code)]
 
+use std::env;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// Where the cases live.
 const UI_DIR: &str = "tests/ui";
 /// The env variable that re-records expectations.
 const BLESS: &str = "BLESS";
+/// The binary under test, as Cargo hands it to integration tests.
+const PASM_BIN: &str = env!("CARGO_BIN_EXE_pasm");
 
 #[test]
 fn ui_cases_match_the_checked_in_output() {
-    let pasm_exe = env!("CARGO_BIN_EXE_pasm");
+    let pasm_exe = PASM_BIN;
     let ui_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join(UI_DIR);
-    let mut cases: Vec<PathBuf> = fs::read_dir(&ui_dir)
+    let mut cases: Vec<_> = fs::read_dir(&ui_dir)
         .unwrap_or_else(|e| panic!("read {}: {e}", ui_dir.display()))
         .map(|entry| entry.expect("dir entry").path())
         .filter(|path| path.extension().is_some_and(|ext| ext == "p"))
@@ -36,9 +39,9 @@ fn ui_cases_match_the_checked_in_output() {
         "no UI cases under {UI_DIR}: the diagnostics lost their pin"
     );
 
-    let bless = std::env::var_os(BLESS).is_some();
+    let bless = env::var_os(BLESS).is_some();
     for case in &cases {
-        let actual = run_case(pasm_exe, case, &ui_dir);
+        let actual = run_case(pasm_exe, case);
         let expected_path = case.with_extension("stderr");
         if bless {
             fs::write(&expected_path, &actual)
@@ -63,7 +66,7 @@ fn ui_cases_match_the_checked_in_output() {
 
 /// Runs one case: stage the source into a fresh directory, invoke the binary
 /// with the case's arguments, return the raw stderr.
-fn run_case(exe: &str, case: &Path, ui_dir: &Path) -> Vec<u8> {
+fn run_case(exe: &str, case: &Path) -> Vec<u8> {
     let run_dir = tempfile::tempdir().unwrap_or_else(|e| panic!("temp dir: {e}"));
     let file_name = case.file_name().expect("case has a file name");
     fs::copy(case, run_dir.path().join(file_name))
@@ -111,6 +114,5 @@ fn run_case(exe: &str, case: &Path, ui_dir: &Path) -> Vec<u8> {
         .current_dir(run_dir.path())
         .output()
         .unwrap_or_else(|e| panic!("run {exe}: {e}"));
-    let _ = ui_dir;
     output.stderr
 }

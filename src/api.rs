@@ -1,4 +1,4 @@
-//! The library entry point: `pasm::assemble`.
+//! The library entry point: `Options::assemble`.
 //!
 //! It runs the two passes and writes the same artifact bytes the CLI would,
 //! then returns what it wrote. Nothing here prints: diagnostics come back
@@ -89,44 +89,239 @@ impl Outputs {
     }
 }
 
-/// Everything one assembly run needs — the driver's flags as a value.
-#[derive(Debug, Clone)]
+/// Everything one assembly run needs — a builder in the `cc` style: chain
+/// the setters, then call [`Options::assemble`].
+#[derive(Debug, Clone, Default)]
 pub struct Options {
-    /// The main source path, as the user would type it. Its basename and the
-    /// directory part follow pasm's `InitSourceFile` rules.
-    pub input: PathBuf,
-    /// `OutFileBase`; when absent, the input's basename up to its first dot.
-    pub output_base: Option<PathBuf>,
-    /// `-V#`.
-    pub core: CoreVersion,
-    /// `-E`: big-endian core. This also sets the `.dbg` header flag.
-    pub endianness: Endianness,
-    /// `-I` directories, searched in order.
-    pub include_dirs: Vec<PathBuf>,
-    /// `-Dname[=value]` command-line equates.
-    pub defines: Vec<(String, String)>,
-    /// Which artifacts to write.
-    pub outputs: Outputs,
-    /// `-Cname`: the C/FreeBasic symbol; `PRUcode` when absent.
-    pub c_name: Option<String>,
+    input: Option<PathBuf>,
+    output_base: Option<PathBuf>,
+    core: Option<CoreVersion>,
+    endianness: Option<Endianness>,
+    include_dirs: Vec<PathBuf>,
+    defines: Vec<(String, String)>,
+    outputs: Outputs,
+    c_name: Option<String>,
 }
 
 impl Options {
     /// A run with pasm's defaults: `-V1`, little-endian, no equates or
-    /// include directories, the default `-c` artifact.
+    /// include directories, the default `-c` artifact. `source` is the main
+    /// source path as the user would type it.
     #[must_use]
-    pub fn new(input: impl Into<PathBuf>) -> Self {
+    pub fn new(source: impl Into<PathBuf>) -> Self {
         Self {
-            input: input.into(),
-            output_base: None,
-            core: CoreVersion::V1,
-            endianness: Endianness::Little,
-            include_dirs: Vec::new(),
-            defines: Vec::new(),
-            outputs: Outputs::default(),
-            c_name: None,
+            input: Some(source.into()),
+            ..Self::default()
         }
     }
+
+    /// The main source path.
+    pub fn source(&mut self, source: impl Into<PathBuf>) -> &mut Self {
+        self.input = Some(source.into());
+        self
+    }
+
+    /// `OutFileBase`; when unset, the input's basename up to its first dot.
+    pub fn output_base(&mut self, base: impl Into<PathBuf>) -> &mut Self {
+        self.output_base = Some(base.into());
+        self
+    }
+
+    /// `-V#`.
+    pub fn core(&mut self, core: CoreVersion) -> &mut Self {
+        self.core = Some(core);
+        self
+    }
+
+    /// `-E`: big-endian core. This also sets the `.dbg` header flag.
+    pub fn endianness(&mut self, endianness: Endianness) -> &mut Self {
+        self.endianness = Some(endianness);
+        self
+    }
+
+    /// `-Idir`: one include directory, searched in option order. Repeatable.
+    pub fn include_dir(&mut self, dir: impl Into<PathBuf>) -> &mut Self {
+        self.include_dirs.push(dir.into());
+        self
+    }
+
+    /// `-Dname[=value]`: one command-line equate; `value` defaults to `"1"`.
+    pub fn define(&mut self, name: impl Into<String>, value: impl Into<String>) -> &mut Self {
+        self.defines.push((name.into(), value.into()));
+        self
+    }
+
+    /// `-Cname`: the C/FreeBasic symbol; `PRUcode` when unset.
+    pub fn c_name(&mut self, name: impl Into<String>) -> &mut Self {
+        self.c_name = Some(name.into());
+        self
+    }
+
+    /// `-b`: `<base>.bin`.
+    pub fn binary(&mut self, yes: bool) -> &mut Self {
+        self.outputs.binary = yes;
+        self
+    }
+
+    /// `-B`: `<base>.bib`.
+    pub fn binary_big(&mut self, yes: bool) -> &mut Self {
+        self.outputs.binary_big = yes;
+        self
+    }
+
+    /// `-c`: `<base>_bin.h`.
+    pub fn c_array(&mut self, yes: bool) -> &mut Self {
+        self.outputs.c_array = yes;
+        self
+    }
+
+    /// `-f`: `<base>.bi`.
+    pub fn fb_array(&mut self, yes: bool) -> &mut Self {
+        self.outputs.fb_array = yes;
+        self
+    }
+
+    /// `-m`: `<base>.img`.
+    pub fn image(&mut self, yes: bool) -> &mut Self {
+        self.outputs.image = yes;
+        self
+    }
+
+    /// `-d`: `<base>.dbg`.
+    pub fn debug(&mut self, yes: bool) -> &mut Self {
+        self.outputs.debug = yes;
+        self
+    }
+
+    /// `-l`: `<base>.lst`.
+    pub fn listing(&mut self, yes: bool) -> &mut Self {
+        self.outputs.listing = yes;
+        self
+    }
+
+    /// `-L`: `<base>.txt`.
+    pub fn source_listing(&mut self, yes: bool) -> &mut Self {
+        self.outputs.source_listing = yes;
+        self
+    }
+
+    /// `-e`: `<base>.elf`, the ELF relocatable object.
+    pub fn elf(&mut self, yes: bool) -> &mut Self {
+        self.outputs.elf = yes;
+        self
+    }
+
+    /// Is any of `-b -B -c -m -d -f -e` requested? `-l`/`-L` do not count:
+    /// with only those, the run defaults to `-c`.
+    #[must_use]
+    pub fn any_artifact(&self) -> bool {
+        self.outputs.any_artifact()
+    }
+
+    /// `-c`: `<base>_bin.h`.
+    pub fn select_default_c_array(&mut self) {
+        self.outputs.c_array = true;
+    }
+
+    /// The core version, as the parser set it.
+    #[must_use]
+    pub fn core_version(&self) -> CoreVersion {
+        self.core.unwrap_or(CoreVersion::V1)
+    }
+
+    /// The `-C` symbol, as the parser set it.
+    #[must_use]
+    pub fn c_symbol(&self) -> Option<&str> {
+        self.c_name.as_deref()
+    }
+
+    /// `-b`.
+    #[must_use]
+    pub const fn binary_flag(&self) -> bool {
+        self.outputs.binary
+    }
+
+    /// `-c`.
+    #[must_use]
+    pub const fn c_array_flag(&self) -> bool {
+        self.outputs.c_array
+    }
+
+    /// `-e`.
+    #[must_use]
+    pub const fn elf_flag(&self) -> bool {
+        self.outputs.elf
+    }
+
+    /// The main source path, as set.
+    #[must_use]
+    pub fn source_path(&self) -> &Path {
+        self.input.as_deref().unwrap_or(Path::new(""))
+    }
+
+    /// `OutFileBase`, as set; `None` derives it from the source.
+    #[must_use]
+    pub fn output_base_path(&self) -> Option<&Path> {
+        self.output_base.as_deref()
+    }
+
+    /// The `-I` directories, in the order they were added.
+    #[must_use]
+    pub fn include_dirs(&self) -> &[PathBuf] {
+        &self.include_dirs
+    }
+
+    /// The derived default output base: the source's basename up to its
+    /// first dot.
+    #[must_use]
+    pub fn default_output_base(&self) -> PathBuf {
+        let input = self.source_path().to_string_lossy();
+        let basename = crate::include::posix_basename(&input);
+        PathBuf::from(basename.split('.').next().unwrap_or(""))
+    }
+
+    /// The resolved form for the engine and the CLI edge.
+    fn resolved(&self) -> ResolvedOptions {
+        ResolvedOptions {
+            input: self.input.clone().unwrap_or_default(),
+            output_base: self.output_base.clone(),
+            core: self.core.unwrap_or(CoreVersion::V1),
+            endianness: self.endianness.unwrap_or(Endianness::Little),
+            include_dirs: self.include_dirs.clone(),
+            defines: self.defines.clone(),
+            outputs: self.outputs,
+            c_name: self.c_name.clone(),
+        }
+    }
+
+    /// Assembles the source, writes the requested artifacts next to the
+    /// output base, and reports what was written.
+    ///
+    /// The default artifact (`-c`, `<base>_bin.h`) is selected when no
+    /// post-pass output is requested, exactly like the CLI.
+    ///
+    /// # Errors
+    /// [`AssembleError::Diagnostics`] when any diagnostic was an error —
+    /// including a source file or artifact that could not be opened — and
+    /// [`AssembleError::NoCode`] when the program has no words. Both leave
+    /// the requested `.lst` behind, as pasm does.
+    pub fn assemble(&self) -> Result<Assembly, AssembleError> {
+        assemble(&self.resolved())
+    }
+}
+
+/// The resolved form of [`Options`]: every default filled in. The engine and
+/// the writers read this; the builder keeps the fields private.
+#[derive(Debug, Clone)]
+struct ResolvedOptions {
+    input: PathBuf,
+    output_base: Option<PathBuf>,
+    core: CoreVersion,
+    endianness: Endianness,
+    include_dirs: Vec<PathBuf>,
+    defines: Vec<(String, String)>,
+    outputs: Outputs,
+    c_name: Option<String>,
 }
 
 /// What a successful run produced.
@@ -231,7 +426,8 @@ impl std::error::Error for AssembleError {}
     clippy::too_many_lines,
     reason = "one linear port of the driver's prerequisite and writer sequence"
 )]
-pub fn assemble(options: &Options) -> Result<Assembly, AssembleError> {
+/// Assembles with the resolved options; see [`Options::assemble`].
+fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     let input_name = options.input.to_string_lossy().into_owned();
     // `InitSourceFile(0, infile, 0)`: the path bounds come before the open.
     let plain = crate::include::IncludeSpec::Quoted {

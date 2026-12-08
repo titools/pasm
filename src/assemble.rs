@@ -1343,6 +1343,7 @@ mod tests {
         reason = "test code asserts with unwrap/expect"
     )]
     use super::*;
+    use std::fs;
 
     fn run(source: &str) -> RunSummary {
         Assembler::new(EngineConfig::default()).run("m.p", source.as_bytes())
@@ -1443,7 +1444,7 @@ mod tests {
     fn include_is_read_through_the_engine() {
         let dir = tempfile::tempdir().unwrap();
         let part = dir.path().join("part.p");
-        std::fs::write(&part, ".codeword 5\n").unwrap();
+        fs::write(&part, ".codeword 5\n").unwrap();
         let mut config = EngineConfig::default();
         config.include_dirs.add(dir.path().to_str().unwrap());
         let summary = Assembler::new(config).run("m.p", b".origin 0\n#include <part.p>\n");

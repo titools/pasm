@@ -19,6 +19,8 @@ use std::process::Command;
 
 /// Where the samples live.
 const ACADEMY_DIR: &str = "tests/fixtures/academy";
+/// The binary under test, as Cargo hands it to integration tests.
+const PASM_BIN: &str = env!("CARGO_BIN_EXE_pasm");
 /// Samples that assemble cleanly: exit 0.
 const CLEAN: [&str; 8] = [
     "assm_add",
@@ -85,7 +87,7 @@ fn collect_files(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
 
 #[test]
 fn academy_samples_assemble_deterministically() {
-    let exe = env!("CARGO_BIN_EXE_pasm");
+    let exe = PASM_BIN;
     let mut checked = 0usize;
     for sample in CLEAN {
         let (first_exit, first_files) = run_once(exe, sample);
@@ -103,7 +105,7 @@ fn academy_samples_assemble_deterministically() {
 
 #[test]
 fn clean_samples_assemble_without_errors() {
-    let exe = env!("CARGO_BIN_EXE_pasm");
+    let exe = PASM_BIN;
     for sample in CLEAN {
         let (exit, _) = run_once(exe, sample);
         assert_eq!(exit, 0, "{sample}: expected a clean assembly");

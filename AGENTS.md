@@ -8,9 +8,9 @@ Guidance for AI coding agents working in this repository. Read this before makin
 PRU (Programmable Real-time Unit) cores of TI Sitara processors. It targets PRU core versions
 V0–V3 and is a single crate with two targets:
 
-- **Library** — `pasm::assemble(&Options) -> Result<Assembly, AssembleError>`, which writes
-  the artifact files, so a consumer's `build.rs` assembles `.p` sources in-process (no
-  subprocess, no `PATH` lookup).
+- **Library** — `pasm::Options::new(..)..assemble() -> Result<Assembly, AssembleError>` (a
+  `cc`-style builder), which writes the artifact files, so a consumer's `build.rs` assembles
+  `.p` sources in-process (no subprocess, no `PATH` lookup).
 - **Binary** — the `pasm` CLI, a drop-in replacement for the TI binary: same flags, same input
   language, same output artifacts.
 
@@ -385,7 +385,7 @@ pasm [-V#] [-E] [-B] [-b] [-c] [-m] [-L] [-l] [-d] [-f] [-z] [-Idir] [-Dname[=va
 
 This is a dedicated repository for the `pasm` assembler: one crate, no workspace. The crate
 lives here at the repository root (`Cargo.toml`, `src/`), with the binary as its second target.
-The conformance suite is integration tests, not a separate crate: `tests/conformance/` replays
+The conformance suite is integration tests, not a separate crate: `tests/conformance.rs` replays
 the recorded corpus through the binary (artifacts, exit codes, file sets), `tests/property.rs`
 checks generated-program invariants, `tests/ui/` holds one source per diagnostic with its
 expected output, the corpus lives under `tests/fixtures/corpus/`, and `examples/record.rs`
@@ -437,11 +437,13 @@ contract under "To resolve" as the audit (task 1.5) finds them.
 - Encodings are pinned by unit tests with exact expected `u32` words recorded from the oracle.
 - **Imports.** Types (structs, enums, traits) are imported by name; functions are called
   through their module — `use std::env;` then `env::var(..)`, `use crate::dot;` then
-  `dot::dot_command(..)`. Traits needed only for their methods are imported as
-  `use std::fmt::Write as _;`. Imports from one module are merged into a single `use` —
-  `use crate::isa::{self, ArgType, Field};`, never a bare module import plus separate items
-  from the same module. Import groups run std → external crates → `crate`/`super`,
-  separated by one blank line; the same order applies in test modules (global to local).
+  `dot::dot_command(..)`. Never call a function through a fully qualified path inline
+  (`std::env::var(..)` in expression position is a violation, tests included). Traits needed
+  only for their methods are imported as `use std::fmt::Write as _;`. Imports from one module
+  are merged into a single `use` — `use crate::isa::{self, ArgType, Field};`, never a bare
+  module import plus separate items from the same module. Import groups run std → external
+  crates → `crate`/`super`, separated by one blank line; the same order applies in test
+  modules (global to local).
 - **No redundant annotations.** Do not write type annotations the compiler infers (`let x =
 Vec::new();` followed by a push needs none). Annotate public signatures, and the spots
   where inference fails or the annotation carries meaning.

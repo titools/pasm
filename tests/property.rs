@@ -15,7 +15,11 @@
 )]
 #![forbid(unsafe_code)]
 
+/// The binary under test, as Cargo hands it to integration tests.
+const PASM_BIN: &str = env!("CARGO_BIN_EXE_pasm");
+
 use std::fmt::Write as _;
+use std::fs;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -155,7 +159,7 @@ fn build(
 
 #[test]
 fn generated_programs_assemble_deterministically() {
-    let pasm_exe = env!("CARGO_BIN_EXE_pasm");
+    let pasm_exe = PASM_BIN;
     let config = PropConfig {
         cases: CASES,
         rng_seed: RngSeed::Fixed(SEED),
@@ -185,7 +189,7 @@ fn generated_programs_assemble_deterministically() {
 /// UTF-8 — the binary must neither panic nor hang and must exit 0 or 1.
 #[test]
 fn byte_soup_never_panics_or_hangs() {
-    let pasm_exe = env!("CARGO_BIN_EXE_pasm");
+    let pasm_exe = PASM_BIN;
     let config = PropConfig {
         cases: CASES,
         rng_seed: RngSeed::Fixed(SEED ^ 0xB00B),
@@ -240,7 +244,7 @@ struct RunOutcome {
 /// argument list, and collects everything the run left behind.
 fn run_binary(exe: &Path, source: &str) -> Result<RunOutcome, TestCaseError> {
     let dir = tempfile::tempdir().map_err(|e| TestCaseError::fail(format!("temp dir: {e}")))?;
-    std::fs::write(dir.path().join("m.p"), source)
+    fs::write(dir.path().join("m.p"), source)
         .map_err(|e| TestCaseError::fail(format!("write m.p: {e}")))?;
     let args = ["-V3", "-b", "-c", "-l", "-d", "m.p", "out"];
     let mut child = Command::new(exe)
@@ -280,7 +284,7 @@ fn run_binary(exe: &Path, source: &str) -> Result<RunOutcome, TestCaseError> {
 
 /// Recursively collects `relative path -> bytes` for every file under `dir`.
 fn collect_files(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
+    let Ok(entries) = fs::read_dir(dir) else {
         return;
     };
     for entry in entries {
@@ -293,7 +297,7 @@ fn collect_files(dir: &Path, out: &mut Vec<(String, Vec<u8>)>) {
                 .expect("strip prefix")
                 .to_string_lossy()
                 .replace('\\', "/");
-            let bytes = std::fs::read(&path).expect("read file");
+            let bytes = fs::read(&path).expect("read file");
             out.push((relative, bytes));
         }
     }

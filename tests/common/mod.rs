@@ -21,6 +21,10 @@ use serde::Deserialize;
 pub(crate) const CORPUS_DIR: &str = "tests/fixtures/corpus";
 pub(crate) const MANIFEST: &str = "tests/fixtures/corpus/manifest.toml";
 
+/// The binary under test, as Cargo hands it to integration tests. The name is
+/// Cargo's: `CARGO_BIN_EXE_<bin target name>`, case-sensitive.
+pub(crate) const PASM_BIN: &str = env!("CARGO_BIN_EXE_pasm");
+
 /// One corpus entry, as recorded in `manifest.toml`.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]

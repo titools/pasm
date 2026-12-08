@@ -24,8 +24,9 @@ original binary.
 ## Goals
 
 - **Drop-in CLI.** Same flags, same input language, same output artifacts as pasm 0.87.
-- **Library API.** `pasm::assemble(&Options)` writes the artifact files and returns their
-  paths and the warnings, for use from `build.rs` — no subprocess, no `PATH` lookup.
+- **Library API.** `pasm::Options::new(..)..assemble()` — a `cc`-style builder — writes the
+  artifact files and returns their paths and the warnings, for use from `build.rs` — no
+  subprocess, no `PATH` lookup.
 - **Byte-identical output.** Artifacts match pasm 0.87 exactly on a committed golden corpus,
   except where pasm contradicts TI's documentation — there the documentation wins.
 - **Cross-platform.** macOS arm64, Linux x86_64 and Linux aarch64, with deterministic output on
@@ -124,18 +125,18 @@ every such divergence is recorded in the
 The same assembler is available in process, so a `build.rs` needs no subprocess:
 
 ```rust,no_run
-let options = pasm::Options {
-    output_base: Some(std::path::PathBuf::from(
+let assembly = pasm::Options::new("firmware.p")
+    .output_base(std::path::PathBuf::from(
         std::env::var("OUT_DIR").expect("OUT_DIR"),
-    ).join("firmware")),
-    ..pasm::Options::new("firmware.p")
-};
-let assembly = pasm::assemble(&options).expect("assemble");
+    ).join("firmware"))
+    .assemble()
+    .expect("assemble");
 println!("{} word(s)", assembly.word_count);
 ```
 
 `assemble` writes the files and returns their paths, the word count and the diagnostics; it
-never prints. See `pasm::Options` for flags, core versions and include directories. MSRV is
+never prints. The builder follows the `cc` crate: chain the setters, then call
+`assemble()`. See `pasm::Options` for flags, core versions and include directories. MSRV is
 Rust 1.88 (edition 2024).
 
 ## Roadmap

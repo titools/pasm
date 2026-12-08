@@ -302,6 +302,7 @@ mod tests {
     )]
     use super::*;
     use crate::assemble::{Assembler, EngineConfig};
+    use std::fs;
 
     /// A two-word program with a label at 0 and the default entry (8).
     fn summary() -> RunSummary {
@@ -314,7 +315,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.elf");
         write_elf(&summary(), &path).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
+        let bytes = fs::read(&path).unwrap();
 
         assert_eq!(&bytes[..4], b"\x7fELF");
         assert_eq!(bytes[4], ELFCLASS64);
@@ -359,7 +360,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("out.elf");
         write_elf(&summary(), &path).unwrap();
-        let bytes = std::fs::read(&path).unwrap();
+        let bytes = fs::read(&path).unwrap();
 
         // Walk the section table to find .symtab (index 2) and .strtab (3).
         let e_shoff = u64::from_le_bytes(bytes[40..48].try_into().unwrap());
@@ -423,6 +424,6 @@ mod tests {
         let b = dir.path().join("b.elf");
         write_elf(&summary(), &a).unwrap();
         write_elf(&summary(), &b).unwrap();
-        assert_eq!(std::fs::read(a).unwrap(), std::fs::read(b).unwrap());
+        assert_eq!(fs::read(a).unwrap(), fs::read(b).unwrap());
     }
 }
