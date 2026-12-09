@@ -1,4 +1,4 @@
-error: Label too long
+error[E024]: Label too long
   --> label_too_long.p:2:1
    |
  2 | aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:

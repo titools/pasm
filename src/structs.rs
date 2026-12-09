@@ -14,6 +14,7 @@
 
 #![forbid(unsafe_code)]
 use crate::diag::{Diagnostics, Level, Location};
+use crate::diag_code::DiagCode;
 use crate::expr::Endianness;
 use crate::isa;
 
@@ -265,12 +266,13 @@ pub struct Structs {
 }
 
 fn report_error(
+    code: DiagCode,
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
     message: impl Into<String>,
 ) {
-    diags.report(pass, Level::Error, Some(location.clone()), message);
+    diags.report(code, pass, Level::Error, Some(location.clone()), message);
 }
 
 /// The four names of one `.assign` line, as the dot-command extracted them.
@@ -347,6 +349,7 @@ impl Structs {
     ) -> bool {
         if flags.is_reserved {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -356,6 +359,7 @@ impl Structs {
         }
         if flags.is_label {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -365,6 +369,7 @@ impl Structs {
         }
         if flags.is_equate {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -374,6 +379,7 @@ impl Structs {
         }
         if self.check_struct(name) {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -383,6 +389,7 @@ impl Structs {
         }
         if flags.is_macro {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -408,6 +415,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         if self.current_struct.is_some() {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -417,6 +425,7 @@ impl Structs {
         }
         if self.core == 0 {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -428,7 +437,13 @@ impl Structs {
             return Err(StructError);
         }
         if name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Structure name too long");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Structure name too long",
+            );
             return Err(StructError);
         }
         self.current_struct = Some(self.templates.len());
@@ -453,6 +468,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         let Some(index) = self.current_struct else {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -463,6 +479,7 @@ impl Structs {
         if self.templates[index].elements.is_empty() {
             self.current_struct = None;
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -492,6 +509,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         let Some(index) = self.current_struct else {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -500,11 +518,18 @@ impl Structs {
             return Err(StructError);
         };
         if name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Element name too long");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Element name too long",
+            );
             return Err(StructError);
         }
         if is_reserved {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -516,6 +541,7 @@ impl Structs {
         let template = &mut self.templates[index];
         if template.elements.len() == STRUCT_MAX_ELEM {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -524,7 +550,13 @@ impl Structs {
             return Err(StructError);
         }
         if template.elements.iter().any(|e| e.name == name) {
-            report_error(diags, pass, location, "Duplicate element name");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Duplicate element name",
+            );
             return Err(StructError);
         }
         let offset = template.total_size;
@@ -554,6 +586,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         if self.current_struct.is_some() {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -563,6 +596,7 @@ impl Structs {
         }
         if self.current_scope.is_none() {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -585,6 +619,7 @@ impl Structs {
         };
         let Some(template) = self.find_template(names.template_name).cloned() else {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -611,6 +646,7 @@ impl Structs {
                     get_regname(tmp.wrapping_sub(1), 1, self.endianness)
                 };
                 report_error(
+                    DiagCode::STRUCT_SCOPE,
                     diags,
                     pass,
                     location,
@@ -625,6 +661,7 @@ impl Structs {
         for (i, element) in template.elements.iter().enumerate() {
             if (off % 4) + element.size > 4 {
                 report_error(
+                    DiagCode::STRUCT_SCOPE,
                     diags,
                     pass,
                     location,
@@ -640,7 +677,13 @@ impl Structs {
             return Err(StructError);
         }
         if names.def_name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Structure name too long");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Structure name too long",
+            );
             return Err(StructError);
         }
 
@@ -685,6 +728,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         if self.core == 0 {
             report_error(
+                DiagCode::STRUCT_SCOPE,
                 diags,
                 pass,
                 location,
@@ -696,7 +740,13 @@ impl Structs {
             return Err(StructError);
         }
         if name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Scope name too long");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Scope name too long",
+            );
             return Err(StructError);
         }
         self.scopes.push(Scope {
@@ -723,11 +773,23 @@ impl Structs {
         diags: &mut Diagnostics,
     ) -> Result<(), StructError> {
         let Some(index) = self.find_scope(name) else {
-            report_error(diags, pass, location, "Scope name undefined");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Scope name undefined",
+            );
             return Err(StructError);
         };
         if !self.scopes[index].open {
-            report_error(diags, pass, location, "Scope is not open");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Scope is not open",
+            );
             return Err(StructError);
         }
         self.scopes[index].open = false;
@@ -753,11 +815,23 @@ impl Structs {
         diags: &mut Diagnostics,
     ) -> Result<(), StructError> {
         let Some(index) = self.find_scope(name) else {
-            report_error(diags, pass, location, "Scope name undefined");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Scope name undefined",
+            );
             return Err(StructError);
         };
         if self.scopes[index].open {
-            report_error(diags, pass, location, "Scope is already open");
+            report_error(
+                DiagCode::STRUCT_SCOPE,
+                diags,
+                pass,
+                location,
+                "Scope is already open",
+            );
             return Err(StructError);
         }
         self.scopes[index].open = true;
@@ -929,6 +1003,7 @@ impl Structs {
                 let name = &source[start..idx];
                 if name.len() >= STRUCT_NAME_LEN {
                     report_error(
+                        DiagCode::STRUCT_SCOPE,
                         diags,
                         pass,
                         location,
@@ -947,6 +1022,7 @@ impl Structs {
                     }
                     if at(idx) != b'(' {
                         report_error(
+                            DiagCode::STRUCT_SCOPE,
                             diags,
                             pass,
                             location,
@@ -965,6 +1041,7 @@ impl Structs {
                     }
                     if idx == op_start {
                         report_error(
+                            DiagCode::STRUCT_SCOPE,
                             diags,
                             pass,
                             location,
@@ -978,6 +1055,7 @@ impl Structs {
                     }
                     if at(idx) != b')' {
                         report_error(
+                            DiagCode::STRUCT_SCOPE,
                             diags,
                             pass,
                             location,
@@ -997,6 +1075,7 @@ impl Structs {
                         value
                     } else {
                         report_error(
+                            DiagCode::STRUCT_SCOPE,
                             diags,
                             pass,
                             location,

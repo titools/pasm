@@ -1,4 +1,4 @@
-error: Syntax error in Cmd/Opcode
+error[E001]: Syntax error in Cmd/Opcode
   --> set_duplicate.p:3:2
    |
  3 | x .set 2

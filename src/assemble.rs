@@ -13,6 +13,7 @@ use std::mem;
 use std::path::Path;
 
 use crate::diag::{Diagnostics, Level, Location};
+use crate::diag_code::DiagCode;
 use crate::dot::{self, DotEnv, DotRequest, DotResult, DotState};
 use crate::encode::{self, OpEnv};
 use crate::expr::Endianness;
@@ -312,7 +313,13 @@ impl Assembler {
             location: &Location,
             message: impl Into<String>,
         ) {
-            diags.report(pass, Level::Error, Some(location.clone()), message);
+            diags.report(
+                DiagCode::IMAGE_STATE,
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                message,
+            );
         }
         let pass = self.pass;
         let flags = self.name_flags(name);
@@ -369,8 +376,13 @@ impl Assembler {
     fn label_create(&mut self, name: &str, value: i32, location: &Location) -> bool {
         let pass = self.pass;
         if name.len() >= LABEL_STORE_LEN {
-            self.diags
-                .report(pass, Level::Error, Some(location.clone()), "Label too long");
+            self.diags.report(
+                DiagCode::PP_LIMIT,
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                "Label too long",
+            );
             self.diags
                 .annotate_last_label("labels are limited to 63 characters");
             return false;
@@ -398,6 +410,7 @@ impl Assembler {
             }
             if self.config.core != 0 {
                 self.diags.report(
+                    DiagCode::IMAGE_STATE,
                     pass,
                     Level::Warn1,
                     Some(location.clone()),
@@ -418,6 +431,7 @@ impl Assembler {
         }
         if self.dot.code_offset as usize >= MAX_PROGRAM {
             self.diags.report(
+                DiagCode::SIZE_LIMIT,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -501,6 +515,7 @@ impl Assembler {
                             line: reader.current_line(),
                         };
                         self.diags.report(
+                            DiagCode::IMAGE_STATE,
                             self.pass,
                             Level::Error,
                             Some(location),
@@ -596,6 +611,7 @@ impl Assembler {
         let pass = self.pass;
         if self.open_files == OPEN_FILES_MAX {
             self.diags.report(
+                DiagCode::SIZE_LIMIT,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -621,8 +637,13 @@ impl Assembler {
                         format!("base filename too long in '{name}'")
                     }
                 };
-                self.diags
-                    .report(pass, Level::Fatal, Some(location.clone()), message);
+                self.diags.report(
+                    DiagCode::IMAGE_STATE,
+                    pass,
+                    Level::Fatal,
+                    Some(location.clone()),
+                    message,
+                );
                 self.diags.annotate_last_help(
                     "quoted forms resolve against the including file's directory first, then the `-I` paths",
                 );
@@ -633,6 +654,7 @@ impl Assembler {
             SourceReader::from_path(&resolved.basename, Path::new(&resolved.open_path))
         else {
             self.diags.report(
+                DiagCode::FILE_OPEN,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -662,6 +684,7 @@ impl Assembler {
         } else {
             if self.sources.len() == SOURCEFILE_MAX {
                 self.diags.report(
+                    DiagCode::SIZE_LIMIT,
                     pass,
                     Level::Fatal,
                     Some(location.clone()),
@@ -675,6 +698,7 @@ impl Assembler {
         self.open_files += 1;
         if self.open_files > OPEN_FILES_WARN {
             self.diags.report(
+                DiagCode::IMAGE_STATE,
                 pass,
                 Level::Warn1,
                 Some(location.clone()),
@@ -784,6 +808,7 @@ impl Assembler {
                     } else {
                         let pass = self.pass;
                         self.diags.report(
+                            DiagCode::IMAGE_STATE,
                             pass,
                             Level::Error,
                             Some(location.clone()),
@@ -1232,6 +1257,7 @@ impl Assembler {
                         line: reader.current_line(),
                     };
                     self.diags.report(
+                        DiagCode::MACRO,
                         self.pass,
                         Level::Error,
                         Some(eof_location),

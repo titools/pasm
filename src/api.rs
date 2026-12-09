@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::artifacts::{self, ArtifactRequest};
 use crate::assemble::{Assembler, EngineConfig};
 use crate::diag::{Diagnostic, Diagnostics, Level};
+use crate::diag_code::DiagCode;
 use crate::expr::Endianness;
 use crate::include::{self, IncludeDirs, IncludeSpec, ResolveError};
 
@@ -448,7 +449,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
                 }
             };
             let mut diagnostics = Diagnostics::new();
-            diagnostics.report(0, Level::Fatal, None, message);
+            diagnostics.report(DiagCode::FILE_WRITE, 0, Level::Fatal, None, message);
             return Err(AssembleError::Diagnostics {
                 diagnostics,
                 pass: 0,
@@ -461,6 +462,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     if File::open(&resolved.open_path).is_err() {
         let mut diagnostics = Diagnostics::new();
         diagnostics.report(
+            DiagCode::FILE_WRITE,
             0,
             Level::Fatal,
             None,
@@ -489,6 +491,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
         let Ok(file) = File::create(&lst_path) else {
             let mut diagnostics = Diagnostics::new();
             diagnostics.report(
+                DiagCode::FILE_WRITE,
                 0,
                 Level::Error,
                 None,
@@ -559,6 +562,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
         if outcome.error.is_some() {
             io_failed = true;
             diagnostics.report(
+                DiagCode::FILE_WRITE,
                 0,
                 Level::Error,
                 None,

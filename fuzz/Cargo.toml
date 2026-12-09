@@ -1,0 +1,50 @@
+[package]
+name = "pasm-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.pasm]
+path = ".."
+default-features = false
+
+[[bin]]
+name = "parse_source_line"
+path = "fuzz_targets/parse_source_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "preprocess"
+path = "fuzz_targets/preprocess.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "dot_command"
+path = "fuzz_targets/dot_command.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "expression"
+path = "fuzz_targets/expression.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render"
+path = "fuzz_targets/render.rs"
+test = false
+doc = false
+bench = false

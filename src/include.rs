@@ -20,6 +20,7 @@
 use std::path::Path;
 
 use crate::diag::{Diagnostics, Level, Location};
+use crate::diag_code::DiagCode;
 
 /// The include-name buffer bound, including NUL.
 pub const SOURCE_BASE_DIR: usize = 256;
@@ -71,7 +72,13 @@ fn report_include_error(
     location: &Location,
     message: String,
 ) -> IncludeParseError {
-    diags.report(pass, Level::Error, Some(location.clone()), message.clone());
+    diags.report(
+        DiagCode::FILE_OPEN,
+        pass,
+        Level::Error,
+        Some(location.clone()),
+        message.clone(),
+    );
     IncludeParseError { message }
 }
 

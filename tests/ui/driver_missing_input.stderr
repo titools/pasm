@@ -1,2 +1,2 @@
-error: Can't open source file 'missing.p'
+error[E041]: Can't open source file 'missing.p'
 

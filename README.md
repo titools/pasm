@@ -2,15 +2,8 @@
 
 A Rust reimplementation of **TI pasm 0.87**, the assembler for the PRU (Programmable Real-time
 Unit) subsystem of TI Sitara processors — shipped as a drop-in command-line tool and as an
-embeddable library.
-
-> **Status: 0.5.0 — release in preparation.** The two passes, the full pasm 0.87 source language,
-> the ISA V0–V3 encodings, the CLI and all eight output writers are ported, and the recorded
-> 99-entry golden corpus passes byte for byte (artifacts, exit codes, file sets). On top of the
-> parity core, 0.2–0.5 add rustc-style diagnostics with token spans, the `-e` ELF object output,
-> the TI `clpru` dialect with conditional assembly, substitution symbols and string functions,
-> and the vendored academy corpus. Published on
-> [crates.io](https://crates.io/crates/pasm), documented on [docs.rs](https://docs.rs/pasm).
+embeddable library. Published on [crates.io](https://crates.io/crates/pasm), documented on
+[docs.rs](https://docs.rs/pasm).
 
 ## Why
 
@@ -94,17 +87,43 @@ Writing Code Image of 5 word(s)
 ```
 
 Diagnostics are rustc-style: the level and message, a `-->` location line, the source line
-with a caret span, and colors on a terminal (plain when piped):
+with a caret span and an explanation of what exactly is wrong at that range, a `help:`
+suggestion where one applies, and colors on a terminal (plain when piped):
 
 ```text
-Error: Operand 3 immediate value out of range (0-31)
-   ╭─[ move.p:3:1 ]
-   │
- 3 │ lsl r3, r3, 32
-   │ ───────┬──────
-   │        ╰──────── Error
-───╯
+error[E011]: Operand 1 'zz' invalid register or register mode
+  --> demo.p:2:5
+   |
+ 2 | add zz, r2, 1
+   |     ^^ expected a register, optionally with a field
+   |
+   = help: registers are `r0`–`r31`, optionally followed by `.wN`, `.bN` or `.T`
 ```
+
+Unknown names suggest the closest real one, and a failed operand names the reason right
+under the span:
+
+```text
+error[E010]: Invalid opcode
+  --> demo.p:3:1
+   |
+ 3 | mvo r2, r3
+   | ^^^ this mnemonic is not in the instruction table
+   |
+   = help: a mnemonic with a similar name exists: `MOV`
+
+error[E032]: Error in processing .codeword value
+  --> demo.p:4:11
+   |
+ 4 | .codeword nosuch
+   |           ^^^^^^ Not found: 'nosuch'
+   |
+   = help: labels are case-sensitive; define it before or after this line
+```
+
+Every diagnostic carries a stable code — errors are numbered (`E001`…), warnings carry
+readable names (`default_origin`) — and the catalog lives in
+[`docs/diagnostics.md`](docs/diagnostics.md).
 
 The exit code is 0 only on success, and a failed assembly leaves behind exactly what pasm
 leaves: with `-l`, an empty or partial `.lst`.

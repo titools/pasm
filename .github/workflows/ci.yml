@@ -62,6 +62,16 @@ jobs:
       - name: Library tests
         run: cargo test --lib
 
+  package:
+    name: Package (publish dry-run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Publish dry-run
+        run: cargo publish --dry-run
+
   audit:
     name: Supply chain
     if: github.event_name == 'push'

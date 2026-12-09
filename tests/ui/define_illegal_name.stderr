@@ -1,4 +1,4 @@
-error: Illegal label
+error[E021]: Illegal label
   --> define_illegal_name.p:2:1
    |
  2 | #define 1A 2

@@ -1,4 +1,4 @@
-error: Error in processing .eval value
+error[E032]: Error in processing .eval value
   --> clpru_eval_bad_expression.p:3:7
    |
  3 | .eval v = 1/0

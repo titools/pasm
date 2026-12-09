@@ -24,6 +24,7 @@
 use std::cmp::Ordering;
 
 use crate::diag::{Diagnostics, Level, Location};
+use crate::diag_code::DiagCode;
 use crate::expr::{self, Endianness, LabelLookup};
 use crate::include::{self, IncludeSpec};
 
@@ -320,6 +321,7 @@ impl Preprocessor {
             level.taken |= level.active;
         } else {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -336,6 +338,7 @@ impl Preprocessor {
             level.taken = true;
         } else {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -356,6 +359,7 @@ impl Preprocessor {
     pub fn clpru_endif(&mut self, location: &Location, pass: u8, diags: &mut Diagnostics) {
         if self.clpru.pop().is_none() {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -403,7 +407,13 @@ impl Preprocessor {
         match expr::expression_clpru(&prepared, pass, lookup, endianness) {
             Ok(value) => value,
             Err(expr::ExprError::Failed { reason, help }) => {
-                diags.report(pass, Level::Error, Some(location.clone()), reason);
+                diags.report(
+                    DiagCode::PP_NAME,
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    reason,
+                );
                 if let Some(help) = help {
                     diags.annotate_last_help(help);
                 }
@@ -471,7 +481,13 @@ impl Preprocessor {
             label: impl Into<String>,
             help: Option<&str>,
         ) -> bool {
-            diags.report(pass, Level::Error, Some(location.clone()), message);
+            diags.report(
+                DiagCode::PP_NAME,
+                pass,
+                Level::Error,
+                Some(location.clone()),
+                message,
+            );
             diags.annotate_last_label(label);
             if let Some(help) = help {
                 diags.annotate_last_help(help);
@@ -536,6 +552,7 @@ impl Preprocessor {
         };
         if name.len() >= TOKEN_MAX_LEN {
             diags.report(
+                DiagCode::PP_NAME,
                 0,
                 Level::Error,
                 Some(location),
@@ -545,6 +562,7 @@ impl Preprocessor {
         }
         if value.len() >= EQUATE_DATA_LEN {
             diags.report(
+                DiagCode::PP_NAME,
                 0,
                 Level::Error,
                 Some(location),
@@ -573,6 +591,7 @@ impl Preprocessor {
         for name in names {
             if (checks.reserved)(name) {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -580,6 +599,7 @@ impl Preprocessor {
                 );
             } else if (checks.is_label)(name) {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -587,6 +607,7 @@ impl Preprocessor {
                 );
             } else if self.find(name).is_some() {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -595,6 +616,7 @@ impl Preprocessor {
                 diags.annotate_last_label("it was defined earlier in this pass");
             } else if (checks.is_struct_or_scope)(name) {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -602,6 +624,7 @@ impl Preprocessor {
                 );
             } else if (checks.is_macro)(name) {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -631,6 +654,7 @@ impl Preprocessor {
     ) -> bool {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -716,6 +740,7 @@ impl Preprocessor {
     ) -> Result<String, ()> {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -777,6 +802,7 @@ impl Preprocessor {
         };
         let Some(pos) = self.equates.iter().position(|e| e.name == name) else {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Warn1,
                 Some(location.clone()),
@@ -801,6 +827,7 @@ impl Preprocessor {
     ) {
         if self.cc.len() >= CONDITIONAL_MAX {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -835,6 +862,7 @@ impl Preprocessor {
     ) {
         if !args.is_empty() {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -846,6 +874,7 @@ impl Preprocessor {
         // outer check runs on the flags before this level.
         let Some(&level) = self.cc.last() else {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -861,6 +890,7 @@ impl Preprocessor {
         };
         if level.else_seen {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -882,6 +912,7 @@ impl Preprocessor {
     pub fn endif(&mut self, args: &[u8], location: &Location, pass: u8, diags: &mut Diagnostics) {
         if !args.is_empty() {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -891,6 +922,7 @@ impl Preprocessor {
         }
         if self.cc.pop().is_none() {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -933,6 +965,7 @@ impl Preprocessor {
     ) -> Directive {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
+                DiagCode::PP_NAME,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -1004,6 +1037,7 @@ impl Preprocessor {
             }
             "error" => {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -1013,6 +1047,7 @@ impl Preprocessor {
             }
             "warn" => {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Warn1,
                     Some(location.clone()),
@@ -1022,6 +1057,7 @@ impl Preprocessor {
             }
             "note" => {
                 diags.report(
+                    DiagCode::PP_NAME,
                     pass,
                     Level::Info,
                     Some(location.clone()),
@@ -1240,6 +1276,7 @@ impl Preprocessor {
                                     dst.push(w);
                                 } else {
                                     diags.report(
+                                        DiagCode::PP_NAME,
                                         pass,
                                         Level::Error,
                                         Some(location.clone()),
@@ -1265,6 +1302,7 @@ impl Preprocessor {
             if c == 0 {
                 if word_flag == WordFlag::Quoted {
                     diags.report(
+                        DiagCode::PP_NAME,
                         pass,
                         Level::Error,
                         Some(location.clone()),
@@ -1278,7 +1316,13 @@ impl Preprocessor {
             if dst.len() < max_len.saturating_sub(1) {
                 dst.push(c);
             } else {
-                diags.report(pass, Level::Error, Some(location.clone()), "Line too long");
+                diags.report(
+                    DiagCode::PP_NAME,
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    "Line too long",
+                );
                 return None;
             }
         }

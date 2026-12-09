@@ -79,7 +79,12 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
         } else {
             plain_kind(item.level).to_owned()
         };
-        let mut out = format!("{kind}: {}\n\n", item.message).into_bytes();
+        let code_suffix = match &item.code {
+            Some(code) if code.starts_with('E') => format!("[{code}]"),
+            Some(name) => format!("[{name}]"),
+            None => String::new(),
+        };
+        let mut out = format!("{kind}{code_suffix}: {}\n\n", item.message).into_bytes();
         if let Some(help) = &item.help {
             let head = if colors == Colors::On {
                 format!("{}{}{}", "\x1b[1;32m", "help", "\x1b[0m")
@@ -131,7 +136,15 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
     } else {
         plain_kind(item.level).to_owned()
     };
-    out.extend_from_slice(format!("{kind}: {}\n", item.message).as_bytes());
+    // The header: `error[E011]:` for the numbered error codes,
+    // `warning[default_origin]:` for the named warning codes, and the bare
+    // level word when the diagnostic carries none.
+    let code_suffix = match &item.code {
+        Some(code) if code.starts_with('E') => format!("[{code}]"),
+        Some(name) => format!("[{name}]"),
+        None => String::new(),
+    };
+    out.extend_from_slice(format!("{kind}{code_suffix}: {}\n", item.message).as_bytes());
 
     // The gutter width follows the line number; every block line aligns.
     let width = location.line.to_string().len();

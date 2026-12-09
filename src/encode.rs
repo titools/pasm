@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 use crate::diag::{Diagnostics, Level, Location};
+use crate::diag_code::DiagCode;
 use crate::expr::{Endianness, LabelLookup};
 use crate::isa::{self, ArgType, Field, OP_ADD, PruArg, TokenType};
 
@@ -89,13 +90,20 @@ pub struct OpEnv<'a> {
 }
 
 /// Reports `message` at `location` — the `Report(); return 0;` pair.
-fn fail(diags: &mut Diagnostics, pass: u8, location: &Location, message: impl Into<String>) {
-    diags.report(pass, Level::Error, Some(location.clone()), message);
+fn fail(
+    code: DiagCode,
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: impl Into<String>,
+) {
+    diags.report(code, pass, Level::Error, Some(location.clone()), message);
 }
 
 /// Reports `message` with an under-span label and an optional `= help:`
 /// suggestion.
 fn fail_labelled(
+    code: DiagCode,
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
@@ -103,7 +111,7 @@ fn fail_labelled(
     label: &str,
     help: Option<&str>,
 ) {
-    diags.report(pass, Level::Error, Some(location.clone()), message);
+    diags.report(code, pass, Level::Error, Some(location.clone()), message);
     diags.annotate_last_label(label);
     if let Some(help) = help {
         diags.annotate_last_help(help);
@@ -136,6 +144,7 @@ pub fn process_op(
     if op == 0 {
         let word = term(terms, 0);
         fail_labelled(
+            DiagCode::INVALID_OPCODE,
             diags,
             env.pass,
             location,
@@ -157,6 +166,7 @@ pub fn process_op(
         OP_NOT => {
             if !(3..=4).contains(&term_cnt) {
                 fail(
+                    DiagCode::DOT_OPERANDS,
                     diags,
                     pass,
                     loc,
@@ -174,6 +184,7 @@ pub fn process_op(
         1..=14 | OP_LMBD | OP_NOP0..=OP_NOPF | isa::OP_NOP => {
             if op == OP_LMBD && env.core < 1 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -188,6 +199,7 @@ pub fn process_op(
             }
             if ((OP_NOP0..=OP_NOPF).contains(&op) || op == isa::OP_NOP) && env.core < 3 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -199,6 +211,7 @@ pub fn process_op(
             }
             if (OP_NOP0..=OP_NOPF).contains(&op) && env.core < 3 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -211,14 +224,26 @@ pub fn process_op(
             // The bare clpru `NOP` is a one-word no-op.
             if op == isa::OP_NOP {
                 if term_cnt != 1 {
-                    fail(diags, pass, loc, "Expected no operands");
+                    fail(
+                        DiagCode::DOT_OPERANDS,
+                        diags,
+                        pass,
+                        loc,
+                        "Expected no operands",
+                    );
                     return false;
                 }
                 code_arithmetic(env, OP_NOP0, &[PruArg::default(); 4], emit);
                 return true;
             }
             if term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 3 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 3 operands",
+                );
                 return false;
             }
             // D1: the guide gives LSL/LSR `OP(31)`; pasm 0.87 accepts
@@ -238,7 +263,13 @@ pub fn process_op(
             // CLR/SET keep their own opcode; only the operand layout is
             // "arithmetic".
             if !(2..=4).contains(&term_cnt) {
-                fail(diags, pass, loc, "Expected 1 to 3 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 1 to 3 operands",
+                );
                 return false;
             }
             if term_cnt == 4 {
@@ -253,6 +284,7 @@ pub fn process_op(
                 };
                 if inst[0].ty != ArgType::RegisterBit {
                     fail_labelled(
+                        DiagCode::OPERAND_SYNTAX,
                         diags,
                         pass,
                         loc,
@@ -310,7 +342,13 @@ pub fn process_op(
         17 => {
             // OP_LDI
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -325,7 +363,13 @@ pub fn process_op(
             // `ldi32 rX, imm` (`clpru-dialect`): one LDI when the immediate
             // fits 16 bits, otherwise the upper half first, then the low half.
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -342,7 +386,13 @@ pub fn process_op(
         }
         OP_MOV => {
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             // If the second term is not reg, treat similar to LDI.
@@ -384,6 +434,7 @@ pub fn process_op(
         OP_SCAN => {
             if env.core != 1 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -394,7 +445,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             inst[0] = match isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx) {
@@ -403,6 +460,7 @@ pub fn process_op(
             };
             if inst[0].field != Field::Full {
                 fail_labelled(
+                    DiagCode::OPERAND_SYNTAX,
                     diags,
                     pass,
                     loc,
@@ -433,6 +491,7 @@ pub fn process_op(
             // OP_HALT
             if env.core < 1 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -443,7 +502,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 1 {
-                fail(diags, pass, loc, "Expected no operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected no operands",
+                );
                 return false;
             }
             emit(0x15u32 << 25);
@@ -452,6 +517,7 @@ pub fn process_op(
         OP_SLP => {
             if env.core < 1 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -462,7 +528,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 2 {
-                fail(diags, pass, loc, "Expected 1 operand");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 1 operand",
+                );
                 return false;
             }
             let imm = isa::get_im_value(&term(terms, 1), 1, 0, 1, &mut cx);
@@ -488,6 +560,7 @@ pub fn process_op(
             // The Sx forms are V3-gated on top of the shared V2 gate.
             if matches!(op, OP_SXIN | OP_SXOUT | OP_SXCHG) && env.core < 3 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -499,6 +572,7 @@ pub fn process_op(
             }
             if env.core < 2 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -509,7 +583,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 3 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 3 operands",
+                );
                 return false;
             }
             let id = isa::get_im_value(&term(terms, 1), 1, 0, 253, &mut cx);
@@ -520,6 +600,7 @@ pub fn process_op(
                 let Some(arg) = arg else { return false };
                 if arg.value == 31 {
                     fail_labelled(
+                        DiagCode::OPERAND_SYNTAX,
                         diags,
                         pass,
                         loc,
@@ -567,6 +648,7 @@ pub fn process_op(
             // OP_LFC — V0 only.
             if env.core != 0 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -577,7 +659,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -591,6 +679,7 @@ pub fn process_op(
             // OP_STC — V0 only.
             if env.core != 0 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -601,7 +690,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 && term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 2 or 3 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 or 3 operands",
+                );
                 return false;
             }
             let src = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -642,7 +737,13 @@ pub fn process_op(
         24 => {
             // OP_JAL
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -662,7 +763,13 @@ pub fn process_op(
         }
         OP_RET => {
             if term_cnt != 1 {
-                fail(diags, pass, loc, "Expected no operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected no operands",
+                );
                 return false;
             }
             inst[1] = PruArg {
@@ -677,7 +784,13 @@ pub fn process_op(
         25 | 36 => {
             // OP_JMP | OP_CALL
             if term_cnt != 2 {
-                fail(diags, pass, loc, "Expected 1 operand");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 1 operand",
+                );
                 return false;
             }
             if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
@@ -710,6 +823,7 @@ pub fn process_op(
             }
             if env.core < 3 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -720,7 +834,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             let off = isa::get_loop_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -734,7 +854,13 @@ pub fn process_op(
                 let arg = isa::get_im_value(&term(terms, 2), 2, 0, 256, &mut cx);
                 let Some(arg) = arg else { return false };
                 if arg.value == 0 {
-                    fail(diags, pass, loc, "Null loop count");
+                    fail(
+                        DiagCode::OPERAND_SYNTAX,
+                        diags,
+                        pass,
+                        loc,
+                        "Null loop count",
+                    );
                     return false;
                 }
                 inst[1] = arg;
@@ -759,7 +885,13 @@ pub fn process_op(
                 _ => 0xDu32 << 27,  // QBNE
             };
             if term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 3 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 3 operands",
+                );
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -783,7 +915,13 @@ pub fn process_op(
         32 => {
             // OP_QBA
             if term_cnt != 2 {
-                fail(diags, pass, loc, "Expected 1 operand");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 1 operand",
+                );
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -804,7 +942,13 @@ pub fn process_op(
                 0x19u32 << 27
             };
             if term_cnt != 3 && term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 2 to 3 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 to 3 operands",
+                );
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -827,7 +971,13 @@ pub fn process_op(
                 0x19u32 << 27
             };
             if !(2..=3).contains(&term_cnt) {
-                fail(diags, pass, loc, "Expected 1 to 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 1 to 2 operands",
+                );
                 return false;
             }
             // WBC/WBS force a zero offset.
@@ -849,6 +999,7 @@ pub fn process_op(
         OP_FILL => {
             if env.core < 2 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -859,7 +1010,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
@@ -868,6 +1025,7 @@ pub fn process_op(
             let Some(len) = len else { return false };
             if start.value + len.value > 124 {
                 fail(
+                    DiagCode::OPERAND_SYNTAX,
                     diags,
                     pass,
                     loc,
@@ -876,7 +1034,13 @@ pub fn process_op(
                 return false;
             }
             if len.value == 0 {
-                fail(diags, pass, loc, "Zero length fill");
+                fail(
+                    DiagCode::OPERAND_SYNTAX,
+                    diags,
+                    pass,
+                    loc,
+                    "Zero length fill",
+                );
                 return false;
             }
             // Implement with XIN.
@@ -892,6 +1056,7 @@ pub fn process_op(
         OP_ZERO => {
             if env.core < 1 {
                 fail_labelled(
+                    DiagCode::CORE_VERSION,
                     diags,
                     pass,
                     loc,
@@ -902,7 +1067,13 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands");
+                fail(
+                    DiagCode::DOT_OPERANDS,
+                    diags,
+                    pass,
+                    loc,
+                    "Expected 2 operands",
+                );
                 return false;
             }
             let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
@@ -911,6 +1082,7 @@ pub fn process_op(
             let Some(len) = len else { return false };
             if start.value + len.value > 124 {
                 fail(
+                    DiagCode::OPERAND_SYNTAX,
                     diags,
                     pass,
                     loc,
@@ -919,7 +1091,13 @@ pub fn process_op(
                 return false;
             }
             if len.value == 0 {
-                fail(diags, pass, loc, "Zero length clear");
+                fail(
+                    DiagCode::OPERAND_SYNTAX,
+                    diags,
+                    pass,
+                    loc,
+                    "Zero length clear",
+                );
                 return false;
             }
             if env.core >= 2 {
@@ -948,6 +1126,7 @@ pub fn process_op(
         _ => {
             let word = term(terms, 0);
             fail_labelled(
+                DiagCode::INVALID_OPCODE,
                 diags,
                 pass,
                 loc,
@@ -1041,6 +1220,7 @@ fn code_mvi(
     };
     if env.core < 1 {
         fail(
+            DiagCode::CORE_VERSION,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1050,6 +1230,7 @@ fn code_mvi(
     }
     if term_cnt == 4 {
         fail(
+            DiagCode::OPERAND_SYNTAX,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1059,6 +1240,7 @@ fn code_mvi(
     }
     if term_cnt != 3 {
         fail(
+            DiagCode::DOT_OPERANDS,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1111,6 +1293,7 @@ fn code_mvi(
     // CODE_MVI_PLUS.
     if env.core < 2 {
         fail(
+            DiagCode::OPERAND_SYNTAX,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1183,6 +1366,7 @@ fn code_mvi(
             && (inst[1].value != 1 || inst[1].field.bits() > Field::B3.bits()))
     {
         fail(
+            DiagCode::OPERAND_SYNTAX,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1192,6 +1376,7 @@ fn code_mvi(
     }
     if itype == 0 {
         fail_labelled(
+            DiagCode::OPERAND_SYNTAX,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1233,6 +1418,7 @@ fn code_burst(
     };
     if term_cnt != 5 {
         fail(
+            DiagCode::DOT_OPERANDS,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1255,6 +1441,7 @@ fn code_burst(
         let Some(arg) = arg else { return false };
         if arg.field != Field::Full {
             fail(
+                DiagCode::OPERAND_SYNTAX,
                 cx.diags,
                 cx.pass,
                 cx.location,
@@ -1384,6 +1571,7 @@ fn bittest_tail(
         // "OPCODE …, Rtest.Tnn"
         if inst[1].ty != ArgType::RegisterBit {
             fail_labelled(
+                DiagCode::OPERAND_SYNTAX,
                 cx.diags,
                 cx.pass,
                 cx.location,
@@ -1405,6 +1593,7 @@ fn bittest_tail(
         // "OPCODE …, Rtest, OP(255)"
         if inst[1].ty != ArgType::Register {
             fail_labelled(
+                DiagCode::OPERAND_SYNTAX,
                 cx.diags,
                 cx.pass,
                 cx.location,

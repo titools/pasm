@@ -10,6 +10,7 @@
 use std::mem;
 
 use crate::diag::{Diagnostics, Level, Location};
+use crate::diag_code::DiagCode;
 
 /// Terms hold at most 127 bytes.
 const TOKEN_MAX_LEN: usize = 128;
@@ -57,24 +58,26 @@ pub(crate) fn label_char(c: u8, first: bool) -> bool {
 
 /// Reports `message` against `location` and returns parse failure.
 fn fail(
+    code: DiagCode,
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
     message: impl Into<String>,
 ) -> Option<SrcLine> {
-    diags.report(pass, Level::Error, Some(location.clone()), message);
+    diags.report(code, pass, Level::Error, Some(location.clone()), message);
     None
 }
 
 /// `fail` with a token span: the renderer underlines exactly this range.
 fn fail_span(
+    code: DiagCode,
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
     message: impl Into<String>,
     span: (u32, u32),
 ) -> Option<SrcLine> {
-    diags.report(pass, Level::Error, Some(location.clone()), message);
+    diags.report(code, pass, Level::Error, Some(location.clone()), message);
     diags.annotate_last_span(span);
     None
 }
@@ -103,6 +106,7 @@ pub fn parse_source_line(
         src_idx += 1;
         if !label_char(c, true) && c != b'.' {
             fail(
+                DiagCode::CMD_SYNTAX,
                 diags,
                 pass,
                 location,
@@ -120,7 +124,13 @@ pub fn parse_source_line(
         let mut word = Vec::new();
         loop {
             if word.len() >= TOKEN_MAX_LEN - 1 {
-                return fail(diags, pass, location, "Cmd/Opcode too long");
+                return fail(
+                    DiagCode::CMD_TOO_LONG,
+                    diags,
+                    pass,
+                    location,
+                    "Cmd/Opcode too long",
+                );
             }
             word.push(c);
             c = *src.get(src_idx).unwrap_or(&0);
@@ -136,6 +146,7 @@ pub fn parse_source_line(
         if c == b':' {
             if pa.flags & SRC_FLG_LABEL != 0 {
                 fail_span(
+                    DiagCode::TWO_LABELS,
                     diags,
                     pass,
                     location,
@@ -163,6 +174,7 @@ pub fn parse_source_line(
 
         if c != b' ' && c != 0 && c != 0x09 {
             fail(
+                DiagCode::CMD_SYNTAX,
                 diags,
                 pass,
                 location,
@@ -188,6 +200,7 @@ pub fn parse_source_line(
             parm_cnt += 1;
             if parm_cnt == MAX_TOKENS {
                 return fail(
+                    DiagCode::TOO_MANY_PARAMS,
                     diags,
                     pass,
                     location,
@@ -231,6 +244,7 @@ pub fn parse_source_line(
                 && c != b'$'
             {
                 return fail_span(
+                    DiagCode::PARAM_SYNTAX,
                     diags,
                     pass,
                     location,
@@ -244,6 +258,7 @@ pub fn parse_source_line(
                 while c != 0 {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
                         return fail_span(
+                            DiagCode::PARAM_SYNTAX,
                             diags,
                             pass,
                             location,
@@ -261,6 +276,7 @@ pub fn parse_source_line(
                 while c != 0 && c != b',' && c != b' ' && c != 0x09 {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
                         return fail_span(
+                            DiagCode::PARAM_SYNTAX,
                             diags,
                             pass,
                             location,
@@ -280,6 +296,7 @@ pub fn parse_source_line(
                 while c != 0 && c != b',' {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
                         return fail_span(
+                            DiagCode::PARAM_SYNTAX,
                             diags,
                             pass,
                             location,
@@ -311,6 +328,7 @@ pub fn parse_source_line(
                 c = *src.get(src_idx).unwrap_or(&0);
             } else if c != 0 {
                 return fail_span(
+                    DiagCode::PARAM_SYNTAX,
                     diags,
                     pass,
                     location,
