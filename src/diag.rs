@@ -117,6 +117,11 @@ pub struct Diagnostic {
     /// The token span within the location's line: the renderer underlines
     /// exactly this range (`lexer-rework`). `None` = the whole line.
     pub span: Option<(u32, u32)>,
+    /// The under-span explanation: what exactly is wrong at the marked
+    /// range. `None` renders the bare carets with the level word.
+    pub label: Option<String>,
+    /// A follow-up suggestion, rendered as `= help:` after the snippet.
+    pub help: Option<String>,
 }
 
 impl Diagnostic {
@@ -171,7 +176,14 @@ impl Diagnostics {
     /// cumulative counters. A level suppressed in this pass is dropped before
     /// it is counted, exactly as the report gate does.
     /// 1060–1064).
-    pub fn report(&mut self, pass: u8, level: Level, location: Option<Location>, message: String) {
+    pub fn report(
+        &mut self,
+        pass: u8,
+        level: Level,
+        location: Option<Location>,
+        message: impl Into<String>,
+    ) {
+        let message = message.into();
         if !level.printed_in(pass) {
             return;
         }
@@ -190,25 +202,29 @@ impl Diagnostics {
             pass,
             raw: level.is_raw(),
             span: None,
+            label: None,
+            help: None,
         });
     }
 
     /// A raw stderr line the driver prints with a plain `fprintf` — no
     /// prefix, no framing, no counter.
-    pub fn report_raw(&mut self, pass: u8, message: String) {
+    pub fn report_raw(&mut self, pass: u8, message: impl Into<String>) {
         self.report(pass, Level::Abort, None, message);
     }
 
     /// A raw, counted stderr line: the "Offset changed" check prints the
     /// `Error: ` itself and still bumps the error count.
-    pub fn report_raw_counted(&mut self, pass: u8, message: String) {
+    pub fn report_raw_counted(&mut self, pass: u8, message: impl Into<String>) {
         self.items.push(Diagnostic {
             level: Level::Error,
             location: None,
-            message,
+            message: message.into(),
             pass,
             raw: true,
             span: None,
+            label: None,
+            help: None,
         });
         self.errors += 1;
     }
@@ -253,6 +269,23 @@ impl Diagnostics {
     pub fn annotate_last_span(&mut self, span: (u32, u32)) {
         if let Some(last) = self.items.last_mut() {
             last.span = Some(span);
+        }
+    }
+
+    /// Attaches the under-span explanation to the most recent diagnostic:
+    /// what exactly is wrong at the marked range, rendered after the carets
+    /// in place of the bare level word.
+    pub fn annotate_last_label(&mut self, label: impl Into<String>) {
+        if let Some(last) = self.items.last_mut() {
+            last.label = Some(label.into());
+        }
+    }
+
+    /// Attaches a follow-up suggestion to the most recent diagnostic,
+    /// rendered as `= help:` after the snippet.
+    pub fn annotate_last_help(&mut self, help: impl Into<String>) {
+        if let Some(last) = self.items.last_mut() {
+            last.help = Some(help.into());
         }
     }
 
@@ -307,6 +340,8 @@ mod tests {
             pass: 1,
             raw: false,
             span: None,
+            label: None,
+            help: None,
         }
     }
 
@@ -333,6 +368,8 @@ mod tests {
             pass: 0,
             raw: false,
             span: None,
+            label: None,
+            help: None,
         };
         assert_eq!(d.rendered(), "Error: Unable to open output file: x.img\n\n");
     }
@@ -353,6 +390,8 @@ mod tests {
                 pass: 1,
                 raw: false,
                 span: None,
+                label: None,
+                help: None,
             };
             let rendered = d.rendered();
             assert!(rendered.starts_with(prefix), "{prefix:?} -> {rendered:?}");
@@ -362,9 +401,9 @@ mod tests {
     #[test]
     fn counters_are_cumulative_and_fatal_sets_the_flag() {
         let mut d = Diagnostics::new();
-        d.report(1, Level::Warn1, None, "w".to_owned());
-        d.report(1, Level::Error, None, "e".to_owned());
-        d.report(2, Level::Fatal, None, "f".to_owned());
+        d.report(1, Level::Warn1, None, "w");
+        d.report(1, Level::Error, None, "e");
+        d.report(2, Level::Fatal, None, "f");
         assert_eq!(d.errors(), 2);
         assert_eq!(d.warnings(), 1);
         assert!(d.fatal);
@@ -375,18 +414,18 @@ mod tests {
     fn twenty_five_errors_trigger_the_abort() {
         let mut d = Diagnostics::new();
         for _ in 0..24 {
-            d.report(1, Level::Error, None, "e".to_owned());
+            d.report(1, Level::Error, None, "e");
         }
         assert!(!d.must_abort());
-        d.report(1, Level::Error, None, "e".to_owned());
+        d.report(1, Level::Error, None, "e");
         assert!(d.must_abort());
     }
 
     #[test]
     fn info_goes_to_stdout_and_warn_to_stderr() {
         let mut d = Diagnostics::new();
-        d.report(1, Level::Info, None, "note text".to_owned());
-        d.report(1, Level::Warn1, None, "warn text".to_owned());
+        d.report(1, Level::Info, None, "note text");
+        d.report(1, Level::Warn1, None, "warn text");
         let (stdout, stderr) = d.rendered_for_pass(1);
         assert_eq!(String::from_utf8(stdout).unwrap(), "Note: note text\n\n");
         assert_eq!(String::from_utf8(stderr).unwrap(), "Warning: warn text\n\n");
@@ -395,10 +434,10 @@ mod tests {
     #[test]
     fn pass_filtering_follows_the_reference_table() {
         let mut d = Diagnostics::new();
-        d.report(1, Level::Warn1, None, "w1".to_owned());
-        d.report(2, Level::Warn1, None, "w1-in-2".to_owned());
-        d.report(1, Level::Warn2, None, "w2-in-1".to_owned());
-        d.report(2, Level::Warn2, None, "w2".to_owned());
+        d.report(1, Level::Warn1, None, "w1");
+        d.report(2, Level::Warn1, None, "w1-in-2");
+        d.report(1, Level::Warn2, None, "w2-in-1");
+        d.report(2, Level::Warn2, None, "w2");
 
         // Pass 1: Info/Warn1 printed, Warn2 dropped.
         let (out1, err1) = d.rendered_for_pass(1);
@@ -412,7 +451,7 @@ mod tests {
     #[test]
     fn summary_line_matches_the_reference_framing() {
         let mut d = Diagnostics::new();
-        d.report(1, Level::Error, None, "e".to_owned());
+        d.report(1, Level::Error, None, "e");
         assert_eq!(
             String::from_utf8(d.pass_summary(1)).unwrap(),
             "\nPass 1 : 1 Error(s), 0 Warning(s)\n\n"

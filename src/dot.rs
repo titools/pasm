@@ -187,13 +187,40 @@ pub enum DotRequest {
 }
 
 /// Reports `message` at `location`.
-fn fail(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) -> DotResult {
+fn fail(
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: impl Into<String>,
+) -> DotResult {
     diags.report(pass, Level::Error, Some(location.clone()), message);
     DotResult::Failed
 }
 
+/// Annotates the most recent diagnostic with the span of term `at` (the
+/// command word for 0, an operand for 1…), an under-span label and an
+/// optional `= help:` suggestion. `env.spans` is empty in the unit tests, so
+/// the span stays unset there and the whole line underlines.
+fn annotate(
+    env: &DotEnv<'_>,
+    diags: &mut Diagnostics,
+    at: usize,
+    label: Option<String>,
+    help: Option<&str>,
+) {
+    if let Some(span) = env.spans.get(at).copied().filter(|span| span.1 > span.0) {
+        diags.annotate_last_span(span);
+    }
+    if let Some(label) = label {
+        diags.annotate_last_label(label);
+    }
+    if let Some(help) = help {
+        diags.annotate_last_help(help);
+    }
+}
+
 /// Reports a pass-1 warning at `location` (`REP_WARN1`).
-fn warn1(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) {
+fn warn1(diags: &mut Diagnostics, pass: u8, location: &Location, message: impl Into<String>) {
     diags.report(pass, Level::Warn1, Some(location.clone()), message);
 }
 
@@ -223,14 +250,35 @@ pub fn dot_command(
     // The case-insensitive table lookup: any dotted word reaches here;
     // unknown names report.
     let Some(cmd) = DotCmd::from_name(&command) else {
-        return fail(diags, pass, loc, "Unrecognized dot command".to_owned());
+        fail(diags, pass, loc, "Unrecognized dot command");
+        annotate(
+            env,
+            diags,
+            0,
+            Some("this word is not a dot command".into()),
+            None,
+        );
+        if let Some(guess) = isa::suggest_dot_command(&command) {
+            diags.annotate_last_help(format!(
+                "a dot command with a similar name exists: `{guess}`"
+            ));
+        }
+        return DotResult::Failed;
     };
 
     match cmd {
         DotCmd::Main => {
             // `.main NAME` — a compatibility warning only.
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the source name")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let operand = term(terms, 1);
             let mut quote = 0usize;
@@ -270,54 +318,123 @@ pub fn dot_command(
                 idx += 1;
             }
             if at(idx) != 0 {
-                return fail(diags, pass, loc, "Trailing characters on name".to_owned());
+                fail(diags, pass, loc, "Trailing characters on name");
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some("nothing may follow the source name".into()),
+                    None,
+                );
+                return DotResult::Failed;
             }
             if quote != 0 {
-                return fail(diags, pass, loc, "Unbalanced quotes on name".to_owned());
+                fail(diags, pass, loc, "Unbalanced quotes on name");
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some("this string is missing its closing quote".into()),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Done
         }
         DotCmd::End => {
             // `.end` — do nothing.
             if term_cnt != 1 {
-                return fail(diags, pass, loc, "Expected no operands".to_owned());
+                fail(diags, pass, loc, "Expected no operands");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes no operands")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Done
         }
         DotCmd::Proc => {
             // `.proc NAME` — synthesise the label `.<name>:` for re-parse.
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the scope name")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Line(format!(".{}:", term(terms, 1)))
         }
         DotCmd::Ret => {
             // `.ret` — synthesise the literal jump to the default register.
             if term_cnt != 1 {
-                return fail(diags, pass, loc, "Expected no operands".to_owned());
+                fail(diags, pass, loc, "Expected no operands");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes no operands")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             if state.ret_reg_set {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
-                    ".ret incompatible with .setcallreg, use ret".to_owned(),
+                    ".ret incompatible with .setcallreg, use ret",
                 );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(".setcallreg replaced the default return register".into()),
+                    Some("assemble the bare `ret` mnemonic here instead"),
+                );
+                return DotResult::Failed;
             }
             if env.core > 1 {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
-                    ".ret illegal with specified core version, use ret".to_owned(),
+                    ".ret illegal with specified core version, use ret",
                 );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "the `.ret` pseudo-instruction needs core version 1 or newer, `-V{}` was passed",
+                        env.core
+                    )),
+                    Some("assemble the bare `ret` mnemonic here instead"),
+                );
+                return DotResult::Failed;
             }
             DotResult::Line("jmp     r30.w0".to_owned())
         }
         DotCmd::Origin => {
             // `.origin EXPR`
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`{command}` takes one operand — the new origin expression"
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let Ok(val) = expr::expression(
                 &term(terms, 1),
@@ -327,20 +444,39 @@ pub fn dot_command(
                 env.lookup,
                 env.endianness,
             ) else {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     "Error in processing .origin value".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some("this operand is not a valid expression".into()),
+                    None,
+                );
+                return DotResult::Failed;
             };
             if env.core == 0 {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     ".origin illegal with specified core version".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`.origin` needs core version 1 or newer, `-V{}` was passed",
+                        env.core
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             // The C stores through an int*: a value above INT_MAX reinterprets
             // as negative, and the comparison below is signed.
@@ -371,7 +507,17 @@ pub fn dot_command(
         DotCmd::Entrypoint => {
             // `.entrypoint EXPR`
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`{command}` takes one operand — the entry-point expression"
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let Ok(val) = expr::expression(
                 &term(terms, 1),
@@ -381,28 +527,55 @@ pub fn dot_command(
                 env.lookup,
                 env.endianness,
             ) else {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     "Error in processing .entrypoint value".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some("this operand is not a valid expression".into()),
+                    None,
+                );
+                return DotResult::Failed;
             };
             if env.core == 0 {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     ".entrypoint illegal with specified core version".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`.entrypoint` needs core version 1 or newer, `-V{}` was passed",
+                        env.core
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             if state.have_entry {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     "Multiple .entrypoint declarations".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some("the entry point was already declared earlier in the program".into()),
+                    None,
+                );
+                return DotResult::Failed;
             }
 
             let entry = val as i32;
@@ -413,7 +586,17 @@ pub fn dot_command(
         DotCmd::Struct => {
             // `.struct NAME` → StructNew
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`{command}` takes one operand — the structure name"
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::StructNew {
                 name: term(terms, 1),
@@ -422,14 +605,30 @@ pub fn dot_command(
         DotCmd::Ends => {
             // `.ends` → StructEnd
             if term_cnt != 1 {
-                return fail(diags, pass, loc, "Expected no operands".to_owned());
+                fail(diags, pass, loc, "Expected no operands");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes no operands")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::StructEnd)
         }
         DotCmd::U32 | DotCmd::U16 | DotCmd::U8 => {
             // `.u32` / `.u16` / `.u8` → StructAddElement
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the element name")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let size = match cmd {
                 DotCmd::U32 => 4u32,
@@ -447,7 +646,7 @@ pub fn dot_command(
         DotCmd::Assign => {
             // `.assign T, Rs, Re, I` → StructAssign
             if term_cnt != 5 {
-                return fail(diags, pass, loc, "Expected 4 operands".to_owned());
+                return fail(diags, pass, loc, "Expected 4 operands");
             }
             DotResult::Request(DotRequest::StructAssign {
                 template: term(terms, 1),
@@ -459,28 +658,68 @@ pub fn dot_command(
         DotCmd::SetCallReg => {
             // `.setcallreg REG.Wx`
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`{command}` takes one operand — the return register, e.g. `r30.w0`"
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             if env.core == 0 {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     ".setcallreg illegal with specified core version".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`.setcallreg` needs core version 1 or newer, `-V{}` was passed",
+                        env.core
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             // The redefinition check is pass-1 only; the flag is never
             // cleared between passes.
             if pass == 1 && state.ret_reg_set {
-                return fail(diags, pass, loc, ".setcallreg redefinition".to_owned());
+                fail(diags, pass, loc, ".setcallreg redefinition");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some("the return register was already set earlier in the program".into()),
+                    None,
+                );
+                return DotResult::Failed;
             }
             if state.code_offset >= 0 {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     "Can not use .setcallreg after code generation".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(
+                        "code words were already emitted — the directive must come first"
+                            .to_owned(),
+                    ),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let mut cx = isa::ArgCx::new(pass, loc, diags, env.lookup, env.endianness);
             let Some(arg) = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx)
@@ -494,18 +733,36 @@ pub fn dot_command(
                     state.ret_reg_set = true;
                     DotResult::Done
                 }
-                _ => fail(
-                    diags,
-                    pass,
-                    loc,
-                    "Register field must be r0 to r30 and 16 bits wide".to_owned(),
-                ),
+                _ => {
+                    fail(
+                        diags,
+                        pass,
+                        loc,
+                        "Register field must be r0 to r30 and 16 bits wide".to_owned(),
+                    );
+                    annotate(
+                        env,
+                        diags,
+                        1,
+                        Some("this register is not a valid return register".into()),
+                        None,
+                    );
+                    DotResult::Failed
+                }
             }
         }
         DotCmd::Enter => {
             // `.enter NAME` → ScopeEnter
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the scope name")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::ScopeEnter {
                 name: term(terms, 1),
@@ -514,7 +771,15 @@ pub fn dot_command(
         DotCmd::Leave => {
             // `.leave NAME` → ScopeLeave
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the scope name")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::ScopeLeave {
                 name: term(terms, 1),
@@ -523,7 +788,15 @@ pub fn dot_command(
         DotCmd::Using => {
             // `.using NAME` → ScopeUsing
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the scope name")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::ScopeUsing {
                 name: term(terms, 1),
@@ -533,7 +806,15 @@ pub fn dot_command(
             // `.macro NAME` → MacroEnter: the engine reads the body (its
             // reader and preprocessor) and registers the macro.
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the macro name")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::MacroDefine {
                 name: term(terms, 1),
@@ -547,7 +828,15 @@ pub fn dot_command(
                 pass,
                 loc,
                 format!("{command} can not be used outside of macro"),
-            )
+            );
+            annotate(
+                env,
+                diags,
+                0,
+                Some("this directive is only valid inside a `.macro` body".into()),
+                None,
+            );
+            DotResult::Failed
         }
         // clpru declarations (`clpru-dialect`): accepted, no image effect.
         DotCmd::Global
@@ -565,7 +854,7 @@ pub fn dot_command(
             // `name .set value`: the label slot names the equate.
             if let Some(name) = label {
                 if term_cnt != 2 {
-                    return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                    return fail(diags, pass, loc, "Expected 1 operand");
                 }
                 DotResult::Request(DotRequest::Define {
                     name: name.to_owned(),
@@ -578,13 +867,31 @@ pub fn dot_command(
                     pass,
                     loc,
                     "Set requires a label: name .set value".to_owned(),
-                )
+                );
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some("the equate name comes from the line's label".into()),
+                    Some("syntax: `name .set value`"),
+                );
+                DotResult::Failed
             }
         }
         DotCmd::Asg => {
             // `.asg replacement, name`.
             if term_cnt != 3 {
-                return fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`{command}` takes two operands — the replacement text and the symbol name"
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::Define {
                 name: term(terms, 2),
@@ -595,10 +902,18 @@ pub fn dot_command(
         DotCmd::Word => {
             // `.word v1[, v2 ...]`: one word per operand.
             if term_cnt < 2 {
-                return fail(diags, pass, loc, "Expected at least 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected at least 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one or more value expressions")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let mut words = Vec::with_capacity(term_cnt - 1);
-            for operand in &terms[1..] {
+            for (offset, operand) in terms[1..].iter().enumerate() {
                 let Ok(val) = expr::expression(
                     &String::from_utf8_lossy(operand),
                     pass,
@@ -607,12 +922,20 @@ pub fn dot_command(
                     env.lookup,
                     env.endianness,
                 ) else {
-                    return fail(
+                    fail(
                         diags,
                         pass,
                         loc,
                         "Error in processing .word value".to_owned(),
                     );
+                    annotate(
+                        env,
+                        diags,
+                        offset + 1,
+                        Some("this operand is not a valid expression".into()),
+                        None,
+                    );
+                    return DotResult::Failed;
                 };
                 words.push(val);
             }
@@ -622,7 +945,17 @@ pub fn dot_command(
             // `.include "file"` / `.include <file>` — same resolution rules as
             // `#include`; the engine runs its `LoadInclude` path.
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`{command}` takes one operand — the file name in quotes or angle brackets"
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             match include::parse_include_operand(
                 term(terms, 1).as_bytes(),
@@ -646,7 +979,17 @@ pub fn dot_command(
             // hands the expression text over; the engine evaluates it against
             // its own lookup every pass.
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!(
+                        "`{command}` takes one operand — the condition expression"
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let expr = term(terms, 1);
             if cmd == DotCmd::If {
@@ -661,7 +1004,15 @@ pub fn dot_command(
             // `.var name[, name…]` (clpru): declare substitution symbols.
             // Values arrive later via `.eval`.
             if term_cnt < 2 {
-                return fail(diags, pass, loc, "Expected at least 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected at least 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one or more symbol names")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let names = terms[1..]
                 .iter()
@@ -674,15 +1025,39 @@ pub fn dot_command(
             // quoted-string concatenation — and define/assign `name`. A
             // repeat reassigns (a deviation from `.set`'s duplicate error).
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — an assignment")),
+                    Some("syntax: `.eval name = expression`"),
+                );
+                return DotResult::Failed;
             }
             let raw = term(terms, 1);
             let Some((name, rhs)) = raw.split_once('=') else {
-                return fail(diags, pass, loc, "Expected 'name = expression'".to_owned());
+                fail(diags, pass, loc, "Expected 'name = expression'");
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some("this operand is missing the `=` and the expression".into()),
+                    Some("syntax: `.eval name = expression`"),
+                );
+                return DotResult::Failed;
             };
             let name = name.trim();
             if name.is_empty() {
-                return fail(diags, pass, loc, "Expected 'name = expression'".to_owned());
+                fail(diags, pass, loc, "Expected 'name = expression'");
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some("the name before `=` is empty".into()),
+                    Some("syntax: `.eval name = expression`"),
+                );
+                return DotResult::Failed;
             }
             let rhs = rhs.trim();
             let value = if rhs.starts_with('"') {
@@ -714,12 +1089,20 @@ pub fn dot_command(
                 match expr::expression(rhs, pass, loc, diags, &combined, env.endianness) {
                     Ok(val) => val.to_string(),
                     Err(_) => {
-                        return fail(
+                        fail(
                             diags,
                             pass,
                             loc,
                             "Error in processing .eval value".to_owned(),
                         );
+                        annotate(
+                            env,
+                            diags,
+                            1,
+                            Some("this expression does not evaluate".into()),
+                            None,
+                        );
+                        return DotResult::Failed;
                     }
                 }
             };
@@ -732,7 +1115,15 @@ pub fn dot_command(
         DotCmd::CodeWord => {
             // `.codeword EXPR` — one word through the caller's GenOp.
             if term_cnt != 2 {
-                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
+                annotate(
+                    env,
+                    diags,
+                    0,
+                    Some(format!("`{command}` takes one operand — the word value")),
+                    None,
+                );
+                return DotResult::Failed;
             }
             let Ok(val) = expr::expression(
                 &term(terms, 1),
@@ -742,12 +1133,20 @@ pub fn dot_command(
                 env.lookup,
                 env.endianness,
             ) else {
-                return fail(
+                fail(
                     diags,
                     pass,
                     loc,
                     "Error in processing .codeword value".to_owned(),
                 );
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some("this operand is not a valid expression".into()),
+                    None,
+                );
+                return DotResult::Failed;
             };
             DotResult::Request(DotRequest::CodeWord { value: val })
         }

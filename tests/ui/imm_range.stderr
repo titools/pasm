@@ -2,5 +2,5 @@ error: Operand 3 immediate value out of range (0-31)
   --> imm_range.p:2:1
    |
  2 | lsl r3, r3, 32
-   | ^^^ error
+   | ^^^ this immediate does not fit the field
 

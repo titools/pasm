@@ -89,8 +89,25 @@ pub struct OpEnv<'a> {
 }
 
 /// Reports `message` at `location` — the `Report(); return 0;` pair.
-fn fail(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) {
+fn fail(diags: &mut Diagnostics, pass: u8, location: &Location, message: impl Into<String>) {
     diags.report(pass, Level::Error, Some(location.clone()), message);
+}
+
+/// Reports `message` with an under-span label and an optional `= help:`
+/// suggestion.
+fn fail_labelled(
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: impl Into<String>,
+    label: &str,
+    help: Option<&str>,
+) {
+    diags.report(pass, Level::Error, Some(location.clone()), message);
+    diags.annotate_last_label(label);
+    if let Some(help) = help {
+        diags.annotate_last_help(help);
+    }
 }
 
 /// The token text of `terms[i]`, losslessly — terms are ASCII in practice,
@@ -117,7 +134,17 @@ pub fn process_op(
 ) -> bool {
     let op = isa::check_opcode(&term(terms, 0));
     if op == 0 {
-        fail(diags, env.pass, location, "Invalid opcode".to_owned());
+        let word = term(terms, 0);
+        fail_labelled(
+            diags,
+            env.pass,
+            location,
+            "Invalid opcode".to_owned(),
+            "this mnemonic is not in the instruction table",
+            isa::suggest_opcode(&word)
+                .map(|guess| format!("a mnemonic with a similar name exists: `{guess}`"))
+                .as_deref(),
+        );
         return false;
     }
     let term_cnt = terms.len();
@@ -146,43 +173,52 @@ pub fn process_op(
         // OP_ADD..OP_MAX (1..14), LMBD, NOP0..NOPF.
         1..=14 | OP_LMBD | OP_NOP0..=OP_NOPF | isa::OP_NOP => {
             if op == OP_LMBD && env.core < 1 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 1 or newer",
+                    Some(&format!(
+                        "`-V{}` was passed; select a later core with `-V1` or higher",
+                        env.core
+                    )),
                 );
                 return false;
             }
             if ((OP_NOP0..=OP_NOPF).contains(&op) || op == isa::OP_NOP) && env.core < 3 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 3 (ICSSG)",
+                    Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
                 return false;
             }
             if (OP_NOP0..=OP_NOPF).contains(&op) && env.core < 3 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 3 (ICSSG)",
+                    Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
                 return false;
             }
             // The bare clpru `NOP` is a one-word no-op.
             if op == isa::OP_NOP {
                 if term_cnt != 1 {
-                    fail(diags, pass, loc, "Expected no operands".to_owned());
+                    fail(diags, pass, loc, "Expected no operands");
                     return false;
                 }
                 code_arithmetic(env, OP_NOP0, &[PruArg::default(); 4], emit);
                 return true;
             }
             if term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 3 operands".to_owned());
+                fail(diags, pass, loc, "Expected 3 operands");
                 return false;
             }
             // D1: the guide gives LSL/LSR `OP(31)`; pasm 0.87 accepts
@@ -202,7 +238,7 @@ pub fn process_op(
             // CLR/SET keep their own opcode; only the operand layout is
             // "arithmetic".
             if !(2..=4).contains(&term_cnt) {
-                fail(diags, pass, loc, "Expected 1 to 3 operands".to_owned());
+                fail(diags, pass, loc, "Expected 1 to 3 operands");
                 return false;
             }
             if term_cnt == 4 {
@@ -216,11 +252,13 @@ pub fn process_op(
                     None => return false,
                 };
                 if inst[0].ty != ArgType::RegisterBit {
-                    fail(
+                    fail_labelled(
                         diags,
                         pass,
                         loc,
                         "Single operand mode must specify .T field".to_owned(),
+                        "this instruction operates on a single bit — name it with a `.T` field",
+                        Some("append the bit number, e.g. `r5.t3`"),
                     );
                     return false;
                 }
@@ -272,7 +310,7 @@ pub fn process_op(
         17 => {
             // OP_LDI
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -287,7 +325,7 @@ pub fn process_op(
             // `ldi32 rX, imm` (`clpru-dialect`): one LDI when the immediate
             // fits 16 bits, otherwise the upper half first, then the low half.
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -304,7 +342,7 @@ pub fn process_op(
         }
         OP_MOV => {
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             // If the second term is not reg, treat similar to LDI.
@@ -345,16 +383,18 @@ pub fn process_op(
         }
         OP_SCAN => {
             if env.core != 1 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction is not available on the passed core version",
+                    None,
                 );
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             inst[0] = match isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx) {
@@ -362,11 +402,13 @@ pub fn process_op(
                 None => return false,
             };
             if inst[0].field != Field::Full {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
                     "Register fields not allowed on operand 1".to_owned(),
+                    "this instruction reads the whole register — no `.wN`/`.bN` field here",
+                    None,
                 );
                 return false;
             }
@@ -390,16 +432,18 @@ pub fn process_op(
         44 => {
             // OP_HALT
             if env.core < 1 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 1 or newer",
+                    Some(&format!("`-V{}` was passed; select `-V1`", env.core)),
                 );
                 return false;
             }
             if term_cnt != 1 {
-                fail(diags, pass, loc, "Expected no operands".to_owned());
+                fail(diags, pass, loc, "Expected no operands");
                 return false;
             }
             emit(0x15u32 << 25);
@@ -407,16 +451,18 @@ pub fn process_op(
         }
         OP_SLP => {
             if env.core < 1 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 1 or newer",
+                    Some(&format!("`-V{}` was passed; select `-V1`", env.core)),
                 );
                 return false;
             }
             if term_cnt != 2 {
-                fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
                 return false;
             }
             let imm = isa::get_im_value(&term(terms, 1), 1, 0, 1, &mut cx);
@@ -441,25 +487,29 @@ pub fn process_op(
             };
             // The Sx forms are V3-gated on top of the shared V2 gate.
             if matches!(op, OP_SXIN | OP_SXOUT | OP_SXCHG) && env.core < 3 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 3 (ICSSG)",
+                    Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
                 return false;
             }
             if env.core < 2 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 2 or newer",
+                    Some(&format!("`-V{}` was passed; select `-V2`", env.core)),
                 );
                 return false;
             }
             if term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 3 operands".to_owned());
+                fail(diags, pass, loc, "Expected 3 operands");
                 return false;
             }
             let id = isa::get_im_value(&term(terms, 1), 1, 0, 253, &mut cx);
@@ -469,7 +519,14 @@ pub fn process_op(
                 let arg = isa::get_register(&term(terms, 2), 2, false, 0, env.core, &mut cx);
                 let Some(arg) = arg else { return false };
                 if arg.value == 31 {
-                    fail(diags, pass, loc, "Operand 2 R31 is illegal".to_owned());
+                    fail_labelled(
+                        diags,
+                        pass,
+                        loc,
+                        "Operand 2 R31 is illegal".to_owned(),
+                        "r31 is the program counter and cannot be written",
+                        None,
+                    );
                     return false;
                 }
                 inst[1] = arg;
@@ -509,16 +566,18 @@ pub fn process_op(
         22 => {
             // OP_LFC — V0 only.
             if env.core != 0 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction is not available on the passed core version",
+                    None,
                 );
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -531,16 +590,18 @@ pub fn process_op(
         23 => {
             // OP_STC — V0 only.
             if env.core != 0 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction is not available on the passed core version",
+                    None,
                 );
                 return false;
             }
             if term_cnt != 3 && term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 2 or 3 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 or 3 operands");
                 return false;
             }
             let src = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -581,7 +642,7 @@ pub fn process_op(
         24 => {
             // OP_JAL
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -601,7 +662,7 @@ pub fn process_op(
         }
         OP_RET => {
             if term_cnt != 1 {
-                fail(diags, pass, loc, "Expected no operands".to_owned());
+                fail(diags, pass, loc, "Expected no operands");
                 return false;
             }
             inst[1] = PruArg {
@@ -616,7 +677,7 @@ pub fn process_op(
         25 | 36 => {
             // OP_JMP | OP_CALL
             if term_cnt != 2 {
-                fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
                 return false;
             }
             if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
@@ -648,16 +709,18 @@ pub fn process_op(
                 opcode |= 1 << 15;
             }
             if env.core < 3 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 3 (ICSSG)",
+                    Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             let off = isa::get_loop_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -671,7 +734,7 @@ pub fn process_op(
                 let arg = isa::get_im_value(&term(terms, 2), 2, 0, 256, &mut cx);
                 let Some(arg) = arg else { return false };
                 if arg.value == 0 {
-                    fail(diags, pass, loc, "Null loop count".to_owned());
+                    fail(diags, pass, loc, "Null loop count");
                     return false;
                 }
                 inst[1] = arg;
@@ -696,7 +759,7 @@ pub fn process_op(
                 _ => 0xDu32 << 27,  // QBNE
             };
             if term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 3 operands".to_owned());
+                fail(diags, pass, loc, "Expected 3 operands");
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -720,7 +783,7 @@ pub fn process_op(
         32 => {
             // OP_QBA
             if term_cnt != 2 {
-                fail(diags, pass, loc, "Expected 1 operand".to_owned());
+                fail(diags, pass, loc, "Expected 1 operand");
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -741,7 +804,7 @@ pub fn process_op(
                 0x19u32 << 27
             };
             if term_cnt != 3 && term_cnt != 4 {
-                fail(diags, pass, loc, "Expected 2 to 3 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 to 3 operands");
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -764,7 +827,7 @@ pub fn process_op(
                 0x19u32 << 27
             };
             if !(2..=3).contains(&term_cnt) {
-                fail(diags, pass, loc, "Expected 1 to 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 1 to 2 operands");
                 return false;
             }
             // WBC/WBS force a zero offset.
@@ -785,16 +848,18 @@ pub fn process_op(
         }
         OP_FILL => {
             if env.core < 2 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 2 or newer",
+                    Some(&format!("`-V{}` was passed; select `-V2`", env.core)),
                 );
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
@@ -811,7 +876,7 @@ pub fn process_op(
                 return false;
             }
             if len.value == 0 {
-                fail(diags, pass, loc, "Zero length fill".to_owned());
+                fail(diags, pass, loc, "Zero length fill");
                 return false;
             }
             // Implement with XIN.
@@ -826,16 +891,18 @@ pub fn process_op(
         }
         OP_ZERO => {
             if env.core < 1 {
-                fail(
+                fail_labelled(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version".to_owned(),
+                    "Instruction illegal with specified core version",
+                    "this instruction needs core version 1 or newer",
+                    Some(&format!("`-V{}` was passed; select `-V1`", env.core)),
                 );
                 return false;
             }
             if term_cnt != 3 {
-                fail(diags, pass, loc, "Expected 2 operands".to_owned());
+                fail(diags, pass, loc, "Expected 2 operands");
                 return false;
             }
             let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
@@ -852,7 +919,7 @@ pub fn process_op(
                 return false;
             }
             if len.value == 0 {
-                fail(diags, pass, loc, "Zero length clear".to_owned());
+                fail(diags, pass, loc, "Zero length clear");
                 return false;
             }
             if env.core >= 2 {
@@ -879,7 +946,17 @@ pub fn process_op(
             true
         }
         _ => {
-            fail(diags, pass, loc, "Invalid opcode".to_owned());
+            let word = term(terms, 0);
+            fail_labelled(
+                diags,
+                pass,
+                loc,
+                "Invalid opcode".to_owned(),
+                "this mnemonic is not in the instruction table",
+                isa::suggest_opcode(&word)
+                    .map(|guess| format!("a mnemonic with a similar name exists: `{guess}`"))
+                    .as_deref(),
+            );
             false
         }
     }
@@ -967,7 +1044,7 @@ fn code_mvi(
             cx.diags,
             cx.pass,
             cx.location,
-            "Instruction illegal with specified core version".to_owned(),
+            "Instruction illegal with specified core version",
         );
         return false;
     }
@@ -1105,20 +1182,24 @@ fn code_mvi(
         || (!itype.is_multiple_of(4)
             && (inst[1].value != 1 || inst[1].field.bits() > Field::B3.bits()))
     {
-        fail(
+        fail_labelled(
             cx.diags,
             cx.pass,
             cx.location,
             "RegFile pointers must be R1.b0 through R1.b3".to_owned(),
+            "this indirect pointer must be one of the four `r1` bytes",
+            Some("the register-file pointer is `r1.b0`…`r1.b3`"),
         );
         return false;
     }
     if itype == 0 {
-        fail(
+        fail_labelled(
             cx.diags,
             cx.pass,
             cx.location,
             "No indirection specified (use MOV)".to_owned(),
+            "this operand has no `bN` pointer field, so there is no indirection",
+            Some("register-to-register copies use `mov`"),
         );
         return false;
     }
@@ -1304,11 +1385,13 @@ fn bittest_tail(
     if term_cnt == term_idx {
         // "OPCODE …, Rtest.Tnn"
         if inst[1].ty != ArgType::RegisterBit {
-            fail(
+            fail_labelled(
                 cx.diags,
                 cx.pass,
                 cx.location,
                 "Two operand mode must specify .T field".to_owned(),
+                "the two-operand form tests a single bit — name it with a `.T` field",
+                Some("append the bit number, e.g. `r5.t3`"),
             );
             return false;
         }
@@ -1323,11 +1406,13 @@ fn bittest_tail(
     } else {
         // "OPCODE …, Rtest, OP(255)"
         if inst[1].ty != ArgType::Register {
-            fail(
+            fail_labelled(
                 cx.diags,
                 cx.pass,
                 cx.location,
                 "Three operand mode may not use .T field".to_owned(),
+                "the three-operand form compares against an immediate — no `.T` field here",
+                None,
             );
             return false;
         }

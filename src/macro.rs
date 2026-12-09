@@ -93,8 +93,28 @@ pub enum BodyOutcome {
 }
 
 /// Reports `message` at `location`.
-fn report_error(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) {
+fn report_error(
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: impl Into<String>,
+) {
     diags.report(pass, Level::Error, Some(location.clone()), message);
+}
+
+fn report_error_labelled(
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: impl Into<String>,
+    label: &str,
+    help: Option<&str>,
+) {
+    diags.report(pass, Level::Error, Some(location.clone()), message);
+    diags.annotate_last_label(label);
+    if let Some(help) = help {
+        diags.annotate_last_help(help);
+    }
 }
 
 impl Macros {
@@ -295,11 +315,13 @@ impl Macros {
                 }
                 return BodyOutcome::Continue;
             } else if command == b".macro" {
-                report_error(
+                report_error_labelled(
                     diags,
                     pass,
                     location,
                     "Macro definitions may not be nested".to_owned(),
+                    "this `.macro` opens while another macro body is open",
+                    Some("close the outer macro with `.endm` first"),
                 );
                 return BodyOutcome::Continue;
             } else if command == b".endm" {
@@ -349,7 +371,14 @@ impl Macros {
         );
 
         if self.list[index].arg_names.len() == MACRO_MAX_ARGS {
-            report_error(diags, pass, location, "Too many macro arguments".to_owned());
+            report_error_labelled(
+                diags,
+                pass,
+                location,
+                "Too many macro arguments".to_owned(),
+                &format!("a macro body declares at most {MACRO_MAX_ARGS} parameters"),
+                None,
+            );
             return;
         }
 
@@ -449,11 +478,13 @@ impl Macros {
         } else {
             // A required parameter; optionals must come last.
             if self.list[index].arguments > self.list[index].required {
-                report_error(
+                report_error_labelled(
                     diags,
                     pass,
                     location,
                     "Optional macro arguments must be listed last".to_owned(),
+                    "this `?` parameter is followed by a required one",
+                    Some("list the optional `?` parameters after the required ones"),
                 );
                 return;
             }
@@ -512,11 +543,13 @@ impl Macros {
         // Recursion: a nested invocation keeps the outer record's `InUse`
         // set.
         if self.list[index].in_use {
-            report_error(
+            report_error_labelled(
                 diags,
                 pass,
                 location,
                 format!("Illegal recursive use of macro '{name}'"),
+                "this macro is already expanding — recursion is not supported",
+                None,
             );
             return Err(MacroError);
         }
@@ -627,7 +660,7 @@ impl Macros {
             // overflow — the contract fixes both as `Macro expansion too
             // long`.
             if src.len() >= MACRO_LINE_MAX - 1 {
-                report_error(diags, pass, location, "Macro expansion too long".to_owned());
+                report_error(diags, pass, location, "Macro expansion too long");
                 self.list[index].in_use = false;
                 return None;
             }

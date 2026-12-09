@@ -29,13 +29,15 @@ pasm 0.87 binary today.
 
 Implementation is complete and the first change is archived.
 
-- Seven changes are implemented and archived: the port itself, then
+- Eight changes are implemented and archived: the port itself, then
   [`diagnostics-rework`](openspec/changes/archive/2026-12-08-diagnostics-rework/),
   `elf-output`, `lexer-rework`, `clpru-dialect`, `academy-corpus`, `clpru-include-bss`,
-  [`clpru-conditional`](openspec/changes/archive/2026-12-08-clpru-conditional/) and
-  [`clap-cli`](openspec/changes/archive/2026-12-08-clap-cli/) — rustc-style
+  [`clpru-conditional`](openspec/changes/archive/2026-12-08-clpru-conditional/),
+  [`clap-cli`](openspec/changes/archive/2026-12-08-clap-cli/) and
+  [`clpru-eval-fragments`](openspec/changes/archive/2026-12-09-clpru-eval-fragments/) — rustc-style
   diagnostics, ELF objects (`-e`), the logos tokenizer, the TI `clpru` dialect with
-  conditional assembly, the academy corpus, and the clap-based CLI. Console gating is reduced
+  conditional assembly, substitution symbols and string functions, the academy corpus, and the
+  clap-based CLI. Console gating is reduced
   to artifacts/exit/file set; oracle harnesses are removed; `tests/ui/` pins every diagnostic.
 - All 39 tasks in
   [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md) are done; the
@@ -45,7 +47,7 @@ Implementation is complete and the first change is archived.
 - `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
 - The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
   [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
-- The crate is at **0.4.0**; 0.3.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
+- The crate is at **0.5.0**; 0.4.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
   alters the package bumps the version; registry publishing stays the owner's step.
 - New behavior goes through a new OpenSpec change.
 
@@ -72,7 +74,7 @@ Implementation is complete and the first change is archived.
 │           ├── isa-encoding/spec.md
 │           ├── output-artifacts/spec.md
 │           └── pasm-compat/spec.md
-├── Cargo.toml                        # the pasm package: lib + bin, 0.4.0
+├── Cargo.toml                        # the pasm package: lib + bin, 0.5.0
 ├── src/                              # lib.rs, main.rs (thin wrapper)
 ├── tests/                            # conformance, property, library, ui
 ├── AGENTS.md
@@ -248,7 +250,11 @@ Where pasm 0.87 is quirky, the quirk is the spec — unless TI documents otherwi
 - **Two full passes, like pasm.** Both passes preprocess, evaluate, encode and report. Pass 1
   creates labels and treats unknown labels as 0; pass 2 alone writes output, enforces branch
   ranges, and stops the file at its first error. Counters are cumulative and one `Pass 2 :`
-  line is printed. Do not replace this with single-pass plus fixups.
+  line is printed. Do not replace this with single-pass plus fixups. A one-pass rewrite was
+  considered and rejected (owner decision, 2026-12-09, deviation permitted only if simpler):
+  the language evaluates full expressions over labels, and pass-2-wins re-evaluation of
+  conditionals and equates is unobservable to a fixup pass, so the fixup machinery would cost
+  more than the pass loop it replaces.
 - **Port the behaviour, not the file layout.** `pasmop.c` has no encoding tables — one mnemonic
   list, `OpText[]`, and words built by hand. The notes are indexed by C file only so line
   references resolve.

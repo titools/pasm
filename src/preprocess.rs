@@ -323,7 +323,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                ".elseif without .if".to_owned(),
+                ".elseif without .if",
             );
         }
     }
@@ -339,7 +339,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                ".else without .if".to_owned(),
+                ".else without .if",
             );
         }
     }
@@ -351,7 +351,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                ".endif without .if".to_owned(),
+                ".endif without .if",
             );
         }
     }
@@ -454,49 +454,54 @@ impl Preprocessor {
         diags: &mut Diagnostics,
         checks: &NameChecks,
     ) -> bool {
-        fn in_use(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) -> bool {
+        fn in_use(
+            diags: &mut Diagnostics,
+            pass: u8,
+            location: &Location,
+            message: String,
+            label: String,
+            help: Option<String>,
+        ) -> bool {
             diags.report(pass, Level::Error, Some(location.clone()), message);
+            diags.annotate_last_label(label);
+            if let Some(help) = help {
+                diags.annotate_last_help(help);
+            }
             false
         }
+        let taken = |what: &str, extra: Option<String>| {
+            (
+                format!("'{name}' is already {what}"),
+                format!("this name is taken by an existing {what}"),
+                extra,
+            )
+        };
         if (checks.reserved)(name) {
-            return in_use(
-                diags,
-                pass,
-                location,
+            let (message, label, help) = (
                 format!("Illegal use of reserved word '{name}'"),
+                format!("`{name}` is reserved — an opcode or dot command"),
+                None,
             );
+            return in_use(diags, pass, location, message, label, help);
         }
         if (checks.is_label)(name) {
-            return in_use(
-                diags,
-                pass,
-                location,
-                format!("'{name}' is already a label"),
-            );
+            let (message, label, help) = taken("a label", None);
+            return in_use(diags, pass, location, message, label, help);
         }
         if self.find(name).is_some() {
-            return in_use(
-                diags,
-                pass,
-                location,
-                format!("'{name}' is already an equate"),
+            let (message, label, help) = taken(
+                "an equate",
+                Some("pick a different name, or `#undef` the equate first".to_owned()),
             );
+            return in_use(diags, pass, location, message, label, help);
         }
         if (checks.is_struct_or_scope)(name) {
-            return in_use(
-                diags,
-                pass,
-                location,
-                format!("'{name}' is already a structure or scope"),
-            );
+            let (message, label, help) = taken("a structure or scope", None);
+            return in_use(diags, pass, location, message, label, help);
         }
         if (checks.is_macro)(name) {
-            return in_use(
-                diags,
-                pass,
-                location,
-                format!("'{name}' is already a macro"),
-            );
+            let (message, label, help) = taken("a macro", None);
+            return in_use(diags, pass, location, message, label, help);
         }
         true
     }
@@ -605,10 +610,12 @@ impl Preprocessor {
         // The name: first char must be a letter or `_`.
         let Some(&first) = args.get(idx) else {
             err(diags, pass, location, "Illegal label");
+            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
             return false;
         };
         if !label_char(first, true) {
             err(diags, pass, location, "Illegal label");
+            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
             return false;
         }
         idx += 1;
@@ -620,6 +627,7 @@ impl Preprocessor {
             }
             if !label_char(c, false) {
                 err(diags, pass, location, "Illegal #define");
+                diags.annotate_last_help("names continue with letters, digits or `_`".to_owned());
                 return false;
             }
             idx += 1;
@@ -673,10 +681,12 @@ impl Preprocessor {
         let mut idx = 0usize;
         let Some(&first) = args.get(idx) else {
             err(diags, pass, location, "Illegal label");
+            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
             return Err(());
         };
         if !label_char(first, true) {
             err(diags, pass, location, "Illegal label");
+            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
             return Err(());
         }
         idx += 1;
@@ -691,10 +701,14 @@ impl Preprocessor {
                         location,
                         "Unexpected additional characters on line",
                     );
+                    diags.annotate_last_help("this directive takes only the name".to_owned());
                     return Err(());
                 }
                 Some(&c) if !label_char(c, false) => {
                     err(diags, pass, location, "Illegal name");
+                    diags.annotate_last_help(
+                        "names continue with letters, digits or `_`".to_owned(),
+                    );
                     return Err(());
                 }
                 Some(&c) => {
@@ -746,7 +760,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                "Conditional nesting limit exceeded".to_owned(),
+                "Conditional nesting limit exceeded",
             );
             return;
         }
@@ -780,7 +794,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                "Unexpected additional characters on line".to_owned(),
+                "Unexpected additional characters on line",
             );
             return;
         }
@@ -791,7 +805,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                "Multiple #else or use without corresponding #if".to_owned(),
+                "Multiple #else or use without corresponding #if",
             );
             return;
         };
@@ -800,7 +814,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                "Multiple #else or use without corresponding #if".to_owned(),
+                "Multiple #else or use without corresponding #if",
             );
             return;
         }
@@ -821,7 +835,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                "Unexpected additional characters on line".to_owned(),
+                "Unexpected additional characters on line",
             );
             return;
         }
@@ -830,7 +844,7 @@ impl Preprocessor {
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                "#endif without corresponding #if".to_owned(),
+                "#endif without corresponding #if",
             );
         }
     }
@@ -1155,7 +1169,7 @@ impl Preprocessor {
                                         pass,
                                         Level::Error,
                                         Some(location.clone()),
-                                        "Line too long".to_owned(),
+                                        "Line too long",
                                     );
                                     return None;
                                 }
@@ -1180,7 +1194,7 @@ impl Preprocessor {
                         pass,
                         Level::Error,
                         Some(location.clone()),
-                        "Non-terminated string".to_owned(),
+                        "Non-terminated string",
                     );
                 }
                 break;
@@ -1190,12 +1204,7 @@ impl Preprocessor {
             if dst.len() < max_len.saturating_sub(1) {
                 dst.push(c);
             } else {
-                diags.report(
-                    pass,
-                    Level::Error,
-                    Some(location.clone()),
-                    "Line too long".to_owned(),
-                );
+                diags.report(pass, Level::Error, Some(location.clone()), "Line too long");
                 return None;
             }
         }

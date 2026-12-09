@@ -2116,7 +2116,8 @@ replacement text — the label of the line names the equate, not a program
 label, and no word is emitted. `.asg replacement, name` SHALL create the
 equate `name` with `replacement` as its replacement text. Both SHALL be
 re-created every pass, participate in `CheckName` (a duplicate is an error),
-and their names SHALL be usable as operands and as register names.
+and their names SHALL be usable as operands and as register names. An
+assignment's target SHALL NOT substitute on its own line.
 
 #### Scenario: A numeric set
 
@@ -2138,7 +2139,13 @@ and their names SHALL be usable as operands and as register names.
 - **WHEN** `x .set 1` appears twice
 - **THEN** the second line reads `1 .set 1` (the equate expands before
   parsing, exactly as `#define` does) and reports `Syntax error in
-  Cmd/Opcode`; the run exits 1
+Cmd/Opcode`; the run exits 1
+
+#### Scenario: The asg target does not substitute on its line
+
+- **WHEN** `.asg "R2", TEMP_REG` follows an earlier `.asg R1, TEMP_REG`
+- **THEN** the second line defines `TEMP_REG` as `"R2"` (the target name stays
+  verbatim instead of expanding to the old target)
 
 ### Requirement: Word data emission
 
@@ -2216,12 +2223,21 @@ inclusion; failures inside it are reported against its own basename.
 ### Requirement: Conditional assembly
 
 `.if expr`, `.elseif expr`, `.else` and `.endif` SHALL control assembly
-conditionally, with a nesting stack independent of the `#ifdef` one. `expr` is
-evaluated by the full expression evaluator over the current equates; a
+conditionally, with a nesting stack independent of the `#ifdef` one; `expr`
+is evaluated by the full expression evaluator over the current equates, and a
 non-zero result enables the block. Lines inside a false block except the
-directives of this family SHALL be skipped without creating anything.
-`.elseif` SHALL re-test only when no earlier branch of the same level was
-taken; `.else` SHALL enable the remaining branch once.
+directives of this family SHALL be skipped without creating anything. In the
+clpru dialect `expr` SHALL additionally accept the clpru expression tier and
+run its operand to end of line.
+
+#### Scenario: The clpru expression tier
+
+- **WHEN** a `.if` compares with the comparison tier (`=`, `==`, `!=`, `<`,
+  `<=`, `>`, `>=`), combines with the logical `&&`/`||` (non-zero operands are
+  true, the result is 1 or 0) and a leading logical `!`, and calls
+  `$defined("N")` / `$isdefed`, `$symcmp(a, b)` and `$symlen(x)`
+- **THEN** every form evaluates; function arguments may contain commas
+  because the expression runs to end of line
 
 #### Scenario: A defined guard includes once
 
@@ -2242,6 +2258,13 @@ taken; `.else` SHALL enable the remaining branch once.
 - **WHEN** `.if 0` … `.else` … `.endif` guards a `.word 7`
 - **THEN** `.word 7` assembles (the `.else` branch is taken)
 
+#### Scenario: Elseif re-tests only when no branch was taken
+
+- **WHEN** `.if 0` … `.elseif 1` … `.endif` guards a `.word 7`, and a second
+  program guards it with `.elseif 0`
+- **THEN** the first assembles the word, the second does not (`.elseif` skips
+  a level whose `.if` already failed)
+
 #### Scenario: Nesting
 
 - **WHEN** `.if 1` contains `.if 0 … .endif` and then a `.word 9`
@@ -2253,6 +2276,27 @@ taken; `.else` SHALL enable the remaining branch once.
   it
 - **THEN** the block assembles once; a second inclusion with the same guard is
   skipped because `$defined("G")` now evaluates to 1
+
+#### Scenario: Logical and and or
+
+- **WHEN** `.if 1 = 1 && 2 = 2` guards a word and `.if 1 = 2 || 1 = 1` guards
+  another
+- **THEN** both blocks assemble
+
+#### Scenario: Logical precedence follows the comparisons
+
+- **WHEN** `.if 1 = 2 || 2 = 2 && 3 = 3` guards a word
+- **THEN** the block assembles — the `&&` binds before the `||`
+
+#### Scenario: String comparison function
+
+- **WHEN** `.if $symcmp("a", "a") = 0` guards a word
+- **THEN** the block assembles
+
+#### Scenario: String length function
+
+- **WHEN** `.if $symlen("ab") = 2` guards a word
+- **THEN** the block assembles
 
 ### Requirement: Macro directive orientation
 
@@ -2266,3 +2310,51 @@ same way.
 - **WHEN** `m_add .macro a, b` with a body using `a` and `b` is invoked as
   `m_add r10, r11`
 - **THEN** the body assembles with `a` → `r10` and `b` → `r11`
+
+### Requirement: Var and eval substitution symbols
+
+`.var name[, name …]` SHALL declare substitution symbols with empty values:
+the names join the equate table and substitute to nothing until assigned.
+Collisions SHALL report per name and skip it; the remaining names still
+declare. `.eval name = expression` SHALL evaluate immediately and define or
+reassign `name`. A repeat `.eval` assignment SHALL overwrite in place, unlike
+`.set`'s duplicate error.
+
+#### Scenario: Var declares empty symbols
+
+- **WHEN** `.var i` is followed by `.eval i = 5` and `ldi32 r5, i`
+- **THEN** the `ldi32` encodes immediate 5
+
+#### Scenario: Var collision reports and continues
+
+- **WHEN** `.var x` follows `x .set 1`
+- **THEN** the line reports `'x' is already an equate` and the run exits 1
+
+#### Scenario: Eval computes immediately
+
+- **WHEN** `.eval i = 2*3` is followed by `.if i = 6` guarding a word
+- **THEN** the block assembles
+
+#### Scenario: Eval reassigns in place
+
+- **WHEN** `.eval i = 1` is followed by `.eval i = 2`
+- **THEN** no diagnostic is reported and `i` reads 2 afterwards
+
+#### Scenario: Eval self-reference counts
+
+- **WHEN** `.var i`, `.eval i = 1`, `.eval i = i + 1`, `.eval i = i + 1` run
+  and `.if i = 3` guards a word
+- **THEN** the block assembles — the held self-reference resolves
+  symbolically
+
+#### Scenario: Eval concatenates strings
+
+- **WHEN** `.eval s = "ab" + "c"` is followed by `.if $symlen(s) = 3` guarding
+  a word
+- **THEN** the block assembles
+
+#### Scenario: Eval without an assignment is an error
+
+- **WHEN** `.eval i 5` is assembled
+- **THEN** the line reports the expected `name = expression` shape and the run
+  exits 1

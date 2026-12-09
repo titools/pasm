@@ -60,7 +60,7 @@ fn fail(
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
-    message: String,
+    message: impl Into<String>,
 ) -> Option<SrcLine> {
     diags.report(pass, Level::Error, Some(location.clone()), message);
     None
@@ -71,7 +71,7 @@ fn fail_span(
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
-    message: String,
+    message: impl Into<String>,
     span: (u32, u32),
 ) -> Option<SrcLine> {
     diags.report(pass, Level::Error, Some(location.clone()), message);
@@ -102,19 +102,25 @@ pub fn parse_source_line(
         let mut c = *src.get(src_idx).unwrap_or(&0);
         src_idx += 1;
         if !label_char(c, true) && c != b'.' {
-            return fail(
+            fail(
                 diags,
                 pass,
                 location,
                 "Syntax error in Cmd/Opcode".to_owned(),
             );
+            diags.annotate_last_span((src_idx as u32, (src_idx + 1) as u32));
+            diags.annotate_last_label("this character cannot start a statement".to_owned());
+            diags.annotate_last_help(
+                "statements start with a mnemonic, a dot command, or a `label:`".to_owned(),
+            );
+            return None;
         }
 
         // Get the opcode or command.
         let mut word = Vec::new();
         loop {
             if word.len() >= TOKEN_MAX_LEN - 1 {
-                return fail(diags, pass, location, "Cmd/Opcode too long".to_owned());
+                return fail(diags, pass, location, "Cmd/Opcode too long");
             }
             word.push(c);
             c = *src.get(src_idx).unwrap_or(&0);
@@ -129,13 +135,16 @@ pub fn parse_source_line(
         // See if it is a label.
         if c == b':' {
             if pa.flags & SRC_FLG_LABEL != 0 {
-                return fail_span(
+                fail_span(
                     diags,
                     pass,
                     location,
                     "Two labels found on the same line".to_owned(),
                     pa.term_span[0],
                 );
+                diags.annotate_last_label("a line can carry only one label".to_owned());
+                diags.annotate_last_help("define the second label on its own line".to_owned());
+                return None;
             }
             pa.flags |= SRC_FLG_LABEL;
             pa.label.clone_from(&pa.term[0]);
@@ -154,12 +163,15 @@ pub fn parse_source_line(
         }
 
         if c != b' ' && c != 0 && c != 0x09 {
-            return fail(
+            fail(
                 diags,
                 pass,
                 location,
                 "Syntax error in Cmd/Opcode".to_owned(),
             );
+            diags.annotate_last_span(((src_idx - 1) as u32, src_idx as u32));
+            diags.annotate_last_label("this character cannot follow the command word".to_owned());
+            return None;
         }
 
         // clpru conditional and `.eval` expressions run to end of line: a

@@ -33,7 +33,7 @@ a timeout, always.
       negative (`= -1`), length of a literal and of an expanded symbol.
 - [x] 2.3 The expression parameter of `.if`/`.elseif`/`.eval` runs to end of line and skips
       the operand-start check. …and verify: the end-to-end `.if $symcmp("a", "a") = 0 ||
-      $symlen("ab") = 5` line in `clpru_var_eval_and_logical_operands_assemble` (it failed
+    $symlen("ab") = 5` line in `clpru_var_eval_and_logical_operands_assemble` (it failed
       with `Expected 1 operand` before the change).
 - [x] 2.4 `.eval` self-reference resolves symbolically: `DotEnv` carries an equate lookup,
       the handler falls back to it. …and verify: library test
@@ -42,7 +42,7 @@ a timeout, always.
 
 ## 3. Docs and exit
 
-- [ ] 3.1 README non-goals, AGENTS roadmap/scope rows. …and verify: all relative links
+- [x] 3.1 README non-goals, AGENTS roadmap/scope rows. …and verify: all relative links
       resolve.
 - [ ] 3.2 Archive the change with `openspec archive clpru-eval-fragments` and update the
       links in `AGENTS.md`. …and verify: `openspec validate --specs` passes and

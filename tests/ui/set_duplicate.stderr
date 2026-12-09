@@ -1,6 +1,8 @@
 error: Syntax error in Cmd/Opcode
-  --> set_duplicate.p:3:1
+  --> set_duplicate.p:3:2
    |
  3 | x .set 2
-   | ^^^^^^^^ error
+   |  ^ this character cannot start a statement
+   |
+   | = help: statements start with a mnemonic, a dot command, or a `label:`
 

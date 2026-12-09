@@ -126,7 +126,7 @@ fn operand_fail(
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
-    message: String,
+    message: impl Into<String>,
 ) -> Option<PruArg> {
     diags.report(pass, Level::Error, Some(location.clone()), message);
     None
@@ -168,13 +168,36 @@ impl<'a> ArgCx<'a> {
 
     /// Reports `Operand <num> <message>` at the context's location, returns
     /// `None`.
-    fn fail(&mut self, num: u32, message: String) -> Option<PruArg> {
+    fn fail(&mut self, num: u32, message: impl Into<String>) -> Option<PruArg> {
         operand_fail(
             self.diags,
             self.pass,
             self.location,
-            format!("Operand {num} {message}"),
+            format!("Operand {num} {}", message.into()),
         )
+    }
+
+    /// Reports `Operand <num> <message>` with an under-span label — what
+    /// exactly this operand should be — and a `= help:` suggestion. Returns
+    /// `None`.
+    fn fail_labelled(
+        &mut self,
+        num: u32,
+        message: impl Into<String>,
+        label: impl Into<String>,
+        help: Option<&str>,
+    ) -> Option<PruArg> {
+        operand_fail(
+            self.diags,
+            self.pass,
+            self.location,
+            format!("Operand {num} {}", message.into()),
+        );
+        self.diags.annotate_last_label(label);
+        if let Some(help) = help {
+            self.diags.annotate_last_help(help);
+        }
+        None
     }
 }
 
@@ -199,13 +222,12 @@ pub fn get_register(
     // `src[idx]` past the end reads the C string's NUL terminator.
     let at = |idx: usize| -> u8 { bytes.get(idx).copied().unwrap_or(0) };
     let invalid = |cx: &mut ArgCx| {
-        cx.diags.report(
-            cx.pass,
-            Level::Error,
-            Some(cx.location.clone()),
-            format!("Operand {num} '{src}' invalid register or register mode"),
-        );
-        None
+        cx.fail_labelled(
+            num,
+            format!("'{src}' invalid register or register mode"),
+            "expected a register, optionally with a field",
+            Some("registers are `r0`–`r31`, optionally followed by `.wN`, `.bN` or `.T`"),
+        )
     };
 
     let mut idx = 0usize;
@@ -281,11 +303,11 @@ pub fn get_register(
                 // `.T`: rejected before its value is even looked at, unless
                 // the call site allows bit operands.
                 if !f_bit_ok {
-                    cx.diags.report(
-                        cx.pass,
-                        Level::Error,
-                        Some(cx.location.clone()),
-                        format!("Operand {num} use of .T field not allowed here"),
+                    cx.fail_labelled(
+                        num,
+                        "use of .T field not allowed here".to_owned(),
+                        "this operand cannot take a `.T` (bit) field",
+                        None,
                     );
                     return None;
                 }
@@ -343,7 +365,12 @@ pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> 
     tracing::debug!(expression = src, value = val, "immediate expression");
 
     if val < min || val > max {
-        return cx.fail(num, format!("immediate value out of range ({min}-{max})"));
+        return cx.fail_labelled(
+            num,
+            format!("immediate value out of range ({min}-{max})"),
+            "this immediate does not fit the field",
+            None,
+        );
     }
     Some(PruArg {
         ty: ArgType::Immediate,
@@ -447,7 +474,12 @@ pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> 
     tracing::debug!(expression = src, value = val, "jump offset expression");
     let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
     if cx.pass == 2 && !(-512..=511).contains(&jmpoff) {
-        return cx.fail(num, "relative jump out of range".to_owned());
+        return cx.fail_labelled(
+            num,
+            "relative jump out of range".to_owned(),
+            "this branch target is more than ±512 words away",
+            Some("move the label closer, or jump through a register (`jmp rN.b0`)"),
+        );
     }
     Some(PruArg {
         ty: ArgType::Offset,
@@ -657,6 +689,54 @@ pub enum DotCmd {
 }
 
 impl DotCmd {
+    /// The canonical spelling of every command, alphabetical — the
+    /// did-you-mean candidate list. The
+    /// `dot_commands_are_reserved` test pins it against [`Self::from_name`].
+    pub const NAMES: [&str; 42] = [
+        ".asg",
+        ".assign",
+        ".bss",
+        ".clink",
+        ".codeword",
+        ".data",
+        ".def",
+        ".else",
+        ".elseif",
+        ".end",
+        ".endif",
+        ".endm",
+        ".ends",
+        ".enter",
+        ".entrypoint",
+        ".eval",
+        ".global",
+        ".if",
+        ".include",
+        ".leave",
+        ".list",
+        ".macro",
+        ".main",
+        ".mparam",
+        ".nolist",
+        ".origin",
+        ".proc",
+        ".ref",
+        ".ret",
+        ".retain",
+        ".retainrefs",
+        ".sect",
+        ".set",
+        ".setcallreg",
+        ".struct",
+        ".text",
+        ".u16",
+        ".u32",
+        ".u8",
+        ".using",
+        ".var",
+        ".word",
+    ];
+
     /// The command whose canonical name matches `word` case-insensitively —
     /// ASCII case only, the folding every name comparison here uses.
     #[must_use]
@@ -714,6 +794,102 @@ impl DotCmd {
 #[must_use]
 pub fn check_dot_command(word: &str) -> bool {
     DotCmd::from_name(word).is_some()
+}
+
+/// The Damerau–Levenshtein distance of `a` from `b` — substitutions,
+/// insertions, deletions and adjacent transpositions (the most common
+/// misspelling), ASCII case-insensitive.
+fn edit_distance(a: &str, b: &str) -> usize {
+    let a = a.as_bytes();
+    let b = b.as_bytes();
+    // Three sliding rows: `prev2` holds d[i-2] for the transposition check.
+    let mut prev2 = vec![usize::MAX; b.len() + 1];
+    let mut prev = (0..=b.len()).collect::<Vec<_>>();
+    let mut cur = vec![0; b.len() + 1];
+    for (i, &ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, &cb) in b.iter().enumerate() {
+            let cost = usize::from(!ca.eq_ignore_ascii_case(&cb));
+            // delete (from `a`), insert (from `b`), substitute.
+            let mut best = (prev[j + 1] + 1).min(cur[j] + 1).min(prev[j] + cost);
+            if i >= 1
+                && j >= 1
+                && ca.eq_ignore_ascii_case(&b[j - 1])
+                && a[i - 1].eq_ignore_ascii_case(&cb)
+            {
+                best = best.min(prev2[j - 1].saturating_add(1));
+            }
+            cur[j + 1] = best;
+        }
+        prev2.clone_from(&prev);
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// The length of the longest common (ASCII case-insensitive) prefix — the
+/// did-you-mean tie-breaker among equal-distance candidates.
+fn common_prefix_len(a: &str, b: &str) -> usize {
+    a.bytes()
+        .zip(b.bytes())
+        .take_while(|(x, y)| x.eq_ignore_ascii_case(y))
+        .count()
+}
+
+/// The closest candidate to `word`: a truncated spelling (`.org` for
+/// `.origin`) wins by its longer shared prefix, otherwise the smallest
+/// Damerau–Levenshtein distance within rustc's similarity threshold wins.
+/// `None` when nothing is close enough.
+#[must_use]
+pub fn did_you_mean<'a>(word: &str, candidates: impl Iterator<Item = &'a str>) -> Option<&'a str> {
+    let lowered: Vec<&'a str> = candidates.collect();
+    // A candidate the word is a prefix of (case-insensitively): the shortest
+    // such extension is the intended spelling.
+    if let Some(prefix_of) = lowered
+        .iter()
+        .filter(|candidate| (*candidate).len() > word.len())
+        .filter(|candidate| {
+            candidate
+                .to_ascii_lowercase()
+                .starts_with(&word.to_ascii_lowercase())
+        })
+        .min_by_key(|candidate| (*candidate).len())
+    {
+        return Some(*prefix_of);
+    }
+    let word = word.to_ascii_lowercase();
+    let threshold = (word.len() / 3).max(1);
+    lowered
+        .iter()
+        .copied()
+        .filter(|candidate| {
+            // One extra character of slack on either side: a prefix or a
+            // suffix of the word is a plausible misspelling of it.
+            let candidate = candidate.to_ascii_lowercase();
+            let distance_bound = usize::abs_diff(candidate.len(), word.len());
+            distance_bound <= threshold + 1
+        })
+        .min_by_key(|candidate| {
+            (
+                edit_distance(&word, candidate),
+                usize::MAX - common_prefix_len(&word, candidate),
+                candidate.len(),
+            )
+        })
+        .filter(|best| edit_distance(&word, best) <= threshold)
+}
+
+/// The mnemonic most similar to `word`, for did-you-mean suggestions; the
+/// `$ERROR$` sentinel at index 0 never suggests.
+#[must_use]
+pub fn suggest_opcode(word: &str) -> Option<&'static str> {
+    did_you_mean(word, OP_TEXT.iter().skip(1).copied())
+}
+
+/// The dot command most similar to `word`, for did-you-mean suggestions.
+#[must_use]
+pub fn suggest_dot_command(word: &str) -> Option<&'static str> {
+    did_you_mean(word, DotCmd::NAMES.iter().copied())
 }
 
 /// Case-insensitive linear mnemonic scan; 0 means
@@ -979,18 +1155,37 @@ mod tests {
             (DotCmd::Var, ".var"),
             (DotCmd::Word, ".word"),
         ];
-        let names: Vec<&str> = all.iter().map(|(_, name)| *name).collect();
-        let mut sorted = names.clone();
-        sorted.sort_unstable();
-        assert_eq!(names, sorted, "the pairs read sorted");
-        for (cmd, name) in all {
-            assert_eq!(DotCmd::from_name(name), Some(cmd), "{name}");
+        assert_eq!(DotCmd::NAMES.len(), all.len());
+        for ((cmd, name), spelling) in all.iter().zip(DotCmd::NAMES) {
+            assert_eq!(*name, spelling, "{name}");
+            assert_eq!(DotCmd::from_name(name), Some(*cmd), "{name}");
             let upper = name.to_ascii_uppercase();
-            assert_eq!(DotCmd::from_name(&upper), Some(cmd), "{upper}");
+            assert_eq!(DotCmd::from_name(&upper), Some(*cmd), "{upper}");
             assert!(check_dot_command(name), "{name}");
         }
         assert!(!check_dot_command(".nosuch"));
         assert!(!check_dot_command("main"));
+    }
+
+    #[test]
+    fn did_you_mean_suggests_the_closest_name() {
+        // The transposition, the most common misspelling, one edit away.
+        assert_eq!(suggest_opcode("MVO"), Some("MOV"));
+        // A single extra character; the shared prefix breaks the ADC tie.
+        assert_eq!(suggest_opcode("ADDD"), Some("ADD"));
+        assert_eq!(suggest_opcode("QBC"), Some("QBA"));
+        // Nothing similar: no suggestion, not even for the sentinel.
+        assert_eq!(suggest_opcode("zzzzzzz"), None);
+        assert_eq!(suggest_opcode("$ERROR$"), None);
+        // Dot commands, with and without the leading dot.
+        assert_eq!(suggest_dot_command(".ensif"), Some(".endif"));
+        assert_eq!(suggest_dot_command("eval"), Some(".eval"));
+        // A truncated spelling suggests its shortest continuation.
+        assert_eq!(suggest_dot_command(".orig"), Some(".origin"));
+        assert_eq!(suggest_dot_command(".stru"), Some(".struct"));
+        // `.org` is neither a prefix of nor close to anything — no hint.
+        assert_eq!(suggest_dot_command(".org"), None);
+        assert_eq!(suggest_dot_command(".qqqq"), None);
     }
 
     #[test]

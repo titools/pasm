@@ -66,7 +66,8 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
         .as_ref()
         .and_then(|loc| diagnostics.source_line(&loc.file, loc.line));
 
-    // Driver-level: level + message, then a blank line — no snippet.
+    // Driver-level: level + message, optional help, then a blank line — no
+    // snippet.
     let Some((location, line)) = item.location.as_ref().zip(snippet) else {
         let kind = if colors == Colors::On {
             format!(
@@ -78,7 +79,16 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
         } else {
             plain_kind(item.level).to_owned()
         };
-        return format!("{kind}: {}\n\n", item.message).into_bytes();
+        let mut out = format!("{kind}: {}\n\n", item.message).into_bytes();
+        if let Some(help) = &item.help {
+            let head = if colors == Colors::On {
+                format!("{}{}{}", "\x1b[1;32m", "help", "\x1b[0m")
+            } else {
+                "help".to_owned()
+            };
+            out.extend_from_slice(format!("{head}: {help}\n\n").as_bytes());
+        }
+        return out;
     };
 
     // One-line source: the trimmed logical line. The span is the diagnostic's
@@ -87,7 +97,17 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
     let text = String::from_utf8_lossy(line);
     let trimmed_chars = text.len() - text.trim_start().len();
     let source_text = text.trim().to_owned();
-    let char_at = |byte: usize| text[..byte.min(text.len())].chars().count();
+    // Byte → char offset over the raw line. A span end can land inside a
+    // multi-byte character (the byte-soup fuzzer feeds U+FFFD replacements):
+    // snap it to the next char boundary first.
+    let boundary = |mut byte: usize| {
+        byte = byte.min(text.len());
+        while byte > 0 && !text.is_char_boundary(byte) {
+            byte += 1;
+        }
+        byte.min(text.len())
+    };
+    let char_at = |byte: usize| text[..boundary(byte)].chars().count();
     let (span_start, span_end) = item.span.map_or_else(
         || (0, source_text.chars().count()),
         |(s, e)| {
@@ -144,20 +164,36 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
         .as_bytes(),
     );
 
-    // The underline: carets over the span, the level word as the inline label.
+    // The underline: carets over the span, the label text — the explanation
+    // of what is wrong at that exact range — or the level word when none.
     let carets = "^".repeat((span_end - span_start).max(1));
-    let label = plain_kind(item.level);
+    let label = item
+        .label
+        .clone()
+        .unwrap_or_else(|| plain_kind(item.level).to_owned());
     let pad = " ".repeat(span_start);
     let (carets, label) = if colors == Colors::On {
         let color = ansi_color(item.level);
         (
             format!("{}{carets}{}", color, "\x1b[0m"),
-            format!("{}{label}{}", "\x1b[1m", "\x1b[0m"),
+            format!("{}{}{}", "\x1b[1m", label, "\x1b[0m"),
         )
     } else {
-        (carets, label.to_owned())
+        (carets, label)
     };
     out.extend_from_slice(format!("{margin_bar} {pad}{carets} {label}\n").as_bytes());
+
+    // A follow-up suggestion: an empty gutter line, then `= help:` — the
+    // rustc footer layout.
+    if let Some(help) = &item.help {
+        let head = if colors == Colors::On {
+            format!("{}{}{}", "\x1b[1;32m", "help", "\x1b[0m")
+        } else {
+            "help".to_owned()
+        };
+        out.extend_from_slice(format!("{margin_bar}\n").as_bytes());
+        out.extend_from_slice(format!("{margin_bar} = {head}: {help}\n").as_bytes());
+    }
     out.push(b'\n');
     out
 }

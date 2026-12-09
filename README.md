@@ -4,11 +4,12 @@ A Rust reimplementation of **TI pasm 0.87**, the assembler for the PRU (Programm
 Unit) subsystem of TI Sitara processors — shipped as a drop-in command-line tool and as an
 embeddable library.
 
-> **Status: released 0.4.0.** The two passes, the full pasm 0.87 source language, the ISA V0–V3
-> encodings, the CLI and all eight output writers are ported, and the recorded 99-entry golden
-> corpus passes byte for byte (artifacts, exit codes, file sets). On top of the parity core,
-> 0.2–0.3 add rustc-style diagnostics with token spans, the `-e` ELF object output, the TI
-> `clpru` dialect with conditional assembly and the vendored academy corpus. Published on
+> **Status: 0.5.0 — release in preparation.** The two passes, the full pasm 0.87 source language,
+> the ISA V0–V3 encodings, the CLI and all eight output writers are ported, and the recorded
+> 99-entry golden corpus passes byte for byte (artifacts, exit codes, file sets). On top of the
+> parity core, 0.2–0.5 add rustc-style diagnostics with token spans, the `-e` ELF object output,
+> the TI `clpru` dialect with conditional assembly, substitution symbols and string functions,
+> and the vendored academy corpus. Published on
 > [crates.io](https://crates.io/crates/pasm), documented on [docs.rs](https://docs.rs/pasm).
 
 ## Why
@@ -163,17 +164,18 @@ word. The CLI is a drop-in replacement: same flags, same input language. Everyth
 console text and rendering — is pasm's own (owner decisions of 2026-12-08): the oracle
 harnesses are gone, and diagnostics are rustc-style.
 
-Landed in 0.2–0.3:
+Landed in 0.2–0.5:
 
-| Change               | What                                                                                                                                     | Why                                                                                                                                    |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `diagnostics-rework` | rustc-style diagnostics — source line, caret span, colors on a terminal; oracle side-by-side harnesses removed; streaming I/O            | The oracle's bare `file:line: Error: text` cannot show which operand failed; spans and context cut debugging time                      |
-| `elf-output`         | `-e` emits ELF objects (`EM_TI_PRU`) next to the classic artifacts                                                                       | Lets PRU firmware link with the GNU toolchain instead of raw `.bin` + custom loaders; machine number verified against the ELF registry |
-| `clpru-dialect`      | Accept the TI `clpru` dialect: `.set`/`.asg`, declarations, `.word`, `ldi32`, bare `NOP`                                                 | Assembly written for TI's toolchain assembles without hand-edits                                                                       |
-| `academy-corpus`     | The open-pru academy labs vendored under `tests/fixtures/academy/` as an acceptance + determinism gate (BSD-3-Clause, headers preserved) | Wider real-world coverage of the assembler, checked into the repo                                                                      |
-| `lexer-rework`       | A `logos` line tokenizer; token-granular caret spans                                                                                     | Errors underline the offending token, not the whole line                                                                               |
-| `clpru-include-bss`  | clpru `.include` and `.bss`                                                                                                              | The TI include files `#include` their companions and reserve RAM outside the image                                                     |
-| `clpru-conditional`  | clpru conditional assembly: `.if`/`.elseif`/`.else`/`.endif`, `$defined`/`$isdefed`, `!`, comparisons, `name .macro params`, `?` labels  | The TI `icss_*.inc` include files are built from guarded blocks and parameter-gated macros                                             |
+| Change                 | What                                                                                                                                      | Why                                                                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `diagnostics-rework`   | rustc-style diagnostics — source line, caret span, colors on a terminal; oracle side-by-side harnesses removed; streaming I/O             | The oracle's bare `file:line: Error: text` cannot show which operand failed; spans and context cut debugging time                      |
+| `elf-output`           | `-e` emits ELF objects (`EM_TI_PRU`) next to the classic artifacts                                                                        | Lets PRU firmware link with the GNU toolchain instead of raw `.bin` + custom loaders; machine number verified against the ELF registry |
+| `clpru-dialect`        | Accept the TI `clpru` dialect: `.set`/`.asg`, declarations, `.word`, `ldi32`, bare `NOP`                                                  | Assembly written for TI's toolchain assembles without hand-edits                                                                       |
+| `academy-corpus`       | The open-pru academy labs vendored under `tests/fixtures/academy/` as an acceptance + determinism gate (BSD-3-Clause, headers preserved)  | Wider real-world coverage of the assembler, checked into the repo                                                                      |
+| `lexer-rework`         | A `logos` line tokenizer; token-granular caret spans                                                                                      | Errors underline the offending token, not the whole line                                                                               |
+| `clpru-include-bss`    | clpru `.include` and `.bss`                                                                                                               | The TI include files `#include` their companions and reserve RAM outside the image                                                     |
+| `clpru-conditional`    | clpru conditional assembly: `.if`/`.elseif`/`.else`/`.endif`, `$defined`/`$isdefed`, `!`, comparisons, `name .macro params`, `?` labels   | The TI `icss_*.inc` include files are built from guarded blocks and parameter-gated macros                                             |
+| `clpru-eval-fragments` | Substitution symbols and string functions: `.var`/`.eval` (the counter idiom included), `$symcmp`/`$symlen`, logical `&&`/`\|\|` in `.if` | The last documented `clpru` pieces; loop counters and string guards assemble without hand-edits                                        |
 
 Considered and rejected: `lasso` (name interning) — names are materialized into every
 message and rewritten into source text by struct parameter processing, so interning buys

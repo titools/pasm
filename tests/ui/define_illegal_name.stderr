@@ -3,4 +3,6 @@ error: Illegal label
    |
  2 | #define 1A 2
    | ^^^^^^^^^^^^ error
+   |
+   | = help: the name must start with a letter or `_`
 

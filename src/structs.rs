@@ -264,7 +264,12 @@ pub struct Structs {
     core: u8,
 }
 
-fn report_error(diags: &mut Diagnostics, pass: u8, location: &Location, message: String) {
+fn report_error(
+    diags: &mut Diagnostics,
+    pass: u8,
+    location: &Location,
+    message: impl Into<String>,
+) {
     diags.report(pass, Level::Error, Some(location.clone()), message);
 }
 
@@ -423,7 +428,7 @@ impl Structs {
             return Err(StructError);
         }
         if name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Structure name too long".to_owned());
+            report_error(diags, pass, location, "Structure name too long");
             return Err(StructError);
         }
         self.current_struct = Some(self.templates.len());
@@ -495,7 +500,7 @@ impl Structs {
             return Err(StructError);
         };
         if name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Element name too long".to_owned());
+            report_error(diags, pass, location, "Element name too long");
             return Err(StructError);
         }
         if is_reserved {
@@ -519,7 +524,7 @@ impl Structs {
             return Err(StructError);
         }
         if template.elements.iter().any(|e| e.name == name) {
-            report_error(diags, pass, location, "Duplicate element name".to_owned());
+            report_error(diags, pass, location, "Duplicate element name");
             return Err(StructError);
         }
         let offset = template.total_size;
@@ -635,7 +640,7 @@ impl Structs {
             return Err(StructError);
         }
         if names.def_name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Structure name too long".to_owned());
+            report_error(diags, pass, location, "Structure name too long");
             return Err(StructError);
         }
 
@@ -691,7 +696,7 @@ impl Structs {
             return Err(StructError);
         }
         if name.len() >= STRUCT_NAME_LEN {
-            report_error(diags, pass, location, "Scope name too long".to_owned());
+            report_error(diags, pass, location, "Scope name too long");
             return Err(StructError);
         }
         self.scopes.push(Scope {
@@ -718,11 +723,11 @@ impl Structs {
         diags: &mut Diagnostics,
     ) -> Result<(), StructError> {
         let Some(index) = self.find_scope(name) else {
-            report_error(diags, pass, location, "Scope name undefined".to_owned());
+            report_error(diags, pass, location, "Scope name undefined");
             return Err(StructError);
         };
         if !self.scopes[index].open {
-            report_error(diags, pass, location, "Scope is not open".to_owned());
+            report_error(diags, pass, location, "Scope is not open");
             return Err(StructError);
         }
         self.scopes[index].open = false;
@@ -748,11 +753,11 @@ impl Structs {
         diags: &mut Diagnostics,
     ) -> Result<(), StructError> {
         let Some(index) = self.find_scope(name) else {
-            report_error(diags, pass, location, "Scope name undefined".to_owned());
+            report_error(diags, pass, location, "Scope name undefined");
             return Err(StructError);
         };
         if self.scopes[index].open {
-            report_error(diags, pass, location, "Scope is already open".to_owned());
+            report_error(diags, pass, location, "Scope is already open");
             return Err(StructError);
         }
         self.scopes[index].open = true;

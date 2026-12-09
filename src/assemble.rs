@@ -306,50 +306,65 @@ impl Assembler {
     /// Name validation with the full message set, for label creation.
     /// Returns false (reporting) on a collision.
     fn check_name_report(&mut self, name: &str, location: &Location) -> bool {
+        fn report_taken(
+            diags: &mut Diagnostics,
+            pass: u8,
+            location: &Location,
+            message: impl Into<String>,
+            label: &str,
+        ) {
+            diags.report(pass, Level::Error, Some(location.clone()), message);
+            diags.annotate_last_label(label);
+        }
         let pass = self.pass;
         let flags = self.name_flags(name);
         if flags.is_reserved {
-            self.diags.report(
+            report_taken(
+                &mut self.diags,
                 pass,
-                Level::Error,
-                Some(location.clone()),
+                location,
                 format!("Illegal use of reserved word '{name}'"),
+                &format!("`{name}` is reserved — an opcode or dot command"),
             );
             return false;
         }
         if flags.is_label {
-            self.diags.report(
+            report_taken(
+                &mut self.diags,
                 pass,
-                Level::Error,
-                Some(location.clone()),
+                location,
                 format!("'{name}' is already a label"),
+                "this name is taken by an existing label",
             );
             return false;
         }
         if flags.is_equate {
-            self.diags.report(
+            report_taken(
+                &mut self.diags,
                 pass,
-                Level::Error,
-                Some(location.clone()),
+                location,
                 format!("'{name}' is already an equate"),
+                "this name is taken by an existing equate",
             );
             return false;
         }
         if flags.is_struct_or_scope {
-            self.diags.report(
+            report_taken(
+                &mut self.diags,
                 pass,
-                Level::Error,
-                Some(location.clone()),
+                location,
                 format!("'{name}' is already a structure or scope"),
+                "this name is taken by an existing structure or scope",
             );
             return false;
         }
         if flags.is_macro {
-            self.diags.report(
+            report_taken(
+                &mut self.diags,
                 pass,
-                Level::Error,
-                Some(location.clone()),
+                location,
                 format!("'{name}' is already a macro"),
+                "this name is taken by an existing macro",
             );
             return false;
         }
@@ -361,12 +376,8 @@ impl Assembler {
     fn label_create(&mut self, name: &str, value: i32, location: &Location) -> bool {
         let pass = self.pass;
         if name.len() >= LABEL_STORE_LEN {
-            self.diags.report(
-                pass,
-                Level::Error,
-                Some(location.clone()),
-                "Label too long".to_owned(),
-            );
+            self.diags
+                .report(pass, Level::Error, Some(location.clone()), "Label too long");
             return false;
         }
         if !self.check_name_report(name, location) {
@@ -395,7 +406,7 @@ impl Assembler {
                     pass,
                     Level::Warn1,
                     Some(location.clone()),
-                    "Using default code origin of 8".to_owned(),
+                    "Using default code origin of 8",
                 );
             } else {
                 let opcode = V0_LEGACY_WORD;
@@ -415,7 +426,7 @@ impl Assembler {
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
-                "Max program size exceeded".to_owned(),
+                "Max program size exceeded",
             );
             return false;
         }
@@ -593,7 +604,7 @@ impl Assembler {
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
-                "Too many open files".to_owned(),
+                "Too many open files",
             );
             return IncludeOutcome::Failed;
         }
@@ -654,7 +665,7 @@ impl Assembler {
                     pass,
                     Level::Fatal,
                     Some(location.clone()),
-                    "Max source files exceeded".to_owned(),
+                    "Max source files exceeded",
                 );
                 return IncludeOutcome::Failed;
             }
@@ -695,7 +706,7 @@ impl Assembler {
         loop {
             // Abort on a total disaster — the driver's plain fprintf.
             if self.diags.must_abort() {
-                self.diags.report_raw(self.pass, "Aborting...".to_owned());
+                self.diags.report_raw(self.pass, "Aborting...");
                 return false;
             }
             match self.next_line(reader, ctx) {
