@@ -1,0 +1,8 @@
+error[E026]: No indirection specified (use MOV)
+  --> mvi_without_indirection.p:2:1
+   |
+ 2 | mvib r2, r0001
+   | ^^^^ this operand has no `bN` pointer field, so there is no indirection
+   |
+   = help: register-to-register copies use `mov`
+

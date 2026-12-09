@@ -1,0 +1,6 @@
+error[E118]: Scope is already open
+  --> using_open_scope.p:2:1
+   |
+ 2 | .using S
+   | ^^^^^^^^ a `.enter` on an already-open scope
+

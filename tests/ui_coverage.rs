@@ -3,9 +3,6 @@
 //! `tests/ui/<case>.stderr` is the primary pin; a `#[cfg(test)]` unit test
 //! that asserts the code counts too — some codes are only reachable through
 //! library internals.
-//!
-//! Ignored while the coverage gap is being closed: run
-//! `cargo test --test ui_coverage -- --ignored` for the current list.
 
 #![forbid(unsafe_code)]
 use std::collections::HashSet;
@@ -112,15 +109,6 @@ fn test_blocks(src: &str) -> Vec<String> {
     blocks
 }
 
-/// Codes known to lack a pin: the coverage work is still in progress.
-/// The test fails for anything outside this list, so a new diagnostic
-/// cannot land unpinned; shrink the list as the provocations land.
-const KNOWN_MISSING: &[&str] = &[
-    "E007", "E026", "E031", "E033", "E042", "E046", "E080", "E081", "E083", "E084", "E085", "E096",
-    "E098", "E104", "E109", "E115", "E116", "E118", "E119", "E120", "E122", "E123", "E124", "E127",
-    "E128", "E137",
-];
-
 #[test]
 fn every_diagnostic_code_has_a_pin() {
     let catalog = catalog_codes();
@@ -133,28 +121,10 @@ fn every_diagnostic_code_has_a_pin() {
         .cloned()
         .collect();
 
-    let unexpected: Vec<&String> = missing
-        .iter()
-        .filter(|code| !KNOWN_MISSING.contains(&code.as_str()))
-        .collect();
-
     assert!(
-        unexpected.is_empty(),
-        "new diagnostic codes without a pin: {unexpected:?}; \
-         add a tests/ui case that provokes the diagnostic (BLESS=1 cargo \
-         test --test ui records the pin), or a unit test asserting it"
-    );
-
-    // Known-missing entries must be real: a code that gained a pin must be
-    // removed from the list.
-    let stale: Vec<String> = KNOWN_MISSING
-        .iter()
-        .map(|c| (*c).to_owned())
-        .filter(|code| !missing.contains(code))
-        .collect();
-    assert!(
-        stale.is_empty(),
-        "these known-missing codes are now pinned: {stale:?}; \
-         remove them from KNOWN_MISSING"
+        missing.is_empty(),
+        "diagnostic codes without a pin: {missing:?}; add a tests/ui case \
+         that provokes the diagnostic (BLESS=1 cargo test --test ui records \
+         the pin), or a unit test asserting it"
     );
 }

@@ -1,0 +1,6 @@
+error[E113]: Range error, parameter 3 should be 'R0.w0'
+  --> assign_range_mismatch.p:4:1
+   |
+ 4 | .assign A, r0, r0.b3, q2
+   | ^^^^^^^^^^^^^^^^^^^^^^^^ an element that does not match the range constraint
+

@@ -1,0 +1,6 @@
+error[E083]: 'T' is already a structure or scope
+  --> name_already_a_struct.p:4:1
+   |
+ 4 | .enter T
+   | ^^^^^^^^ a name already used by a structure or scope
+

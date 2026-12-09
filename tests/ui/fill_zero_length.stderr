@@ -1,0 +1,6 @@
+error[E031]: Zero length fill
+  --> fill_zero_length.p:2:1
+   |
+ 2 | fill 0, 0
+   | ^^^^ the transfer length must be at least 1 byte
+

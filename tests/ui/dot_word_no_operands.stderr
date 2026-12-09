@@ -1,0 +1,6 @@
+error[E042]: Expected at least 1 operand
+  --> dot_word_no_operands.p:2:1
+   |
+ 2 | .word
+   | ^^^^^ `.word` takes one or more value expressions
+

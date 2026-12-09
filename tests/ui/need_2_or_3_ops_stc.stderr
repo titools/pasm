@@ -1,0 +1,6 @@
+error[E046]: Expected 2 or 3 operands
+  --> need_2_or_3_ops_stc.p:1:1
+   |
+ 1 | stc r1
+   | ^^^ this instruction takes 2 or 3 operands
+

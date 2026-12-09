@@ -1,0 +1,6 @@
+error[E033]: Length exceeds register file length
+  --> fill_past_register_file.p:2:1
+   |
+ 2 | fill 100, 50
+   | ^^^^ this transfer runs past the end of the register file
+

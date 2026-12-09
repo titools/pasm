@@ -1,2 +1,5 @@
 -V3
 -b
+-l
+artifact_open_fail.p
+missing_dir/out

@@ -195,13 +195,13 @@ Landed in 0.2–0.5:
 | `clpru-include-bss`    | clpru `.include` and `.bss`                                                                                                               | The TI include files `#include` their companions and reserve RAM outside the image                                                     |
 | `clpru-conditional`    | clpru conditional assembly: `.if`/`.elseif`/`.else`/`.endif`, `$defined`/`$isdefed`, `!`, comparisons, `name .macro params`, `?` labels   | The TI `icss_*.inc` include files are built from guarded blocks and parameter-gated macros                                             |
 | `clpru-eval-fragments` | Substitution symbols and string functions: `.var`/`.eval` (the counter idiom included), `$symcmp`/`$symlen`, logical `&&`/`\|\|` in `.if` | The last documented `clpru` pieces; loop counters and string guards assemble without hand-edits                                        |
+| `elf-global-symbols`   | `.global`/`.def` bind the named label `STB_GLOBAL` in the `-e` object; the symtab keeps its order, `sh_info` follows the globals          | The declared interface is visible to `pru-ld` and debuggers; also fixes a pre-existing `.text`→`.symtab` padding gap                   |
 
 Considered and rejected: `lasso` (name interning) — names are materialized into every
 message and rewritten into source text by struct parameter processing, so interning buys
 nothing at this scale.
 
-Possible follow-ups (not scheduled): a token-view rewrite of the deep operand parsers and
-a richer symbol model for the ELF object.
+Possible follow-ups (not scheduled): a token-view rewrite of the deep operand parsers.
 
 See [`AGENTS.md`](AGENTS.md) for the contributor and agent guide, including the project's
 hard constraints and the location of the reference implementation.

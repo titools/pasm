@@ -1,0 +1,6 @@
+error[E098]: Too many macro arguments
+  --> mparam_too_many_args.p:3:1
+   |
+ 3 | .mparam b1, b2
+   | ^^^^^^^^^^^^^^ a macro body declares at most 16 parameters
+

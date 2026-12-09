@@ -161,6 +161,12 @@ pub enum DotRequest {
         /// The names to declare.
         names: Vec<String>,
     },
+    /// `.global name[, name…]` / `.def name[, name…]` (clpru) → the ELF
+    /// writer binds those labels `STB_GLOBAL` in the `-e` object's symtab.
+    DeclareGlobal {
+        /// The declared names; unknown ones stay silent.
+        names: Vec<String>,
+    },
     /// `.word v1, …` → one `GenOp` word per value.
     EmitWords {
         /// The evaluated words, in order.
@@ -873,9 +879,17 @@ pub fn dot_command(
             DotResult::Failed
         }
         // clpru declarations (`clpru-dialect`): accepted, no image effect.
-        DotCmd::Global
-        | DotCmd::Def
-        | DotCmd::Ref
+        // `.global`/`.def` additionally feed the ELF symbol binding
+        // (`elf-global-symbols`); the other declarations are pure acceptance.
+        // An empty operand list declares nothing, like the plain acceptance
+        // this change started from.
+        DotCmd::Global | DotCmd::Def => DotResult::Request(DotRequest::DeclareGlobal {
+            names: terms[1..]
+                .iter()
+                .map(|t| String::from_utf8_lossy(t).into_owned())
+                .collect(),
+        }),
+        DotCmd::Ref
         | DotCmd::Text
         | DotCmd::Data
         | DotCmd::Sect
@@ -1460,6 +1474,7 @@ mod tests {
             | DotRequest::CodeWord { .. }
             | DotRequest::Define { .. }
             | DotRequest::DeclareVars { .. }
+            | DotRequest::DeclareGlobal { .. }
             | DotRequest::EmitWords { .. }
             | DotRequest::Include { .. }
             | DotRequest::ClpruIf { .. }
@@ -1975,9 +1990,26 @@ mod clpru_tests {
 
     #[test]
     fn declarations_are_accepted_and_emit_nothing() {
-        for argv in [
+        // `.global`/`.def` hand their names to the engine (the ELF writer
+        // binds them GLOBAL); the rest stay plain acceptance.
+        let declaring = [
             vec![".global", "main"],
             vec![".def", "main"],
+            vec![".global"],
+        ];
+        for argv in declaring {
+            let (result, messages) = cmd(&argv, None, 1);
+            assert!(
+                matches!(result, DotResult::Request(DotRequest::DeclareGlobal { .. })),
+                "{argv:?}"
+            );
+            assert_eq!(
+                messages,
+                Vec::<String>::new(),
+                "{argv:?}: unexpected diagnostics"
+            );
+        }
+        for argv in [
             vec![".ref", "helper", "other"],
             vec![".text"],
             vec![".data"],
@@ -1987,7 +2019,6 @@ mod clpru_tests {
             vec![".clink"],
             vec![".list"],
             vec![".nolist"],
-            vec![".global"],
         ] {
             let (result, messages) = cmd(&argv, None, 1);
             assert_eq!(result, DotResult::Done, "{argv:?}");
@@ -2063,6 +2094,35 @@ mod clpru_tests {
         let (result, messages) = cmd(&[".var"], None, 1);
         assert_eq!(result, DotResult::Failed);
         assert_eq!(messages, vec!["Expected at least 1 operand".to_owned()]);
+    }
+
+    #[test]
+    fn global_and_def_declare_the_names() {
+        let (result, messages) = cmd(&[".global", "main"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::DeclareGlobal {
+                names: vec!["main".to_owned()]
+            })
+        );
+        assert_eq!(messages, Vec::<String>::new());
+
+        let (result, _) = cmd(&[".def", "a", "b"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::DeclareGlobal {
+                names: vec!["a".to_owned(), "b".to_owned()]
+            })
+        );
+
+        // An empty operand list declares nothing — plain acceptance, no
+        // diagnostic, no request names.
+        let (result, messages) = cmd(&[".global"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::DeclareGlobal { names: Vec::new() })
+        );
+        assert_eq!(messages, Vec::<String>::new());
     }
 
     #[test]

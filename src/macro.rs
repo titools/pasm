@@ -1213,6 +1213,17 @@ mod tests {
         macros.macro_add_arg(handle.0, long_param.as_bytes(), 1, &loc_with(2), &mut diags);
         assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E092)));
 
+        // E096: the same for the `name=default` value guard.
+        let long_default = format!("p={}", "a".repeat(MACRO_NAME_LEN + 2));
+        macros.macro_add_arg(
+            handle.0,
+            long_default.as_bytes(),
+            1,
+            &loc_with(2),
+            &mut diags,
+        );
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E096)));
+
         // E091: a body longer than MACRO_MAX_LINES.
         let mut macros = Macros::new();
         let mut diags = Diagnostics::new();

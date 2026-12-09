@@ -1342,6 +1342,7 @@ mod tests {
         st.struct_new(&long, NameFlags::default(), 1, &loc, &mut diags)
             .unwrap_err();
         assert_eq!(last(&diags), "Structure name too long");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E104)));
         // The same bound via `.assign` and `.enter`, with their own wordings.
         st.struct_new("T", NameFlags::default(), 1, &loc, &mut diags)
             .unwrap();
@@ -1361,14 +1362,17 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(last(&diags), "Structure name too long");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E104)));
         st.enter(&long, NameFlags::default(), 1, &loc, &mut diags)
             .unwrap_err();
         assert_eq!(last(&diags), "Scope name too long");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E116)));
         st.struct_new("U", NameFlags::default(), 1, &loc, &mut diags)
             .unwrap();
         st.add_element(&long, 1, false, 1, &loc, &mut diags)
             .unwrap_err();
         assert_eq!(last(&diags), "Element name too long");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E109)));
     }
 
     #[test]
@@ -1919,12 +1923,15 @@ mod tests {
         let run = |term: &str, diags: &mut Diagnostics| st.param_process(term, 1, 1, &loc, diags);
         run("SIZE", &mut diags).unwrap_err();
         assert_eq!(last(&diags), "Missing '(' on SIZE/OFFSET");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E121)));
         run("SIZE()", &mut diags).unwrap_err();
         assert_eq!(last(&diags), "Malformed SIZE/OFFSET operand");
         run("SIZE(&r9)", &mut diags).unwrap_err();
         assert_eq!(last(&diags), "Malformed SIZE/OFFSET operand");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E123)));
         run("SIZE(x", &mut diags).unwrap_err();
         assert_eq!(last(&diags), "Missing ')' on SIZE/OFFSET");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E122)));
     }
 
     #[test]
@@ -1943,6 +1950,8 @@ mod tests {
                 "Illegal SIZE/OFFSET operand 'HDR.x'".to_owned(),
             ]
         );
+        let codes: Vec<_> = diags.items().iter().filter_map(|d| d.code).collect();
+        assert_eq!(codes, vec![DiagCode::E011, DiagCode::E124]);
     }
 
     #[test]
@@ -1971,6 +1980,7 @@ mod tests {
             Err(StructError)
         );
         assert_eq!(last(&diags), "Parameter 1: Name too long");
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E120)));
     }
 
     // --- scopes ---

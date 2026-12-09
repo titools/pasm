@@ -1,6 +1,6 @@
-error[E113]: Range error, parameter 3 should be 'R0.w0'
-  --> assign_outside_scope.p:4:1
+error[E115]: Cannot assign outside of a scope
+  --> assign_outside_scope.p:5:1
    |
- 4 | .assign A, r0, r0.b3, q2
-   | ^^^^^^^^^^^^^^^^^^^^^^^^ an element that does not match the range constraint
+ 5 | .assign T, r10, r10, A
+   | ^^^^^^^^^^^^^^^^^^^^^^ an assignment outside any scope
 

@@ -1,4 +1,5 @@
-.struct A
-.u16 x
+.struct T
+.u32 x
 .ends
-.assign A, r0, r0.b3, q2
+.leave _ROOT_
+.assign T, r10, r10, A

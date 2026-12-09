@@ -1,0 +1,6 @@
+error[E084]: 'M' is already a macro
+  --> name_already_a_macro.p:4:1
+   |
+ 4 | .struct M
+   | ^^^^^^^^^ a name already used as a macro
+

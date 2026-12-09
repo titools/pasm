@@ -1,0 +1,6 @@
+error[E085]: Illegal use of reserved word 'r5'
+  --> reserved_word_as_label.p:2:1
+   |
+ 2 | r5: nop
+   | ^^^^^^^ a reserved word used as a name
+

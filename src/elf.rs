@@ -13,7 +13,7 @@ use std::io::{self, BufWriter, Write as _};
 use std::path::Path;
 
 use crate::artifacts::open_sink;
-use crate::assemble::RunSummary;
+use crate::assemble::{Label, RunSummary};
 
 /// `EM_TI_PRU`: the TI Programmable Realtime Unit machine number in the BFD
 /// and LLVM registries (binutils `elf/common.h`; 164 is Hexagon).
@@ -64,6 +64,20 @@ pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
     strtab.extend_from_slice(ENTRY_SYMBOL.as_bytes());
     strtab.push(0);
 
+    // The labels declared `.global`/`.def` move into the global block, in
+    // their label order; the rest stay local.
+    let is_global = |name: &str| summary.declared_global.iter().any(|d| d == name);
+    let global_labels: Vec<&Label> = summary
+        .labels
+        .iter()
+        .filter(|l| is_global(&l.name))
+        .collect();
+    let local_labels: Vec<&Label> = summary
+        .labels
+        .iter()
+        .filter(|l| !is_global(&l.name))
+        .collect();
+
     // `.shstrtab`: the section names.
     let mut shstrtab: Vec<u8> = vec![0];
     let text_name = append_sh_name(&mut shstrtab, ".text");
@@ -80,8 +94,20 @@ pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
     let shstrtab_offset = strtab_offset + strtab.len() as u64;
     let sh_offset = align8(shstrtab_offset + shstrtab.len() as u64);
     let shnum = 5u16;
-    let first_global = 2 + summary.labels.len() as u32;
+    // null + section + local labels = the first global slot.
+    let first_global = 2 + local_labels.len() as u32;
     let entry = summary.entry_point.max(0) as u64;
+
+    // The strtab offset of each label's name, by name lookup for the
+    // re-ordered symbol blocks.
+    let name_offset_of = |name: &str| -> u32 {
+        for (label, offset) in summary.labels.iter().zip(&label_name_offsets) {
+            if label.name == name {
+                return *offset;
+            }
+        }
+        0
+    };
 
     let mut out = open_sink(path)?;
 
@@ -119,12 +145,18 @@ pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
     out.write_all(&shnum.to_le_bytes())?;
     out.write_all(&4u16.to_le_bytes())?; // e_shstrndx
 
-    // .text: the image, one little-endian word per address.
+    // .text: the image, one little-endian word per address, then pad to the
+    // aligned symtab: the write is sequential, so the cursor and
+    // `symtab_offset` must agree.
     for index in 0..word_count(summary) {
         out.write_all(&word_at(summary, index).to_le_bytes())?;
     }
+    let text_cursor = text_offset + text_size;
+    for _ in 0..(symtab_offset - text_cursor) {
+        out.write_all(&[0u8])?;
+    }
 
-    // .symtab: null, section, labels, __start.
+    // .symtab: null, section, local labels, global labels, __start.
     write_sym(&mut out, 0, 0, 0, 0, 0, 0)?;
     write_sym(
         &mut out,
@@ -135,11 +167,22 @@ pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
         0,
         0,
     )?;
-    for (label, name_offset) in summary.labels.iter().zip(&label_name_offsets) {
+    for label in &local_labels {
         write_sym(
             &mut out,
-            *name_offset,
+            name_offset_of(&label.name),
             STB_LOCAL_NOTYPE,
+            0,
+            1,
+            label.offset.max(0) as u64,
+            0,
+        )?;
+    }
+    for label in &global_labels {
+        write_sym(
+            &mut out,
+            name_offset_of(&label.name),
+            STB_GLOBAL_NOTYPE,
             0,
             1,
             label.offset.max(0) as u64,
@@ -156,9 +199,16 @@ pub fn write_elf(summary: &RunSummary, path: &Path) -> io::Result<()> {
         0,
     )?;
 
-    // .strtab, .shstrtab.
+    // .strtab, .shstrtab, then pad to the aligned section headers: the
+    // write is sequential, so the cursor and the header's `e_shoff` must
+    // agree.
     out.write_all(&strtab)?;
     out.write_all(&shstrtab)?;
+    let cursor = shstrtab_offset + shstrtab.len() as u64;
+    let pad = (sh_offset - cursor) as usize;
+    for _ in 0..pad {
+        out.write_all(&[0u8])?;
+    }
 
     // Section headers.
     write_shdr(&mut out, &Shdr::default())?;
@@ -318,6 +368,14 @@ mod tests {
             .run("m.p", b".origin 0\nstart:\nqba start\n.codeword 5\n")
     }
 
+    /// A program with two labels, one declared `.global`.
+    fn summary_with_global() -> RunSummary {
+        Assembler::new(EngineConfig::default()).run(
+            "m.p",
+            b".origin 0\n.global main\nmain:\nnop\nhelper:\nnop\n",
+        )
+    }
+
     #[test]
     fn header_pins_the_machine_and_layout() {
         let dir = tempfile::tempdir().unwrap();
@@ -433,5 +491,93 @@ mod tests {
         write_elf(&summary(), &a).unwrap();
         write_elf(&summary(), &b).unwrap();
         assert_eq!(fs::read(a).unwrap(), fs::read(b).unwrap());
+    }
+
+    /// Walks `.symtab` and returns `(name, info, shndx, value)` per index.
+    /// Panics if `.symtab`'s `sh_link` is not the `.strtab` index.
+    fn symtab(bytes: &[u8]) -> Vec<(String, u8, u16, u64)> {
+        let e_shoff = u64::from_le_bytes(bytes[40..48].try_into().unwrap());
+        let shdr = |i: u16| -> (u64, u64, u32, u32) {
+            let at = e_shoff as usize + i as usize * 64;
+            let offset = u64::from_le_bytes(bytes[at + 24..at + 32].try_into().unwrap());
+            let size = u64::from_le_bytes(bytes[at + 32..at + 40].try_into().unwrap());
+            let link = u32::from_le_bytes(bytes[at + 40..at + 44].try_into().unwrap());
+            let info = u32::from_le_bytes(bytes[at + 44..at + 48].try_into().unwrap());
+            (offset, size, link, info)
+        };
+        let (symtab_off, symtab_size, symtab_link, _) = shdr(2);
+        let (strtab_off, strtab_size, _, _) = shdr(3);
+        assert_eq!(symtab_link, 3, "symtab links strtab");
+        let strtab = &bytes[strtab_off as usize..(strtab_off + strtab_size) as usize];
+        let count = symtab_size / 24;
+        let mut out = Vec::new();
+        for i in 0..count {
+            let at = symtab_off as usize + i as usize * 24;
+            let name = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+            let info = bytes[at + 4];
+            let shndx = u16::from_le_bytes([bytes[at + 6], bytes[at + 7]]);
+            let value = u64::from_le_bytes(bytes[at + 8..at + 16].try_into().unwrap());
+            let name_str = &strtab[name as usize
+                ..strtab[name as usize..]
+                    .iter()
+                    .position(|&b| b == 0)
+                    .unwrap()
+                    + name as usize];
+            out.push((
+                String::from_utf8_lossy(name_str).into_owned(),
+                info,
+                shndx,
+                value,
+            ));
+        }
+        out
+    }
+
+    #[test]
+    fn declared_labels_bind_global_and_the_rest_stays_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("out.elf");
+        let summary = summary_with_global();
+        assert_eq!(summary.declared_global, ["main"]);
+        write_elf(&summary, &path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+
+        let syms = symtab(&bytes);
+        // null + section + helper (local) + main (global) + __start.
+        assert_eq!(
+            syms,
+            vec![
+                (String::new(), 0, 0, 0),
+                (String::new(), STB_LOCAL_NOTYPE | (STT_SECTION << 4), 1, 0),
+                ("helper".to_owned(), STB_LOCAL_NOTYPE, 1, 1),
+                ("main".to_owned(), STB_GLOBAL_NOTYPE, 1, 0),
+                ("__start".to_owned(), STB_GLOBAL_NOTYPE, 1, 0),
+            ]
+        );
+
+        // `sh_info` points at the first global: null, section, helper = 3.
+        let e_shoff = u64::from_le_bytes(bytes[40..48].try_into().unwrap());
+        let at = e_shoff as usize + 2 * 64;
+        let info = u32::from_le_bytes(bytes[at + 44..at + 48].try_into().unwrap());
+        assert_eq!(info, 3);
+    }
+
+    #[test]
+    fn declarations_without_labels_have_no_effect() {
+        let plain = Assembler::new(EngineConfig::default()).run("m.p", b".origin 0\nnop\n");
+        let declared = Assembler::new(EngineConfig::default())
+            .run("m.p", b".origin 0\n.global nosuch\n.ref external\nnop\n");
+        assert!(declared.declared_global.contains(&"nosuch".to_owned()));
+
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.elf");
+        let b = dir.path().join("b.elf");
+        write_elf(&plain, &a).unwrap();
+        write_elf(&declared, &b).unwrap();
+        let syms = symtab(&fs::read(&b).unwrap());
+        assert!(!syms.iter().any(|(name, _, _, _)| name == "nosuch"));
+        assert!(!syms.iter().any(|(name, _, _, _)| name == "external"));
+        // The undecorated symbol tables are identical.
+        assert_eq!(symtab(&fs::read(&a).unwrap()), syms);
     }
 }

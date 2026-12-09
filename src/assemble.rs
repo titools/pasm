@@ -239,6 +239,9 @@ pub struct RunSummary {
     /// Labels in creation order; the `.dbg` writer reverses them, because
     /// the writer prepends to its list.
     pub labels: Vec<Label>,
+    /// The names declared with `.global`/`.def` (clpru), deduplicated in
+    /// declaration order — the ELF writer binds those labels `STB_GLOBAL`.
+    pub declared_global: Vec<String>,
 }
 
 /// The assembler — one run over one main source.
@@ -253,6 +256,8 @@ pub struct Assembler {
     labels: Vec<Label>,
     sources: Vec<SourceRecord>,
     open_files: usize,
+    /// The `.global`/`.def` names, deduplicated in declaration order.
+    declared_global: Vec<String>,
     // Per-pass state:
     structs: Structs,
     macros: Macros,
@@ -286,6 +291,7 @@ impl Assembler {
             label_index: BTreeMap::new(),
             sources: Vec::new(),
             open_files: 0,
+            declared_global: Vec::new(),
             structs: Structs::new(Endianness::Little, 1),
             macros: Macros::new(),
             pp: Preprocessor::new(),
@@ -1109,6 +1115,14 @@ impl Assembler {
                     .declare_vars(&names, location, pass, &mut self.diags, &checks);
                 true
             }
+            DotRequest::DeclareGlobal { names } => {
+                for name in names {
+                    if !self.declared_global.contains(&name) {
+                        self.declared_global.push(name);
+                    }
+                }
+                true
+            }
             DotRequest::EmitWords { words } => {
                 for word in words {
                     self.gen_op_listed(word, terms, location, ctx.file_index);
@@ -1312,6 +1326,7 @@ impl Assembler {
         self.sources.clear();
         self.listing.clear();
         self.open_files = 0;
+        self.declared_global.clear();
         self.dot = DotState::default();
         self.structs = Structs::new(self.config.endianness, self.config.core);
         self.macros = Macros::new();
@@ -1355,6 +1370,7 @@ impl Assembler {
             }
             self.structs = Structs::new(self.config.endianness, self.config.core);
             self.macros = Macros::new();
+            self.declared_global.clear();
 
             let mut reader = Self::main_reader(&basename, &source);
             let ctx = FileCtx {
@@ -1387,6 +1403,7 @@ impl Assembler {
             listing: mem::take(&mut self.listing),
             sources: self.sources.iter().map(|r| r.file.clone()).collect(),
             labels: self.labels.clone(),
+            declared_global: self.declared_global.clone(),
         }
     }
 }

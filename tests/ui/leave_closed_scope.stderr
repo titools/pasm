@@ -1,0 +1,6 @@
+error[E119]: Scope is not open
+  --> leave_closed_scope.p:3:1
+   |
+ 3 | .leave S
+   | ^^^^^^^^ a `.leave` on a scope that is not open
+
