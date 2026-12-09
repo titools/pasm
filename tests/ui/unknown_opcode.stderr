@@ -1,4 +1,4 @@
-error[E010]: Invalid opcode
+error[E024]: Invalid opcode
   --> unknown_opcode.p:2:1
    |
  2 | bogus r1, r2

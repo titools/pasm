@@ -16,7 +16,7 @@
 use crate::diag::{Diagnostics, Level, Location};
 use crate::diag_code::DiagCode;
 use crate::expr::Endianness;
-use crate::isa;
+use crate::isa::{self, ArgCx};
 
 /// The element bound per template.
 pub const STRUCT_MAX_ELEM: usize = 64;
@@ -105,7 +105,7 @@ fn is_label_char(c: u8, first: bool) -> bool {
 /// The struct paths' register parser:
 /// `fBitOk = 0`, `termC = 0` — no `.T`, no pointer terminators. Reports
 /// through `isa::get_register`, which owns the full port.
-fn get_register(src: &str, num: u32, core: u8, cx: &mut isa::ArgCx) -> Option<(u32, Field)> {
+fn get_register(src: &str, num: u32, core: u8, cx: &mut ArgCx) -> Option<(u32, Field)> {
     let arg = isa::get_register(src, num, false, 0, core, cx)?;
     Some((arg.value, arg.field))
 }
@@ -349,7 +349,7 @@ impl Structs {
     ) -> bool {
         if flags.is_reserved {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E023,
                 diags,
                 pass,
                 location,
@@ -359,7 +359,7 @@ impl Structs {
         }
         if flags.is_label {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E086,
                 diags,
                 pass,
                 location,
@@ -369,7 +369,7 @@ impl Structs {
         }
         if flags.is_equate {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E087,
                 diags,
                 pass,
                 location,
@@ -379,7 +379,7 @@ impl Structs {
         }
         if self.check_struct(name) {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E088,
                 diags,
                 pass,
                 location,
@@ -389,7 +389,7 @@ impl Structs {
         }
         if flags.is_macro {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E089,
                 diags,
                 pass,
                 location,
@@ -415,7 +415,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         if self.current_struct.is_some() {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E108,
                 diags,
                 pass,
                 location,
@@ -425,7 +425,7 @@ impl Structs {
         }
         if self.core == 0 {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E025,
                 diags,
                 pass,
                 location,
@@ -438,7 +438,7 @@ impl Structs {
         }
         if name.len() >= STRUCT_NAME_LEN {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E109,
                 diags,
                 pass,
                 location,
@@ -468,7 +468,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         let Some(index) = self.current_struct else {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E110,
                 diags,
                 pass,
                 location,
@@ -479,7 +479,7 @@ impl Structs {
         if self.templates[index].elements.is_empty() {
             self.current_struct = None;
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E111,
                 diags,
                 pass,
                 location,
@@ -509,7 +509,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         let Some(index) = self.current_struct else {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E113,
                 diags,
                 pass,
                 location,
@@ -519,7 +519,7 @@ impl Structs {
         };
         if name.len() >= STRUCT_NAME_LEN {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E114,
                 diags,
                 pass,
                 location,
@@ -529,7 +529,7 @@ impl Structs {
         }
         if is_reserved {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E023,
                 diags,
                 pass,
                 location,
@@ -541,7 +541,7 @@ impl Structs {
         let template = &mut self.templates[index];
         if template.elements.len() == STRUCT_MAX_ELEM {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E116,
                 diags,
                 pass,
                 location,
@@ -551,7 +551,7 @@ impl Structs {
         }
         if template.elements.iter().any(|e| e.name == name) {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E115,
                 diags,
                 pass,
                 location,
@@ -586,7 +586,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         if self.current_struct.is_some() {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E119,
                 diags,
                 pass,
                 location,
@@ -596,7 +596,7 @@ impl Structs {
         }
         if self.current_scope.is_none() {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E120,
                 diags,
                 pass,
                 location,
@@ -605,7 +605,7 @@ impl Structs {
             return Err(StructError);
         }
         let range_check = names.re_name != "*";
-        let mut cx = isa::ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
+        let mut cx = ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
         let Some((rs_reg, rs_field)) = get_register(names.rs_name, 2, self.core, &mut cx) else {
             return Err(StructError);
         };
@@ -619,7 +619,7 @@ impl Structs {
         };
         let Some(template) = self.find_template(names.template_name).cloned() else {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E112,
                 diags,
                 pass,
                 location,
@@ -646,7 +646,7 @@ impl Structs {
                     get_regname(tmp.wrapping_sub(1), 1, self.endianness)
                 };
                 report_error(
-                    DiagCode::STRUCT_SCOPE,
+                    DiagCode::E118,
                     diags,
                     pass,
                     location,
@@ -661,7 +661,7 @@ impl Structs {
         for (i, element) in template.elements.iter().enumerate() {
             if (off % 4) + element.size > 4 {
                 report_error(
-                    DiagCode::STRUCT_SCOPE,
+                    DiagCode::E117,
                     diags,
                     pass,
                     location,
@@ -678,7 +678,7 @@ impl Structs {
         }
         if names.def_name.len() >= STRUCT_NAME_LEN {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E109,
                 diags,
                 pass,
                 location,
@@ -728,7 +728,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         if self.core == 0 {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E025,
                 diags,
                 pass,
                 location,
@@ -740,13 +740,7 @@ impl Structs {
             return Err(StructError);
         }
         if name.len() >= STRUCT_NAME_LEN {
-            report_error(
-                DiagCode::STRUCT_SCOPE,
-                diags,
-                pass,
-                location,
-                "Scope name too long",
-            );
+            report_error(DiagCode::E121, diags, pass, location, "Scope name too long");
             return Err(StructError);
         }
         self.scopes.push(Scope {
@@ -774,7 +768,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         let Some(index) = self.find_scope(name) else {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E122,
                 diags,
                 pass,
                 location,
@@ -783,13 +777,7 @@ impl Structs {
             return Err(StructError);
         };
         if !self.scopes[index].open {
-            report_error(
-                DiagCode::STRUCT_SCOPE,
-                diags,
-                pass,
-                location,
-                "Scope is not open",
-            );
+            report_error(DiagCode::E124, diags, pass, location, "Scope is not open");
             return Err(StructError);
         }
         self.scopes[index].open = false;
@@ -816,7 +804,7 @@ impl Structs {
     ) -> Result<(), StructError> {
         let Some(index) = self.find_scope(name) else {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E122,
                 diags,
                 pass,
                 location,
@@ -826,7 +814,7 @@ impl Structs {
         };
         if self.scopes[index].open {
             report_error(
-                DiagCode::STRUCT_SCOPE,
+                DiagCode::E123,
                 diags,
                 pass,
                 location,
@@ -937,7 +925,7 @@ impl Structs {
         location: &Location,
         diags: &mut Diagnostics,
     ) -> Option<u32> {
-        let mut cx = isa::ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
+        let mut cx = ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
         let (_, field) = get_register(name, 1, self.core, &mut cx)?;
         // `Register SIZE(%s) = %d`, pass 1 with -z only.
         tracing::debug!(operand = name, size = field.size(), "register size operand");
@@ -1003,7 +991,7 @@ impl Structs {
                 let name = &source[start..idx];
                 if name.len() >= STRUCT_NAME_LEN {
                     report_error(
-                        DiagCode::STRUCT_SCOPE,
+                        DiagCode::E125,
                         diags,
                         pass,
                         location,
@@ -1022,7 +1010,7 @@ impl Structs {
                     }
                     if at(idx) != b'(' {
                         report_error(
-                            DiagCode::STRUCT_SCOPE,
+                            DiagCode::E126,
                             diags,
                             pass,
                             location,
@@ -1041,7 +1029,7 @@ impl Structs {
                     }
                     if idx == op_start {
                         report_error(
-                            DiagCode::STRUCT_SCOPE,
+                            DiagCode::E129,
                             diags,
                             pass,
                             location,
@@ -1055,7 +1043,7 @@ impl Structs {
                     }
                     if at(idx) != b')' {
                         report_error(
-                            DiagCode::STRUCT_SCOPE,
+                            DiagCode::E129,
                             diags,
                             pass,
                             location,
@@ -1075,7 +1063,7 @@ impl Structs {
                         value
                     } else {
                         report_error(
-                            DiagCode::STRUCT_SCOPE,
+                            DiagCode::E129,
                             diags,
                             pass,
                             location,
@@ -1123,8 +1111,8 @@ mod tests {
 
     /// A context over the test location and diagnostic buffer. `location`
     /// must outlive the call.
-    fn cx<'a>(location: &'a Location, diags: &'a mut Diagnostics) -> isa::ArgCx<'a> {
-        isa::ArgCx::new(1, location, diags, &|_| Err(()), Endianness::Little)
+    fn cx<'a>(location: &'a Location, diags: &'a mut Diagnostics) -> ArgCx<'a> {
+        ArgCx::new(1, location, diags, &|_| Err(()), Endianness::Little)
     }
 
     fn loc() -> Location {

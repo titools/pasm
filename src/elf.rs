@@ -1,7 +1,7 @@
 //! The ELF relocatable-object writer — `<base>.elf` behind `-e`
 //! (`elf-output` change).
 //!
-//! A fixed 64-bit little-endian `ET_REL` object with `EM_TI_PRU` (164, the
+//! A fixed 64-bit little-endian `ET_REL` object with `EM_TI_PRU` (144, the
 //! BFD/LLVM machine number): `.text` holds the image, `.symtab` carries every
 //! label as a LOCAL `NOTYPE` symbol plus a GLOBAL `__start` at the entry
 //! point, and `.strtab`/`.shstrtab` close the file. No relocations: pasm
@@ -16,8 +16,8 @@ use crate::artifacts::open_sink;
 use crate::assemble::RunSummary;
 
 /// `EM_TI_PRU`: the TI Programmable Realtime Unit machine number in the BFD
-/// and LLVM registries (binutils `elf/common.h`; not 144).
-const EM_TI_PRU: u16 = 164;
+/// and LLVM registries (binutils `elf/common.h`; 164 is Hexagon).
+const EM_TI_PRU: u16 = 144;
 /// `ET_REL`: a relocatable object.
 const ET_REL: u16 = 1;
 /// `ELFCLASS64`: the 64-bit object format.

@@ -5,6 +5,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use pasm::{AssembleError, CoreVersion, Options};
+
 fn entry_dir(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/corpus")
@@ -32,9 +34,9 @@ fn assembles_a_recorded_entry_and_reports_warnings() {
     fs::copy(entry.join("m.p"), dir.path().join("m.p")).unwrap();
     let base = dir.path().join("m");
 
-    let assembly = pasm::Options::new(dir.path().join("m.p"))
+    let assembly = Options::new(dir.path().join("m.p"))
         .output_base(&base)
-        .core(pasm::CoreVersion::V3)
+        .core(CoreVersion::V3)
         .binary(true)
         .assemble()
         .unwrap();
@@ -53,7 +55,7 @@ fn the_default_artifact_is_the_c_array() {
     let source = dir.path().join("prog.p");
     fs::write(&source, ".origin 0\nmov r1, r2\n").unwrap();
 
-    let assembly = pasm::Options::new(&source)
+    let assembly = Options::new(&source)
         .output_base(dir.path().join("prog"))
         .assemble()
         .unwrap();
@@ -72,9 +74,9 @@ fn a_zero_word_program_is_no_code() {
     let source = dir.path().join("empty.p");
     fs::write(&source, "").unwrap();
 
-    let error = pasm::Options::new(&source).assemble().unwrap_err();
+    let error = Options::new(&source).assemble().unwrap_err();
 
-    assert!(matches!(error, pasm::AssembleError::NoCode { pass: 2, .. }));
+    assert!(matches!(error, AssembleError::NoCode { pass: 2, .. }));
     assert_eq!(error.diagnostics().errors(), 0);
     assert!(
         !dir.path().join("empty_bin.h").exists(),
@@ -87,7 +89,7 @@ fn a_missing_source_reports_the_reference_message() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("missing.p");
 
-    let error = pasm::Options::new(&source).assemble().unwrap_err();
+    let error = Options::new(&source).assemble().unwrap_err();
 
     assert_eq!(error.pass(), 0);
     let messages: Vec<&str> = error
@@ -107,16 +109,13 @@ fn a_failed_run_leaves_only_the_listing_file() {
     fs::write(&source, ".origin 0\nbogus\n").unwrap();
     let base = dir.path().join("bad");
 
-    let error = pasm::Options::new(&source)
+    let error = Options::new(&source)
         .output_base(&base)
         .listing(true)
         .assemble()
         .unwrap_err();
 
-    assert!(matches!(
-        error,
-        pasm::AssembleError::Diagnostics { pass: 1, .. }
-    ));
+    assert!(matches!(error, AssembleError::Diagnostics { pass: 1, .. }));
     assert!(base.with_extension("lst").exists());
     assert_eq!(
         fs::read(base.with_extension("lst")).unwrap(),
@@ -132,7 +131,7 @@ fn the_elf_flag_writes_a_linkable_object() {
     let source = dir.path().join("prog.p");
     fs::write(&source, ".origin 0\nstart:\nqba start\n.codeword 7\n").unwrap();
     let base = dir.path().join("prog");
-    let assembly = pasm::Options::new(&source)
+    let assembly = Options::new(&source)
         .output_base(&base)
         .elf(true)
         .assemble()
@@ -142,14 +141,15 @@ fn the_elf_flag_writes_a_linkable_object() {
 
     let bytes = fs::read(&elf).unwrap();
     assert_eq!(&bytes[..4], b"\x7fELF");
-    // e_machine = EM_TI_PRU = 164, little-endian.
-    assert_eq!(bytes[18], 164);
+    // e_machine = EM_TI_PRU = 144 (165 is Hexagon; a wrong number makes
+    // pru-ld reject the object as not-PRU), little-endian.
+    assert_eq!(bytes[18], 144);
     assert_eq!(bytes[19], 0);
     // e_type = ET_REL.
     assert_eq!(bytes[16], 1);
 
     // Deterministic: a second run gives identical bytes.
-    pasm::Options::new(&source)
+    Options::new(&source)
         .output_base(&base)
         .elf(true)
         .assemble()
@@ -163,7 +163,7 @@ fn clpru_var_eval_and_logical_operands_assemble() {
     let source = stage_fixture(&fixture("clpru_eval_fragments.p"), dir.path());
     let base = dir.path().join("prog");
 
-    let assembly = pasm::Options::new(&source)
+    let assembly = Options::new(&source)
         .output_base(&base)
         .binary(true)
         .assemble()
@@ -185,7 +185,7 @@ fn clpru_eval_self_reference_counts() {
     let source = stage_fixture(&fixture("clpru_eval_counter.p"), dir.path());
     let base = dir.path().join("prog");
 
-    let assembly = pasm::Options::new(&source)
+    let assembly = Options::new(&source)
         .output_base(&base)
         .binary(true)
         .assemble()

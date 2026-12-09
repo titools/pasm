@@ -25,7 +25,7 @@ use std::cmp::Ordering;
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::diag_code::DiagCode;
-use crate::expr::{self, Endianness, LabelLookup};
+use crate::expr::{self, Endianness, ExprError, LabelLookup};
 use crate::include::{self, IncludeSpec};
 
 /// A name or word buffer bound, including NUL.
@@ -321,7 +321,7 @@ impl Preprocessor {
             level.taken |= level.active;
         } else {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E078,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -338,7 +338,7 @@ impl Preprocessor {
             level.taken = true;
         } else {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E078,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -359,7 +359,7 @@ impl Preprocessor {
     pub fn clpru_endif(&mut self, location: &Location, pass: u8, diags: &mut Diagnostics) {
         if self.clpru.pop().is_none() {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E078,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -406,9 +406,9 @@ impl Preprocessor {
         let prepared = preprocess_clpru_expr(expr, self);
         match expr::expression_clpru(&prepared, pass, lookup, endianness) {
             Ok(value) => value,
-            Err(expr::ExprError::Failed { reason, help }) => {
+            Err(ExprError::Failed { reason, help }) => {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E022,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -482,7 +482,7 @@ impl Preprocessor {
             help: Option<&str>,
         ) -> bool {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E146,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -552,7 +552,7 @@ impl Preprocessor {
         };
         if name.len() >= TOKEN_MAX_LEN {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E084,
                 0,
                 Level::Error,
                 Some(location),
@@ -562,7 +562,7 @@ impl Preprocessor {
         }
         if value.len() >= EQUATE_DATA_LEN {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E085,
                 0,
                 Level::Error,
                 Some(location),
@@ -591,7 +591,7 @@ impl Preprocessor {
         for name in names {
             if (checks.reserved)(name) {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E023,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -599,7 +599,7 @@ impl Preprocessor {
                 );
             } else if (checks.is_label)(name) {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E086,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -607,7 +607,7 @@ impl Preprocessor {
                 );
             } else if self.find(name).is_some() {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E087,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -616,7 +616,7 @@ impl Preprocessor {
                 diags.annotate_last_label("it was defined earlier in this pass");
             } else if (checks.is_struct_or_scope)(name) {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E088,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -624,7 +624,7 @@ impl Preprocessor {
                 );
             } else if (checks.is_macro)(name) {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E089,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -654,11 +654,11 @@ impl Preprocessor {
     ) -> bool {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E079,
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                message.to_owned(),
+                message,
             );
         }
         // `.asg`/`.eval` may reassign an existing symbol: overwrite in place
@@ -740,11 +740,11 @@ impl Preprocessor {
     ) -> Result<String, ()> {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E079,
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                message.to_owned(),
+                message,
             );
         }
         let mut idx = 0usize;
@@ -802,9 +802,9 @@ impl Preprocessor {
         };
         let Some(pos) = self.equates.iter().position(|e| e.name == name) else {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::W_UNDEF_TYPO,
                 pass,
-                Level::Warn1,
+                Level::Warning,
                 Some(location.clone()),
                 format!("Undef attempt on undfined '{name}'"),
             );
@@ -827,7 +827,7 @@ impl Preprocessor {
     ) {
         if self.cc.len() >= CONDITIONAL_MAX {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E078,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -862,7 +862,7 @@ impl Preprocessor {
     ) {
         if !args.is_empty() {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E082,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -874,7 +874,7 @@ impl Preprocessor {
         // outer check runs on the flags before this level.
         let Some(&level) = self.cc.last() else {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E076,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -890,7 +890,7 @@ impl Preprocessor {
         };
         if level.else_seen {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E076,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -912,7 +912,7 @@ impl Preprocessor {
     pub fn endif(&mut self, args: &[u8], location: &Location, pass: u8, diags: &mut Diagnostics) {
         if !args.is_empty() {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E082,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -922,7 +922,7 @@ impl Preprocessor {
         }
         if self.cc.pop().is_none() {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E077,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -965,11 +965,11 @@ impl Preprocessor {
     ) -> Directive {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
-                DiagCode::PP_NAME,
+                DiagCode::E079,
                 pass,
                 Level::Error,
                 Some(location.clone()),
-                message.to_owned(),
+                message,
             );
         }
 
@@ -1037,7 +1037,7 @@ impl Preprocessor {
             }
             "error" => {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E147,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -1047,9 +1047,9 @@ impl Preprocessor {
             }
             "warn" => {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E147,
                     pass,
-                    Level::Warn1,
+                    Level::Warning,
                     Some(location.clone()),
                     String::from_utf8_lossy(args).into_owned(),
                 );
@@ -1057,7 +1057,7 @@ impl Preprocessor {
             }
             "note" => {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E147,
                     pass,
                     Level::Info,
                     Some(location.clone()),
@@ -1276,7 +1276,7 @@ impl Preprocessor {
                                     dst.push(w);
                                 } else {
                                     diags.report(
-                                        DiagCode::PP_NAME,
+                                        DiagCode::E007,
                                         pass,
                                         Level::Error,
                                         Some(location.clone()),
@@ -1302,7 +1302,7 @@ impl Preprocessor {
             if c == 0 {
                 if word_flag == WordFlag::Quoted {
                     diags.report(
-                        DiagCode::PP_NAME,
+                        DiagCode::E010,
                         pass,
                         Level::Error,
                         Some(location.clone()),
@@ -1317,7 +1317,7 @@ impl Preprocessor {
                 dst.push(c);
             } else {
                 diags.report(
-                    DiagCode::PP_NAME,
+                    DiagCode::E007,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -1655,7 +1655,7 @@ mod tests {
         pp.dispatch(b"#error", "", &location, 1, &mut diags, &checks());
         assert_eq!(diags.items()[0].level, Level::Error);
         assert_eq!(diags.items()[0].message, " two spaces");
-        assert_eq!(diags.items()[1].level, Level::Warn1);
+        assert_eq!(diags.items()[1].level, Level::Warning);
         assert_eq!(diags.items()[2].level, Level::Info);
         assert_eq!(diags.items()[3].message, "");
     }

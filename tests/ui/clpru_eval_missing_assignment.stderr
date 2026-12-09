@@ -1,8 +1,8 @@
-error[E022]: Expected 'name = expression'
+error[E060]: Expected 'name = expression'
   --> clpru_eval_missing_assignment.p:2:7
    |
  2 | .eval broken
    |       ^^^^^^ this operand is missing the `=` and the expression
    |
-   | = help: syntax: `.eval name = expression`
+   = help: syntax: `.eval name = expression`
 

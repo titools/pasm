@@ -347,7 +347,7 @@ impl Assembly {
         self.diagnostics
             .items()
             .iter()
-            .filter(|item| matches!(item.level, Level::Warn1 | Level::Warn2))
+            .filter(|item| matches!(item.level, Level::Warning))
     }
 
     /// The cumulative warning count (`Warnings`).
@@ -449,7 +449,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
                 }
             };
             let mut diagnostics = Diagnostics::new();
-            diagnostics.report(DiagCode::FILE_WRITE, 0, Level::Fatal, None, message);
+            diagnostics.report(DiagCode::E143, 0, Level::Fatal, None, message);
             return Err(AssembleError::Diagnostics {
                 diagnostics,
                 pass: 0,
@@ -462,7 +462,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     if File::open(&resolved.open_path).is_err() {
         let mut diagnostics = Diagnostics::new();
         diagnostics.report(
-            DiagCode::FILE_WRITE,
+            DiagCode::E131,
             0,
             Level::Fatal,
             None,
@@ -491,7 +491,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
         let Ok(file) = File::create(&lst_path) else {
             let mut diagnostics = Diagnostics::new();
             diagnostics.report(
-                DiagCode::FILE_WRITE,
+                DiagCode::E143,
                 0,
                 Level::Error,
                 None,
@@ -562,7 +562,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
         if outcome.error.is_some() {
             io_failed = true;
             diagnostics.report(
-                DiagCode::FILE_WRITE,
+                DiagCode::E143,
                 0,
                 Level::Error,
                 None,

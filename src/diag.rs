@@ -4,12 +4,12 @@
 //! location. Whether a diagnostic is *printed* depends on the pass it happened
 //! in (`porting-notes/pasm-driver.md`, "Diagnostics: Report()"):
 //!
-//! | pass   | `Warn2`  | `Info`, `Warn1` | `Error`, `Fatal` |
-//! | ------ | -------- | --------------- | ---------------- |
-//! | 0 or 1 | dropped  | printed         | printed          |
-//! | 2      | printed  | dropped         | printed          |
+//! | pass   | `Warning` | `Info`          | `Error`, `Fatal` |
+//! | ------ | --------- | --------------- | ---------------- |
+//! | 0 or 1 | printed   | printed         | printed          |
+//! | 2      | dropped   | dropped         | printed          |
 //!
-//! Streams: `Fatal`, `Error`, `Warn1`, `Warn2` go to stderr; `Info` goes to
+//! Streams: `Fatal`, `Error`, `Warning` go to stderr; `Info` goes to
 //! stdout. A located diagnostic is exactly one line `file.p:12: Error: msg`;
 //! an unlocated one is `Error: msg\n\n` — the blank line is part of the
 //! message framing. Counters only ever increase.
@@ -18,18 +18,17 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use crate::diag_code::DiagCode;
+
 /// The report levels. `Info` is the `Note:` prefix and
-/// goes to stdout; everything else goes to stderr. The set is fixed by the
-/// reference, which is why it is deliberately exhaustive: a new level is a
-/// behaviour change, not a compatible extension.
+/// goes to stdout; everything else goes to stderr.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     /// `Note: `, stdout, no counter.
     Info,
-    /// `Warning: `, stderr, counted, printed in pass 1 only.
-    Warn1,
-    /// `Warning: `, stderr, counted, printed in pass 2 only.
-    Warn2,
+    /// `Warning: `, stderr, counted, printed in pass 1 only: pass 2 re-runs
+    /// the same preprocessing and would repeat every warning verbatim.
+    Warning,
     /// `Error: `, stderr, counted.
     Error,
     /// `Fatal Error: `, stderr, counted, and sets the abort flag.
@@ -44,7 +43,7 @@ impl Level {
     fn prefix(self) -> &'static str {
         match self {
             Self::Info => "Note: ",
-            Self::Warn1 | Self::Warn2 => "Warning: ",
+            Self::Warning => "Warning: ",
             Self::Error => "Error: ",
             Self::Fatal => "Fatal Error: ",
             Self::Abort => "",
@@ -65,8 +64,7 @@ impl Level {
     /// Does `Report()` print this level in `pass`?
     fn printed_in(self, pass: u8) -> bool {
         match self {
-            Self::Warn2 => pass == 2,
-            Self::Info | Self::Warn1 => pass <= 1,
+            Self::Info | Self::Warning => pass <= 1,
             Self::Error | Self::Fatal | Self::Abort => true,
         }
     }
@@ -75,7 +73,7 @@ impl Level {
     fn counts(self) -> Option<Counter> {
         match self {
             Self::Info | Self::Abort => None,
-            Self::Warn1 | Self::Warn2 => Some(Counter::Warnings),
+            Self::Warning => Some(Counter::Warnings),
             Self::Error | Self::Fatal => Some(Counter::Errors),
         }
     }
@@ -102,9 +100,8 @@ pub struct Location {
 pub struct Diagnostic {
     /// The report level.
     pub level: Level,
-    /// The diagnostic code (`"E012"`, `"W[default_origin]"`); `None` for
-    /// the driver-level raw lines.
-    pub code: Option<&'static str>,
+    /// The diagnostic code; `None` for the driver-level raw lines.
+    pub code: Option<DiagCode>,
     /// `Some` for source-level diagnostics; `None` prints the framing with the
     /// trailing blank line.
     pub location: Option<Location>,
@@ -141,15 +138,12 @@ impl Diagnostic {
         if let Some(loc) = &self.location {
             let _ = write!(out, "{}:{}: ", loc.file, loc.line);
         }
-        // rustc-style: `error[E014]:` for the error codes. The warning
-        // codes are yara-x-style names (`warning[default_origin]:`), but the
-        // legacy plain prefix (`Warning: `) stays here: this one-line form
-        // feeds the smoke-library API, where warnings keep the reference
-        // framing.
+        // rustc-style: `error[E014]:` for the error codes. Warnings keep the
+        // reference plain prefix (`Warning: `) in this one-line library form.
         let level_word = self.level.prefix().trim_end_matches(": ");
         match &self.code {
-            Some(code) if code.starts_with('E') => {
-                let _ = write!(out, "{level_word}[{code}]: ");
+            Some(code) if !code.is_warning() => {
+                let _ = write!(out, "{level_word}[{}]: ", code.printed());
             }
             _ => {
                 let _ = write!(out, "{}", self.level.prefix());
@@ -194,7 +188,7 @@ impl Diagnostics {
     /// 1060–1064).
     pub fn report(
         &mut self,
-        code: crate::diag_code::DiagCode,
+        code: DiagCode,
         pass: u8,
         level: Level,
         location: Option<Location>,
@@ -214,7 +208,7 @@ impl Diagnostics {
         }
         self.items.push(Diagnostic {
             level,
-            code: Some(code.code),
+            code: Some(code),
             location,
             message,
             pass,
@@ -366,7 +360,7 @@ mod tests {
                 file: file.to_owned(),
                 line,
             }),
-            code: Some(DiagCode::OPERAND_FIELD.code),
+            code: Some(DiagCode::E022),
             message: message.to_owned(),
             pass: 1,
             raw: false,
@@ -386,7 +380,7 @@ mod tests {
         );
         assert_eq!(
             d.rendered(),
-            "prog.p:12: Error[E014]: Illegal use of reserved word 'LOOP'\n"
+            "prog.p:12: Error[E022]: Illegal use of reserved word 'LOOP'\n"
         );
     }
 
@@ -410,8 +404,7 @@ mod tests {
     fn level_prefixes_match_the_reference() {
         for (level, prefix) in [
             (Level::Info, "Note: "),
-            (Level::Warn1, "Warning: "),
-            (Level::Warn2, "Warning: "),
+            (Level::Warning, "Warning: "),
             (Level::Error, "Error: "),
             (Level::Fatal, "Fatal Error: "),
         ] {
@@ -434,9 +427,9 @@ mod tests {
     #[test]
     fn counters_are_cumulative_and_fatal_sets_the_flag() {
         let mut d = Diagnostics::new();
-        d.report(DiagCode::W_LISTING, 1, Level::Warn1, None, "w");
-        d.report(DiagCode::OPERAND_FIELD, 1, Level::Error, None, "e");
-        d.report(DiagCode::FILE_OPEN, 2, Level::Fatal, None, "f");
+        d.report(DiagCode::W_LISTING, 1, Level::Warning, None, "w");
+        d.report(DiagCode::E022, 1, Level::Error, None, "e");
+        d.report(DiagCode::E131, 2, Level::Fatal, None, "f");
         assert_eq!(d.errors(), 2);
         assert_eq!(d.warnings(), 1);
         assert!(d.fatal);
@@ -447,10 +440,10 @@ mod tests {
     fn twenty_five_errors_trigger_the_abort() {
         let mut d = Diagnostics::new();
         for _ in 0..24 {
-            d.report(DiagCode::OPERAND_FIELD, 1, Level::Error, None, "e");
+            d.report(DiagCode::E022, 1, Level::Error, None, "e");
         }
         assert!(!d.must_abort());
-        d.report(DiagCode::OPERAND_FIELD, 1, Level::Error, None, "e");
+        d.report(DiagCode::E022, 1, Level::Error, None, "e");
         assert!(d.must_abort());
     }
 
@@ -458,33 +451,31 @@ mod tests {
     fn info_goes_to_stdout_and_warn_to_stderr() {
         let mut d = Diagnostics::new();
         d.report(DiagCode::W_LISTING, 1, Level::Info, None, "note text");
-        d.report(DiagCode::W_LISTING, 1, Level::Warn1, None, "warn text");
+        d.report(DiagCode::W_LISTING, 1, Level::Warning, None, "warn text");
         let (stdout, stderr) = d.rendered_for_pass(1);
         assert_eq!(String::from_utf8(stdout).unwrap(), "Note: note text\n\n");
         assert_eq!(String::from_utf8(stderr).unwrap(), "Warning: warn text\n\n");
     }
 
     #[test]
-    fn pass_filtering_follows_the_reference_table() {
+    fn warnings_print_once_across_the_two_passes() {
         let mut d = Diagnostics::new();
-        d.report(DiagCode::W_LISTING, 1, Level::Warn1, None, "w1");
-        d.report(DiagCode::W_LISTING, 2, Level::Warn1, None, "w1-in-2");
-        d.report(DiagCode::W_LISTING, 1, Level::Warn2, None, "w2-in-1");
-        d.report(DiagCode::W_LISTING, 2, Level::Warn2, None, "w2");
+        // The preprocessor re-runs in pass 2 and reports the same warning
+        // again; only the pass-1 instance prints.
+        d.report(DiagCode::W_LISTING, 1, Level::Warning, None, "w1");
+        d.report(DiagCode::W_LISTING, 2, Level::Warning, None, "w1-in-2");
 
-        // Pass 1: Info/Warn1 printed, Warn2 dropped.
         let (out1, err1) = d.rendered_for_pass(1);
         assert_eq!(String::from_utf8(out1).unwrap(), "");
         assert_eq!(String::from_utf8(err1).unwrap(), "Warning: w1\n\n");
-        // Pass 2: Warn2 printed, Info/Warn1 dropped.
         let (_out2, err2) = d.rendered_for_pass(2);
-        assert_eq!(String::from_utf8(err2).unwrap(), "Warning: w2\n\n");
+        assert_eq!(String::from_utf8(err2).unwrap(), "");
     }
 
     #[test]
     fn summary_line_matches_the_reference_framing() {
         let mut d = Diagnostics::new();
-        d.report(DiagCode::OPERAND_FIELD, 1, Level::Error, None, "e");
+        d.report(DiagCode::E022, 1, Level::Error, None, "e");
         assert_eq!(
             String::from_utf8(d.pass_summary(1)).unwrap(),
             "\nPass 1 : 1 Error(s), 0 Warning(s)\n\n"

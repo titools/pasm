@@ -1,9 +1,9 @@
-error[E032]: Error in processing .codeword value
+error[E058]: Error in processing .codeword value
   --> unknown_label.p:3:11
    |
  3 | .codeword nosuch
    |           ^^^^^^ Not found: 'nosuch'
    |
-   | = help: labels are case-sensitive; define it before or after this line
+   = help: labels are case-sensitive; define it before or after this line
 
 Error: Offset changed between pass 1 and pass 2

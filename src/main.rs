@@ -14,7 +14,9 @@ use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::{ArgAction, Parser};
+use pasm::include::{self, IncludeDirs, IncludeSpec};
+use pasm::render::{self, Colors};
 use pasm::{AssembleError, CoreVersion, Diagnostics, Endianness, Level, Options};
 
 /// The `pasm` command line.
@@ -54,11 +56,11 @@ struct Cli {
     big_endian: bool,
 
     /// Add DIR to the `#include <…>` search path (repeatable).
-    #[arg(short = 'I', value_name = "DIR", action = clap::ArgAction::Append)]
+    #[arg(short = 'I', value_name = "DIR", action = ArgAction::Append)]
     include: Vec<String>,
 
     /// Set equate NAME to 1, or to VALUE with `-D NAME=VALUE` (repeatable).
-    #[arg(short = 'D', value_name = "NAME[=VALUE]", action = clap::ArgAction::Append)]
+    #[arg(short = 'D', value_name = "NAME[=VALUE]", action = ArgAction::Append)]
     defines: Vec<String>,
 
     /// Name the C/FreeBasic array symbol (default `PRUcode`). A repeat
@@ -214,10 +216,10 @@ fn parse(args: &[String]) -> Result<Parsed, CliError> {
 /// the failure; this only decides whether the `-z` line and the
 /// default-output note are printed first.
 fn source_opens(name: &str) -> bool {
-    let spec = pasm::include::IncludeSpec::Quoted {
+    let spec = IncludeSpec::Quoted {
         path: name.to_owned(),
     };
-    match pasm::include::resolve_source(name, &spec, &pasm::include::IncludeDirs::new()) {
+    match include::resolve_source(name, &spec, &IncludeDirs::new()) {
         Ok(resolved) => File::open(resolved.open_path).is_ok(),
         Err(_) => false,
     }
@@ -237,13 +239,13 @@ fn install_trace() {
 /// with colors only on a terminal.
 fn render(diagnostics: &Diagnostics, pass: u8) {
     let colors = if io::stderr().is_terminal() {
-        pasm::render::Colors::On
+        Colors::On
     } else {
-        pasm::render::Colors::Off
+        Colors::Off
     };
     let mut stdout = Vec::new();
     let mut stderr = Vec::new();
-    pasm::render::render_for_pass(diagnostics, pass, colors, &mut stdout, &mut stderr);
+    render::render_for_pass(diagnostics, pass, colors, &mut stdout, &mut stderr);
     write_stdout(&stdout);
     write_stderr(&stderr);
 }

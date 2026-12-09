@@ -16,7 +16,7 @@ use crate::diag::{Diagnostics, Level, Location};
 use crate::diag_code::DiagCode;
 use crate::expr::{self, Endianness, ExprError, LabelLookup};
 use crate::include::{self, IncludeSpec};
-use crate::isa::{self, DotCmd, Field};
+use crate::isa::{self, ArgCx, DotCmd, Field};
 use crate::structs::Structs;
 
 /// The per-command environment: the globals `DotCommand` reads.
@@ -229,7 +229,7 @@ fn warn1(
     location: &Location,
     message: impl Into<String>,
 ) {
-    diags.report(code, pass, Level::Warn1, Some(location.clone()), message);
+    diags.report(code, pass, Level::Warning, Some(location.clone()), message);
 }
 
 /// The term text, as the user typed it.
@@ -258,13 +258,7 @@ pub fn dot_command(
     // The case-insensitive table lookup: any dotted word reaches here;
     // unknown names report.
     let Some(cmd) = DotCmd::from_name(&command) else {
-        fail(
-            DiagCode::DOT_UNKNOWN,
-            diags,
-            pass,
-            loc,
-            "Unrecognized dot command",
-        );
+        fail(DiagCode::E053, diags, pass, loc, "Unrecognized dot command");
         annotate(
             env,
             diags,
@@ -284,13 +278,7 @@ pub fn dot_command(
         DotCmd::Main => {
             // `.main NAME` — a compatibility warning only.
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -339,7 +327,7 @@ pub fn dot_command(
             }
             if at(idx) != 0 {
                 fail(
-                    DiagCode::DOT_OPERANDS,
+                    DiagCode::E072,
                     diags,
                     pass,
                     loc,
@@ -356,7 +344,7 @@ pub fn dot_command(
             }
             if quote != 0 {
                 fail(
-                    DiagCode::DOT_OPERANDS,
+                    DiagCode::E073,
                     diags,
                     pass,
                     loc,
@@ -376,13 +364,7 @@ pub fn dot_command(
         DotCmd::End => {
             // `.end` — do nothing.
             if term_cnt != 1 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected no operands",
-                );
+                fail(DiagCode::E046, diags, pass, loc, "Expected no operands");
                 annotate(
                     env,
                     diags,
@@ -397,13 +379,7 @@ pub fn dot_command(
         DotCmd::Proc => {
             // `.proc NAME` — synthesise the label `.<name>:` for re-parse.
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -418,13 +394,7 @@ pub fn dot_command(
         DotCmd::Ret => {
             // `.ret` — synthesise the literal jump to the default register.
             if term_cnt != 1 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected no operands",
-                );
+                fail(DiagCode::E046, diags, pass, loc, "Expected no operands");
                 annotate(
                     env,
                     diags,
@@ -436,7 +406,7 @@ pub fn dot_command(
             }
             if state.ret_reg_set {
                 fail(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E070,
                     diags,
                     pass,
                     loc,
@@ -453,7 +423,7 @@ pub fn dot_command(
             }
             if env.core > 1 {
                 fail(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E071,
                     diags,
                     pass,
                     loc,
@@ -476,13 +446,7 @@ pub fn dot_command(
         DotCmd::Origin => {
             // `.origin EXPR`
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -498,7 +462,7 @@ pub fn dot_command(
                 Ok(val) => val,
                 Err(ExprError::Failed { reason, help }) => {
                     fail(
-                        DiagCode::DOT_VALUE,
+                        DiagCode::E054,
                         diags,
                         pass,
                         loc,
@@ -510,7 +474,7 @@ pub fn dot_command(
             };
             if env.core == 0 {
                 fail(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E067,
                     diags,
                     pass,
                     loc,
@@ -533,17 +497,28 @@ pub fn dot_command(
 
             let val = val as i32;
             if val < state.code_offset {
-                return fail(
-                    DiagCode::DOT_OPERANDS,
+                fail(
+                    DiagCode::E061,
                     diags,
                     pass,
                     loc,
-                    ".origin value is less than current offset".to_owned(),
+                    ".origin value is less than current offset",
                 );
+                annotate(
+                    env,
+                    diags,
+                    1,
+                    Some(format!(
+                        "code words are already emitted up to offset {max}",
+                        max = state.code_offset
+                    )),
+                    None,
+                );
+                return DotResult::Failed;
             }
             if state.code_offset >= 0 {
                 warn1(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E062,
                     diags,
                     pass,
                     loc,
@@ -559,13 +534,7 @@ pub fn dot_command(
         DotCmd::Entrypoint => {
             // `.entrypoint EXPR`
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -581,7 +550,7 @@ pub fn dot_command(
                 Ok(val) => val,
                 Err(ExprError::Failed { reason, help }) => {
                     fail(
-                        DiagCode::DOT_VALUE,
+                        DiagCode::E055,
                         diags,
                         pass,
                         loc,
@@ -593,7 +562,7 @@ pub fn dot_command(
             };
             if env.core == 0 {
                 fail(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E068,
                     diags,
                     pass,
                     loc,
@@ -613,7 +582,7 @@ pub fn dot_command(
             }
             if state.have_entry {
                 fail(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E069,
                     diags,
                     pass,
                     loc,
@@ -637,13 +606,7 @@ pub fn dot_command(
         DotCmd::Struct => {
             // `.struct NAME` → StructNew
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -662,13 +625,7 @@ pub fn dot_command(
         DotCmd::Ends => {
             // `.ends` → StructEnd
             if term_cnt != 1 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected no operands",
-                );
+                fail(DiagCode::E046, diags, pass, loc, "Expected no operands");
                 annotate(
                     env,
                     diags,
@@ -683,13 +640,7 @@ pub fn dot_command(
         DotCmd::U32 | DotCmd::U16 | DotCmd::U8 => {
             // `.u32` / `.u16` / `.u8` → StructAddElement
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -715,13 +666,17 @@ pub fn dot_command(
         DotCmd::Assign => {
             // `.assign T, Rs, Re, I` → StructAssign
             if term_cnt != 5 {
-                return fail(
-                    DiagCode::DOT_OPERANDS,
+                fail(DiagCode::E045, diags, pass, loc, "Expected 4 operands");
+                annotate(
+                    env,
                     diags,
-                    pass,
-                    loc,
-                    "Expected 4 operands",
+                    0,
+                    Some(format!(
+                        "`{command}` takes four operands — template, start, end, instance"
+                    )),
+                    None,
                 );
+                return DotResult::Failed;
             }
             DotResult::Request(DotRequest::StructAssign {
                 template: term(terms, 1),
@@ -733,13 +688,7 @@ pub fn dot_command(
         DotCmd::SetCallReg => {
             // `.setcallreg REG.Wx`
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -753,7 +702,7 @@ pub fn dot_command(
             }
             if env.core == 0 {
                 fail(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E063,
                     diags,
                     pass,
                     loc,
@@ -774,13 +723,7 @@ pub fn dot_command(
             // The redefinition check is pass-1 only; the flag is never
             // cleared between passes.
             if pass == 1 && state.ret_reg_set {
-                fail(
-                    DiagCode::IMAGE_STATE,
-                    diags,
-                    pass,
-                    loc,
-                    ".setcallreg redefinition",
-                );
+                fail(DiagCode::E064, diags, pass, loc, ".setcallreg redefinition");
                 annotate(
                     env,
                     diags,
@@ -792,7 +735,7 @@ pub fn dot_command(
             }
             if state.code_offset >= 0 {
                 fail(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E065,
                     diags,
                     pass,
                     loc,
@@ -810,7 +753,7 @@ pub fn dot_command(
                 );
                 return DotResult::Failed;
             }
-            let mut cx = isa::ArgCx::new(pass, loc, diags, env.lookup, env.endianness);
+            let mut cx = ArgCx::new(pass, loc, diags, env.lookup, env.endianness);
             let Some(arg) = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx)
             else {
                 return DotResult::Failed;
@@ -824,7 +767,7 @@ pub fn dot_command(
                 }
                 _ => {
                     fail(
-                        DiagCode::DOT_OPERANDS,
+                        DiagCode::E066,
                         diags,
                         pass,
                         loc,
@@ -844,13 +787,7 @@ pub fn dot_command(
         DotCmd::Enter => {
             // `.enter NAME` → ScopeEnter
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -867,13 +804,7 @@ pub fn dot_command(
         DotCmd::Leave => {
             // `.leave NAME` → ScopeLeave
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -890,13 +821,7 @@ pub fn dot_command(
         DotCmd::Using => {
             // `.using NAME` → ScopeUsing
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -914,13 +839,7 @@ pub fn dot_command(
             // `.macro NAME` → MacroEnter: the engine reads the body (its
             // reader and preprocessor) and registers the macro.
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -938,7 +857,7 @@ pub fn dot_command(
             // `.mparam` / `.endm` — only a macro body consumes these; the
             // command is reported verbatim, in the typed case.
             fail(
-                DiagCode::DOT_OPERANDS,
+                DiagCode::E144,
                 diags,
                 pass,
                 loc,
@@ -969,13 +888,7 @@ pub fn dot_command(
             // `name .set value`: the label slot names the equate.
             if let Some(name) = label {
                 if term_cnt != 2 {
-                    return fail(
-                        DiagCode::DOT_OPERANDS,
-                        diags,
-                        pass,
-                        loc,
-                        "Expected 1 operand",
-                    );
+                    return fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 }
                 DotResult::Request(DotRequest::Define {
                     name: name.to_owned(),
@@ -984,7 +897,7 @@ pub fn dot_command(
                 })
             } else {
                 fail(
-                    DiagCode::DOT_OPERANDS,
+                    DiagCode::E059,
                     diags,
                     pass,
                     loc,
@@ -1003,13 +916,7 @@ pub fn dot_command(
         DotCmd::Asg => {
             // `.asg replacement, name`.
             if term_cnt != 3 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 2 operands",
-                );
+                fail(DiagCode::E043, diags, pass, loc, "Expected 2 operands");
                 annotate(
                     env,
                     diags,
@@ -1031,7 +938,7 @@ pub fn dot_command(
             // `.word v1[, v2 ...]`: one word per operand.
             if term_cnt < 2 {
                 fail(
-                    DiagCode::DOT_OPERANDS,
+                    DiagCode::E047,
                     diags,
                     pass,
                     loc,
@@ -1057,7 +964,7 @@ pub fn dot_command(
                     Ok(val) => val,
                     Err(ExprError::Failed { reason, help }) => {
                         fail(
-                            DiagCode::DOT_VALUE,
+                            DiagCode::E056,
                             diags,
                             pass,
                             loc,
@@ -1075,13 +982,7 @@ pub fn dot_command(
             // `.include "file"` / `.include <file>` — same resolution rules as
             // `#include`; the engine runs its `LoadInclude` path.
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -1101,7 +1002,17 @@ pub fn dot_command(
                 diags,
             ) {
                 Ok(spec) => DotResult::Request(DotRequest::Include { spec }),
-                Err(error) => fail(DiagCode::DOT_OPERANDS, diags, pass, loc, error.message),
+                Err(error) => {
+                    fail(DiagCode::E141, diags, pass, loc, error.message);
+                    annotate(
+                        env,
+                        diags,
+                        1,
+                        Some("this include cannot be resolved".into()),
+                        None,
+                    );
+                    DotResult::Failed
+                }
             }
         }
         DotCmd::Bss => {
@@ -1115,13 +1026,7 @@ pub fn dot_command(
             // hands the expression text over; the engine evaluates it against
             // its own lookup every pass.
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -1147,7 +1052,7 @@ pub fn dot_command(
             // Values arrive later via `.eval`.
             if term_cnt < 2 {
                 fail(
-                    DiagCode::DOT_OPERANDS,
+                    DiagCode::E047,
                     diags,
                     pass,
                     loc,
@@ -1173,13 +1078,7 @@ pub fn dot_command(
             // quoted-string concatenation — and define/assign `name`. A
             // repeat reassigns (a deviation from `.set`'s duplicate error).
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -1192,7 +1091,7 @@ pub fn dot_command(
             let raw = term(terms, 1);
             let Some((name, rhs)) = raw.split_once('=') else {
                 fail(
-                    DiagCode::PP_ASSIGN,
+                    DiagCode::E060,
                     diags,
                     pass,
                     loc,
@@ -1210,7 +1109,7 @@ pub fn dot_command(
             let name = name.trim();
             if name.is_empty() {
                 fail(
-                    DiagCode::PP_ASSIGN,
+                    DiagCode::E060,
                     diags,
                     pass,
                     loc,
@@ -1256,7 +1155,7 @@ pub fn dot_command(
                     Ok(val) => val.to_string(),
                     Err(ExprError::Failed { reason, help }) => {
                         fail(
-                            DiagCode::DOT_VALUE,
+                            DiagCode::E057,
                             diags,
                             pass,
                             loc,
@@ -1276,13 +1175,7 @@ pub fn dot_command(
         DotCmd::CodeWord => {
             // `.codeword EXPR` — one word through the caller's GenOp.
             if term_cnt != 2 {
-                fail(
-                    DiagCode::DOT_OPERANDS,
-                    diags,
-                    pass,
-                    loc,
-                    "Expected 1 operand",
-                );
+                fail(DiagCode::E042, diags, pass, loc, "Expected 1 operand");
                 annotate(
                     env,
                     diags,
@@ -1296,7 +1189,7 @@ pub fn dot_command(
                 Ok(val) => val,
                 Err(ExprError::Failed { reason, help }) => {
                     fail(
-                        DiagCode::DOT_VALUE,
+                        DiagCode::E058,
                         diags,
                         pass,
                         loc,
@@ -1320,9 +1213,9 @@ fn main_no_match(
     source_name: &str,
 ) -> DotResult {
     diags.report(
-        DiagCode::DOT_OPERANDS,
+        DiagCode::W_MAIN_MISMATCH,
         pass,
-        Level::Warn1,
+        Level::Warning,
         Some(location.clone()),
         format!(".main name '{operand}' doesn't match '{source_name}'"),
     );

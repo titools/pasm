@@ -4,5 +4,5 @@ error[E001]: Syntax error in Cmd/Opcode
  3 | x .set 2
    |  ^ this character cannot start a statement
    |
-   | = help: statements start with a mnemonic, a dot command, or a `label:`
+   = help: statements start with a mnemonic, a dot command, or a `label:`
 

@@ -29,13 +29,13 @@
 //!   reading (`PARITY-CONTRACT.md`, "Not reproduced").
 
 #![forbid(unsafe_code)]
+use std::fmt;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Cursor};
 use std::path::Path;
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::diag_code::DiagCode;
-use std::fmt;
 
 /// The raw logical-line limit. Reaching it reports
 /// `Line too long` and drops the line. The caller's own 8192/255 limit
@@ -287,7 +287,7 @@ impl SourceReader {
                     // EOF inside the comment: the reference never returns.
                     let Some(closing) = self.read_char() else {
                         diags.report(
-                            DiagCode::SIZE_LIMIT,
+                            DiagCode::E009,
                             pass,
                             Level::Error,
                             Some(self.loc_at(opened_at)),
@@ -347,7 +347,7 @@ impl SourceReader {
                 out.push(c);
             } else {
                 diags.report(
-                    DiagCode::SIZE_LIMIT,
+                    DiagCode::E007,
                     pass,
                     Level::Error,
                     Some(self.loc()),
@@ -374,7 +374,7 @@ impl SourceReader {
         }
         if quote_flag {
             diags.report(
-                DiagCode::SIZE_LIMIT,
+                DiagCode::E008,
                 pass,
                 Level::Error,
                 Some(self.loc()),

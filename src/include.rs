@@ -73,7 +73,7 @@ fn report_include_error(
     message: String,
 ) -> IncludeParseError {
     diags.report(
-        DiagCode::FILE_OPEN,
+        DiagCode::E141,
         pass,
         Level::Error,
         Some(location.clone()),

@@ -1,8 +1,8 @@
-error[E042]: Missing .endm on macro
+error[E091]: Missing .endm on macro
   --> macro_missing_endm.p:3:1
    |
  3 | mov r1, r2
    | ^^^^^^^^^^ the file ends before the macro body is closed
    |
-   | = help: close the macro body with `.endm`
+   = help: close the macro body with `.endm`
 

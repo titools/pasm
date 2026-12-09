@@ -6,6 +6,8 @@
 //! pasm 0.87 quirks that the guide contradicts are marked in place.
 
 #![forbid(unsafe_code)]
+use std::mem;
+
 use crate::diag::{Diagnostics, Level, Location};
 use crate::diag_code::DiagCode;
 use crate::expr::{self, Endianness, ExprError, LabelLookup};
@@ -228,7 +230,7 @@ pub fn get_register(
     let at = |idx: usize| -> u8 { bytes.get(idx).copied().unwrap_or(0) };
     let invalid = |cx: &mut ArgCx| {
         cx.fail_labelled(
-            DiagCode::OPERAND_SYNTAX,
+            DiagCode::E016,
             num,
             format!("'{src}' invalid register or register mode"),
             "expected a register, optionally with a field",
@@ -310,7 +312,7 @@ pub fn get_register(
                 // the call site allows bit operands.
                 if !f_bit_ok {
                     cx.fail_labelled(
-                        DiagCode::OPERAND_SYNTAX,
+                        DiagCode::E017,
                         num,
                         "use of .T field not allowed here".to_owned(),
                         "this operand cannot take a `.T` (bit) field",
@@ -354,7 +356,7 @@ pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> 
     let token = check_token_type(src);
     if !token.is_unreserved() && !token.contains(TokenType::REG_ADDR) {
         return cx.fail_labelled(
-            DiagCode::OPERAND_SYNTAX,
+            DiagCode::E023,
             num,
             format!("reserved word '{src}' not legal here"),
             format!("`{src}` is reserved — an opcode or dot command"),
@@ -368,7 +370,7 @@ pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> 
         Ok(val) => val,
         Err(ExprError::Failed { reason, help }) => {
             return cx.fail_labelled(
-                DiagCode::OPERAND_SYNTAX,
+                DiagCode::E022,
                 num,
                 "error in expression",
                 reason,
@@ -381,7 +383,7 @@ pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> 
 
     if val < min || val > max {
         return cx.fail_labelled(
-            DiagCode::OPERAND_SYNTAX,
+            DiagCode::E018,
             num,
             format!("immediate value out of range ({min}-{max})"),
             format!("this value evaluates to {val}"),
@@ -432,7 +434,7 @@ pub fn get_constant(src: &str, num: u32, cx: &mut ArgCx) -> Option<PruArg> {
             bit: None,
         }),
         None => cx.fail(
-            DiagCode::OPERAND_SYNTAX,
+            DiagCode::E023,
             num,
             format!("invalid constant table entry '{src}'"),
         ),
@@ -474,11 +476,7 @@ pub fn get_r0offset(src: &str, num: u32, cx: &mut ArgCx) -> Option<PruArg> {
             field: Field::B0,
             bit: None,
         }),
-        None => cx.fail(
-            DiagCode::OPERAND_SYNTAX,
-            num,
-            format!("invalid byte count '{src}'"),
-        ),
+        None => cx.fail(DiagCode::E041, num, format!("invalid byte count '{src}'")),
     }
 }
 
@@ -489,7 +487,7 @@ pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> 
         Ok(val) => val,
         Err(ExprError::Failed { reason, help }) => {
             return cx.fail_labelled(
-                DiagCode::OPERAND_SYNTAX,
+                DiagCode::E022,
                 num,
                 "error in expression",
                 reason,
@@ -501,7 +499,7 @@ pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> 
     let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
     if cx.pass == 2 && !(-512..=511).contains(&jmpoff) {
         return cx.fail_labelled(
-            DiagCode::OPERAND_SYNTAX,
+            DiagCode::E019,
             num,
             "relative jump out of range".to_owned(),
             "this branch target is more than ±512 words away",
@@ -523,7 +521,7 @@ pub fn get_loop_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) ->
         Ok(val) => val,
         Err(ExprError::Failed { reason, help }) => {
             return cx.fail_labelled(
-                DiagCode::OPERAND_SYNTAX,
+                DiagCode::E022,
                 num,
                 "error in expression",
                 reason,
@@ -535,7 +533,7 @@ pub fn get_loop_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) ->
     let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
     if cx.pass == 2 && !(2..=255).contains(&jmpoff) {
         return cx.fail(
-            DiagCode::OPERAND_SYNTAX,
+            DiagCode::E019,
             num,
             "invalid loop termination point".to_owned(),
         );
@@ -556,7 +554,7 @@ pub fn offset2_reg(num: u32, addr: u32, size: u32, cx: &mut ArgCx) -> Option<Pru
     let offset = addr & 3;
     if addr.wrapping_add(size) > 128 {
         return operand_fail(
-            DiagCode::OPERAND_FIELD,
+            DiagCode::E020,
             cx.diags,
             cx.pass,
             cx.location,
@@ -565,7 +563,7 @@ pub fn offset2_reg(num: u32, addr: u32, size: u32, cx: &mut ArgCx) -> Option<Pru
     }
     if (size == 2 && offset == 3) || (size == 4 && offset != 0) {
         return operand_fail(
-            DiagCode::OPERAND_FIELD,
+            DiagCode::E021,
             cx.diags,
             cx.pass,
             cx.location,
@@ -857,7 +855,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
             cur[j + 1] = best;
         }
         prev2.clone_from(&prev);
-        std::mem::swap(&mut prev, &mut cur);
+        mem::swap(&mut prev, &mut cur);
     }
     prev[b.len()]
 }

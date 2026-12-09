@@ -159,7 +159,7 @@ impl Macros {
     ) -> bool {
         if flags.is_reserved {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E023,
                 diags,
                 pass,
                 location,
@@ -169,7 +169,7 @@ impl Macros {
         }
         if flags.is_label {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E086,
                 diags,
                 pass,
                 location,
@@ -179,7 +179,7 @@ impl Macros {
         }
         if flags.is_equate {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E087,
                 diags,
                 pass,
                 location,
@@ -189,7 +189,7 @@ impl Macros {
         }
         if flags.is_struct_or_scope {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E088,
                 diags,
                 pass,
                 location,
@@ -199,7 +199,7 @@ impl Macros {
         }
         if self.check_macro(name) {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E089,
                 diags,
                 pass,
                 location,
@@ -230,7 +230,7 @@ impl Macros {
     ) -> Result<MacroHandle, MacroError> {
         if core == 0 {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E025,
                 diags,
                 pass,
                 invocation_location,
@@ -243,7 +243,7 @@ impl Macros {
         }
         if name.len() >= MACRO_NAME_LEN {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E093,
                 diags,
                 pass,
                 invocation_location,
@@ -294,7 +294,7 @@ impl Macros {
         if sl.flags & SRC_FLG_LABEL != 0 {
             if self.list[index].label_names.len() == MACRO_MAX_LABELS {
                 report_error(
-                    DiagCode::MACRO,
+                    DiagCode::E094,
                     diags,
                     pass,
                     location,
@@ -314,7 +314,7 @@ impl Macros {
             if command == b".mparam" {
                 if sl.terms == 1 {
                     report_error(
-                        DiagCode::MACRO,
+                        DiagCode::E095,
                         diags,
                         pass,
                         location,
@@ -328,7 +328,7 @@ impl Macros {
                 return BodyOutcome::Continue;
             } else if command == b".macro" {
                 report_error(
-                    DiagCode::MACRO,
+                    DiagCode::E092,
                     diags,
                     pass,
                     location,
@@ -351,7 +351,7 @@ impl Macros {
         // Store the line verbatim with its defining line number.
         if self.list[index].code.len() == MACRO_MAX_LINES {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E096,
                 diags,
                 pass,
                 location,
@@ -385,7 +385,7 @@ impl Macros {
 
         if self.list[index].arg_names.len() == MACRO_MAX_ARGS {
             report_error_labelled(
-                DiagCode::MACRO,
+                DiagCode::E103,
                 diags,
                 pass,
                 location,
@@ -405,7 +405,7 @@ impl Macros {
             let c = arg_text[sidx];
             if name.len() == MACRO_NAME_LEN {
                 report_error(
-                    DiagCode::MACRO,
+                    DiagCode::E097,
                     diags,
                     pass,
                     location,
@@ -420,7 +420,7 @@ impl Macros {
             };
             if !ok {
                 report_error(
-                    DiagCode::MACRO,
+                    DiagCode::E098,
                     diags,
                     pass,
                     location,
@@ -444,7 +444,7 @@ impl Macros {
             .find(|existing| **existing == name)
         {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E100,
                 diags,
                 pass,
                 location,
@@ -468,7 +468,7 @@ impl Macros {
                 let c = arg_text[sidx];
                 if default.len() == MACRO_NAME_LEN {
                     report_error(
-                        DiagCode::MACRO,
+                        DiagCode::E101,
                         diags,
                         pass,
                         location,
@@ -497,7 +497,7 @@ impl Macros {
             // A required parameter; optionals must come last.
             if self.list[index].arguments > self.list[index].required {
                 report_error_labelled(
-                    DiagCode::MACRO,
+                    DiagCode::E102,
                     diags,
                     pass,
                     location,
@@ -528,7 +528,7 @@ impl Macros {
         diags: &mut Diagnostics,
     ) {
         report_error(
-            DiagCode::MACRO,
+            DiagCode::E104,
             diags,
             pass,
             location,
@@ -564,7 +564,7 @@ impl Macros {
         // set.
         if self.list[index].in_use {
             report_error(
-                DiagCode::MACRO,
+                DiagCode::E099,
                 diags,
                 pass,
                 location,
@@ -578,7 +578,7 @@ impl Macros {
         // rejected (the invocation count check).
         if self.list[index].arguments < term_cnt.saturating_sub(1) {
             report_error_labelled(
-                DiagCode::MACRO,
+                DiagCode::E107,
                 diags,
                 pass,
                 location,
@@ -637,7 +637,7 @@ impl Macros {
                 // Check for name too long.
                 if namebuf.len() == MACRO_NAME_LEN - 1 {
                     report_error(
-                        DiagCode::MACRO,
+                        DiagCode::E105,
                         diags,
                         pass,
                         location,
@@ -684,7 +684,7 @@ impl Macros {
             // long`.
             if src.len() >= MACRO_LINE_MAX - 1 {
                 report_error(
-                    DiagCode::MACRO,
+                    DiagCode::E106,
                     diags,
                     pass,
                     location,
@@ -721,7 +721,7 @@ impl Macros {
             self.list[index].name
         );
         if location.file == self.list[index].source_name {
-            report_error(DiagCode::MACRO, diags, pass, location, message);
+            report_error(DiagCode::E145, diags, pass, location, message);
         } else {
             // Defined in another file: only this message carries the
             // defining `file:line`.
@@ -729,7 +729,7 @@ impl Macros {
                 file: self.list[index].source_name.clone(),
                 line: body_line,
             };
-            report_error(DiagCode::MACRO, diags, pass, &defining, message);
+            report_error(DiagCode::E145, diags, pass, &defining, message);
         }
         self.list[index].in_use = false;
     }

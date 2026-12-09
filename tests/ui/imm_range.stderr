@@ -1,4 +1,4 @@
-error[E011]: Operand 3 immediate value out of range (0-31)
+error[E018]: Operand 3 immediate value out of range (0-31)
   --> imm_range.p:2:13
    |
  2 | lsl r3, r3, 32

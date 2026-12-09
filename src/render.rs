@@ -45,8 +45,7 @@ pub fn render_for_pass(
 /// pass gate never reach the renderer.)
 fn printed_in(level: Level, pass: u8) -> bool {
     match level {
-        Level::Warn2 => pass == 2,
-        Level::Info | Level::Warn1 => pass <= 1,
+        Level::Info | Level::Warning => pass <= 1,
         Level::Error | Level::Fatal | Level::Abort => true,
     }
 }
@@ -79,11 +78,10 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
         } else {
             plain_kind(item.level).to_owned()
         };
-        let code_suffix = match &item.code {
-            Some(code) if code.starts_with('E') => format!("[{code}]"),
-            Some(name) => format!("[{name}]"),
-            None => String::new(),
-        };
+        let code_suffix = item
+            .code
+            .as_ref()
+            .map_or_else(String::new, |code| format!("[{}]", code.printed()));
         let mut out = format!("{kind}{code_suffix}: {}\n\n", item.message).into_bytes();
         if let Some(help) = &item.help {
             let head = if colors == Colors::On {
@@ -139,11 +137,10 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
     // The header: `error[E011]:` for the numbered error codes,
     // `warning[default_origin]:` for the named warning codes, and the bare
     // level word when the diagnostic carries none.
-    let code_suffix = match &item.code {
-        Some(code) if code.starts_with('E') => format!("[{code}]"),
-        Some(name) => format!("[{name}]"),
-        None => String::new(),
-    };
+    let code_suffix = item
+        .code
+        .as_ref()
+        .map_or_else(String::new, |code| format!("[{}]", code.printed()));
     out.extend_from_slice(format!("{kind}{code_suffix}: {}\n", item.message).as_bytes());
 
     // The gutter width follows the line number; every block line aligns.
@@ -196,8 +193,8 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
     };
     out.extend_from_slice(format!("{margin_bar} {pad}{carets} {label}\n").as_bytes());
 
-    // A follow-up suggestion: an empty gutter line, then `= help:` — the
-    // rustc footer layout.
+    // A follow-up suggestion: the closing bar line, then `= help:` — with
+    // the `=` on the bar's column, exactly the rustc footer layout.
     if let Some(help) = &item.help {
         let head = if colors == Colors::On {
             format!("{}{}{}", "\x1b[1;32m", "help", "\x1b[0m")
@@ -205,7 +202,9 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
             "help".to_owned()
         };
         out.extend_from_slice(format!("{margin_bar}\n").as_bytes());
-        out.extend_from_slice(format!("{margin_bar} = {head}: {help}\n").as_bytes());
+        out.extend_from_slice(
+            format!("{:>width$}= {head}: {help}\n", "", width = width + 2).as_bytes(),
+        );
     }
     out.push(b'\n');
     out
@@ -215,7 +214,7 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
 fn plain_kind(level: Level) -> &'static str {
     match level {
         Level::Info => "note",
-        Level::Warn1 | Level::Warn2 => "warning",
+        Level::Warning => "warning",
         Level::Error | Level::Fatal | Level::Abort => "error",
     }
 }
@@ -224,7 +223,7 @@ fn plain_kind(level: Level) -> &'static str {
 fn ansi_color(level: Level) -> &'static str {
     match level {
         Level::Info => "\x1b[1;34m",
-        Level::Warn1 | Level::Warn2 => "\x1b[1;33m",
+        Level::Warning => "\x1b[1;33m",
         Level::Error | Level::Fatal | Level::Abort => "\x1b[1;31m",
     }
 }

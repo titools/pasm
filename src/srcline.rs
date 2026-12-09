@@ -106,7 +106,7 @@ pub fn parse_source_line(
         src_idx += 1;
         if !label_char(c, true) && c != b'.' {
             fail(
-                DiagCode::CMD_SYNTAX,
+                DiagCode::E001,
                 diags,
                 pass,
                 location,
@@ -124,13 +124,7 @@ pub fn parse_source_line(
         let mut word = Vec::new();
         loop {
             if word.len() >= TOKEN_MAX_LEN - 1 {
-                return fail(
-                    DiagCode::CMD_TOO_LONG,
-                    diags,
-                    pass,
-                    location,
-                    "Cmd/Opcode too long",
-                );
+                return fail(DiagCode::E002, diags, pass, location, "Cmd/Opcode too long");
             }
             word.push(c);
             c = *src.get(src_idx).unwrap_or(&0);
@@ -146,7 +140,7 @@ pub fn parse_source_line(
         if c == b':' {
             if pa.flags & SRC_FLG_LABEL != 0 {
                 fail_span(
-                    DiagCode::TWO_LABELS,
+                    DiagCode::E006,
                     diags,
                     pass,
                     location,
@@ -174,7 +168,7 @@ pub fn parse_source_line(
 
         if c != b' ' && c != 0 && c != 0x09 {
             fail(
-                DiagCode::CMD_SYNTAX,
+                DiagCode::E001,
                 diags,
                 pass,
                 location,
@@ -200,7 +194,7 @@ pub fn parse_source_line(
             parm_cnt += 1;
             if parm_cnt == MAX_TOKENS {
                 return fail(
-                    DiagCode::TOO_MANY_PARAMS,
+                    DiagCode::E005,
                     diags,
                     pass,
                     location,
@@ -244,7 +238,7 @@ pub fn parse_source_line(
                 && c != b'$'
             {
                 return fail_span(
-                    DiagCode::PARAM_SYNTAX,
+                    DiagCode::E003,
                     diags,
                     pass,
                     location,
@@ -258,7 +252,7 @@ pub fn parse_source_line(
                 while c != 0 {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
                         return fail_span(
-                            DiagCode::PARAM_SYNTAX,
+                            DiagCode::E004,
                             diags,
                             pass,
                             location,
@@ -276,7 +270,7 @@ pub fn parse_source_line(
                 while c != 0 && c != b',' && c != b' ' && c != 0x09 {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
                         return fail_span(
-                            DiagCode::PARAM_SYNTAX,
+                            DiagCode::E004,
                             diags,
                             pass,
                             location,
@@ -296,7 +290,7 @@ pub fn parse_source_line(
                 while c != 0 && c != b',' {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
                         return fail_span(
-                            DiagCode::PARAM_SYNTAX,
+                            DiagCode::E004,
                             diags,
                             pass,
                             location,
@@ -328,7 +322,7 @@ pub fn parse_source_line(
                 c = *src.get(src_idx).unwrap_or(&0);
             } else if c != 0 {
                 return fail_span(
-                    DiagCode::PARAM_SYNTAX,
+                    DiagCode::E003,
                     diags,
                     pass,
                     location,

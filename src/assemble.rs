@@ -18,7 +18,7 @@ use crate::dot::{self, DotEnv, DotRequest, DotResult, DotState};
 use crate::encode::{self, OpEnv};
 use crate::expr::Endianness;
 use crate::include::{self, IncludeDirs, IncludeSpec, ResolveError, SourceFile};
-use crate::isa;
+use crate::isa::{self, Field};
 use crate::r#macro::{BodyOutcome, Macros};
 use crate::preprocess::{Directive, NameChecks, Preprocessor};
 use crate::source::{GetLine, RAW_SOURCE_MAX, SourceReader};
@@ -311,15 +311,10 @@ impl Assembler {
             diags: &mut Diagnostics,
             pass: u8,
             location: &Location,
+            code: DiagCode,
             message: impl Into<String>,
         ) {
-            diags.report(
-                DiagCode::IMAGE_STATE,
-                pass,
-                Level::Error,
-                Some(location.clone()),
-                message,
-            );
+            diags.report(code, pass, Level::Error, Some(location.clone()), message);
         }
         let pass = self.pass;
         let flags = self.name_flags(name);
@@ -328,6 +323,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
+                DiagCode::E090,
                 format!("Illegal use of reserved word '{name}'"),
             );
             return false;
@@ -337,6 +333,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
+                DiagCode::E086,
                 format!("'{name}' is already a label"),
             );
             return false;
@@ -346,6 +343,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
+                DiagCode::E087,
                 format!("'{name}' is already an equate"),
             );
             return false;
@@ -355,6 +353,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
+                DiagCode::E088,
                 format!("'{name}' is already a structure or scope"),
             );
             return false;
@@ -364,6 +363,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
+                DiagCode::E089,
                 format!("'{name}' is already a macro"),
             );
             return false;
@@ -377,7 +377,7 @@ impl Assembler {
         let pass = self.pass;
         if name.len() >= LABEL_STORE_LEN {
             self.diags.report(
-                DiagCode::PP_LIMIT,
+                DiagCode::E083,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -410,9 +410,9 @@ impl Assembler {
             }
             if self.config.core != 0 {
                 self.diags.report(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::W_DEFAULT_ORIGIN,
                     pass,
-                    Level::Warn1,
+                    Level::Warning,
                     Some(location.clone()),
                     "Using default code origin of 8",
                 );
@@ -431,7 +431,7 @@ impl Assembler {
         }
         if self.dot.code_offset as usize >= MAX_PROGRAM {
             self.diags.report(
-                DiagCode::SIZE_LIMIT,
+                DiagCode::E136,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -515,7 +515,7 @@ impl Assembler {
                             line: reader.current_line(),
                         };
                         self.diags.report(
-                            DiagCode::IMAGE_STATE,
+                            DiagCode::E142,
                             self.pass,
                             Level::Error,
                             Some(location),
@@ -611,7 +611,7 @@ impl Assembler {
         let pass = self.pass;
         if self.open_files == OPEN_FILES_MAX {
             self.diags.report(
-                DiagCode::SIZE_LIMIT,
+                DiagCode::E138,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -638,7 +638,7 @@ impl Assembler {
                     }
                 };
                 self.diags.report(
-                    DiagCode::IMAGE_STATE,
+                    DiagCode::E132,
                     pass,
                     Level::Fatal,
                     Some(location.clone()),
@@ -654,7 +654,7 @@ impl Assembler {
             SourceReader::from_path(&resolved.basename, Path::new(&resolved.open_path))
         else {
             self.diags.report(
-                DiagCode::FILE_OPEN,
+                DiagCode::E131,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -684,7 +684,7 @@ impl Assembler {
         } else {
             if self.sources.len() == SOURCEFILE_MAX {
                 self.diags.report(
-                    DiagCode::SIZE_LIMIT,
+                    DiagCode::E137,
                     pass,
                     Level::Fatal,
                     Some(location.clone()),
@@ -698,9 +698,9 @@ impl Assembler {
         self.open_files += 1;
         if self.open_files > OPEN_FILES_WARN {
             self.diags.report(
-                DiagCode::IMAGE_STATE,
+                DiagCode::E138,
                 pass,
-                Level::Warn1,
+                Level::Warning,
                 Some(location.clone()),
                 format!(
                     "{} open files - possible #include recursion",
@@ -808,7 +808,7 @@ impl Assembler {
                     } else {
                         let pass = self.pass;
                         self.diags.report(
-                            DiagCode::IMAGE_STATE,
+                            DiagCode::E140,
                             pass,
                             Level::Error,
                             Some(location.clone()),
@@ -1257,11 +1257,11 @@ impl Assembler {
                         line: reader.current_line(),
                     };
                     self.diags.report(
-                        DiagCode::MACRO,
+                        DiagCode::E091,
                         self.pass,
                         Level::Error,
                         Some(eof_location),
-                        "Missing .endm on macro".to_owned(),
+                        "Missing .endm on macro",
                     );
                     self.diags.annotate_last_label(
                         "the file ends before the macro body is closed".to_owned(),
@@ -1346,7 +1346,7 @@ impl Assembler {
             self.dot.entry_point = -1;
             self.dot.have_entry = false;
             self.dot.ret_reg_value = DEFAULT_RET_REG_VALUE;
-            self.dot.ret_reg_field = crate::isa::Field::W0;
+            self.dot.ret_reg_field = Field::W0;
             self.dot.ret_reg_set = false;
             // The PP/DOT tables are rebuilt; command-line equates re-created.
             self.pp = Preprocessor::new();

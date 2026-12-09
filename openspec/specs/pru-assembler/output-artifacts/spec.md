@@ -539,7 +539,7 @@ flags and source file contents MUST give byte-identical artifacts.
 ### Requirement: ELF object (.elf)
 
 `-e` SHALL write `<base>.elf`: a 64-bit little-endian ELF relocatable object
-(`ET_REL`) with `e_machine` `EM_TI_PRU` (164), a `.text` section, and
+(`ET_REL`) with `e_machine` `EM_TI_PRU` (144), a `.text` section, and
 `.symtab`/`.strtab`/`.shstrtab`. The object SHALL be deterministic across
 runs.
 
@@ -547,7 +547,7 @@ runs.
 
 - **WHEN** a program is assembled with `-e`
 - **THEN** the file starts with the ELF magic, `EI_CLASS` = `ELFCLASS64`,
-  `EI_DATA` = `ELFDATA2LSB`, `e_type` = `ET_REL` and `e_machine` = 164
+  `EI_DATA` = `ELFDATA2LSB`, `e_type` = `ET_REL` and `e_machine` = 144
 
 #### Scenario: Text holds the image
 

@@ -47,7 +47,7 @@ Implementation is complete and the first change is archived.
 - `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
 - The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
   [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
-- The crate is at **0.5.1**; 0.4.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
+- The crate is at **0.5.2**; 0.4.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
   alters the package bumps the version; registry publishing stays the owner's step.
 - New behavior goes through a new OpenSpec change.
 
@@ -74,7 +74,7 @@ Implementation is complete and the first change is archived.
 │           ├── isa-encoding/spec.md
 │           ├── output-artifacts/spec.md
 │           └── pasm-compat/spec.md
-├── Cargo.toml                        # the pasm package: lib + bin, 0.5.1
+├── Cargo.toml                        # the pasm package: lib + bin, 0.5.2
 ├── src/                              # lib.rs, main.rs (thin wrapper)
 ├── tests/                            # conformance, property, library, ui
 ├── AGENTS.md
@@ -445,12 +445,17 @@ contract under "To resolve" as the audit (task 1.5) finds them.
 - **Imports.** Types (structs, enums, traits) are imported by name; functions are called
   through their module — `use std::env;` then `env::var(..)`, `use crate::dot;` then
   `dot::dot_command(..)`. Never call a function through a fully qualified path inline
-  (`std::env::var(..)` in expression position is a violation, tests included). Traits needed
-  only for their methods are imported as `use std::fmt::Write as _;`. Imports from one module
-  are merged into a single `use` — `use crate::isa::{self, ArgType, Field};`, never a bare
-  module import plus separate items from the same module. Import groups run std → external
-  crates → `crate`/`super`, separated by one blank line; the same order applies in test
-  modules (global to local).
+  (`std::env::var(..)` in expression position is a violation, tests included). Never write a
+  fully-qualified type path inline either: `crate::diag_code::DiagCode` in a signature, a
+  `std::cmp::Ordering::Less` variant or a `crate::isa::Field::W0` in expression position are
+  violations — import the type and write `DiagCode`, `Ordering::Less`, `Field::W0`. Traits
+  needed only for their methods are imported as `use std::fmt::Write as _;`. Imports from one
+  module are merged into a single `use` — `use crate::isa::{self, ArgType, Field};`, never a
+  bare module import plus separate items from the same module. Import groups run std →
+  external crates → `crate`/`super`, separated by one blank line; the same order applies in
+  test modules (global to local).
+- **Consts carry no `&'static`.** A `const` reference is already `'static` — write
+  `pub const ALL_ERRORS: &[Self]`, not `&'static [Self]`.
 - **No redundant annotations.** Do not write type annotations the compiler infers (`let x =
 Vec::new();` followed by a push needs none). Annotate public signatures, and the spots
   where inference fails or the annotation carries meaning.

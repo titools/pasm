@@ -1,4 +1,4 @@
-error[E021]: Expected {a-z} after #
+error[E079]: Expected {a-z} after #
   --> bad_directive_char.p:1:2
    |
  1 | # 1

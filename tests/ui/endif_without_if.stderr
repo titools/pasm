@@ -1,8 +1,8 @@
-error[E021]: #endif without corresponding #if
+error[E077]: #endif without corresponding #if
   --> endif_without_if.p:1:1
    |
  1 | #endif
    | ^^^^^^ this `#endif` does not close any conditional
    |
-   | = help: remove this `#endif`, or open a conditional with `#if` above it
+   = help: remove this `#endif`, or open a conditional with `#if` above it
 

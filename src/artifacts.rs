@@ -579,7 +579,7 @@ mod tests {
 
     #[test]
     fn source_cursor_drops_cr_and_counts_lines() {
-        let mut source = io::BufReader::new(&b"a\r\nb"[..]);
+        let mut source = BufReader::new(&b"a\r\nb"[..]);
         let mut cursor = SourceCursor {
             source: &mut source,
             line: 1,
