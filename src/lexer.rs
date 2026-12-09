@@ -9,6 +9,8 @@
 //! Byte ranges are relative to the start of the line.
 
 #![forbid(unsafe_code)]
+use std::ops::Range;
+
 use logos::Logos;
 
 /// One classified byte range of a logical line.
@@ -17,7 +19,7 @@ pub struct Token {
     /// The token kind, or `None` for an unmatched byte run.
     pub kind: Option<TokenKind>,
     /// The byte range within the line.
-    pub range: std::ops::Range<u32>,
+    pub range: Range<u32>,
 }
 
 /// The token kinds of the pasm/clpru line grammar.

@@ -9,6 +9,9 @@ use std::io::{self, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 
 use crate::assemble::{CodeEntry, RunSummary};
+use crate::elf;
+use crate::expr::Endianness;
+use crate::include::SourceFile;
 
 /// The `.dbg` file-id version 3 marker.
 const DBGFILE_FILEID_VER3: u32 = 0x1015_0003;
@@ -144,9 +147,9 @@ pub fn write_artifacts(summary: &RunSummary, request: &ArtifactRequest) -> Vec<A
             artifact_path(&request.out_base, ".dbg"),
             |path| {
                 let endianness = if request.big_endian {
-                    crate::expr::Endianness::Big
+                    Endianness::Big
                 } else {
-                    crate::expr::Endianness::Little
+                    Endianness::Little
                 };
                 write_debug(summary, path, endianness)
             },
@@ -173,7 +176,7 @@ pub fn write_artifacts(summary: &RunSummary, request: &ArtifactRequest) -> Vec<A
     if request.elf {
         outcomes.push(write_one(
             artifact_path(&request.out_base, ".elf"),
-            |path| crate::elf::write_elf(summary, path),
+            |path| elf::write_elf(summary, path),
         ));
     }
     outcomes
@@ -298,11 +301,7 @@ pub fn write_fb_array(summary: &RunSummary, path: &Path, symbol: &str) -> io::Re
 ///
 /// # Errors
 /// The file cannot be created or written.
-pub fn write_debug(
-    summary: &RunSummary,
-    path: &Path,
-    endianness: crate::expr::Endianness,
-) -> io::Result<()> {
+pub fn write_debug(summary: &RunSummary, path: &Path, endianness: Endianness) -> io::Result<()> {
     let label_count = summary.labels.len() as u32;
     let file_count = summary.sources.len() as u32;
     let code_count = summary.code_offset as u32;
@@ -319,10 +318,7 @@ pub fn write_debug(
     push_u32(&mut out, code_count)?;
     push_u32(&mut out, code_offset)?;
     push_u32(&mut out, summary.entry_point as u32)?;
-    push_u32(
-        &mut out,
-        (endianness == crate::expr::Endianness::Big) as u32,
-    )?;
+    push_u32(&mut out, (endianness == Endianness::Big) as u32)?;
 
     // `LabelCreate` prepends; the writer walks the list, i.e. reverse creation.
     for label in summary.labels.iter().rev() {
@@ -346,7 +342,7 @@ pub fn write_debug(
 /// The `.dbg` file-name rule: the basename alone when the
 /// base directory is `"."`/`"./."` or the joined name would not fit the
 /// 64-byte field.
-fn debug_file_name(file: &crate::include::SourceFile) -> String {
+fn debug_file_name(file: &SourceFile) -> String {
     if file.base_dir == "."
         || file.base_dir == "./."
         || file.basename.len() + file.base_dir.len() >= DBGFILE_NAMELEN

@@ -44,13 +44,14 @@ original binary.
   except where pasm contradicts TI's documentation — there the documentation wins.
 - **Cross-platform.** macOS arm64, Linux x86_64 and Linux aarch64, with deterministic output on
   all of them.
+- **Full ISA V3.** Zero-overhead loops (`LOOP`/`ILOOP`), the XFR exchange family
+  (`XIN`/`XOUT`/`XCHG`/`SX*`), `LDI32`, `SLP`, `ZERO`/`FILL` — everything ICSSG PRU cores
+  execute, with per-version gates from V0.
 - **Testable.** The conformance suite is plain `cargo test`; CI needs no TI toolchain.
 
 ### Non-goals
 
-- Instructions pasm 0.87 itself does not support (e.g. ICSSG zero-overhead loops) — use TI
-  `clpru` for those
-- A linker, a richer C preprocessor than pasm's own, or TI CGT (`clpru`) assembly syntax
+- A linker and a richer C preprocessor than pasm's own
 - pView GUI compatibility beyond the `.dbg` byte format
 - Interactive or incremental assembly
 
@@ -114,8 +115,10 @@ meet: `.set`/`.asg` equates (including register names), the declaration directiv
 (`.global`, `.def`, `.ref`, `.text`, `.data`, `.sect`, `.retain`, `.retainrefs`, `.clink`,
 `.list`, `.nolist`, `.bss`), the `.include` file inclusion, the `.word` data directive, the
 `ldi32`/`NOP` pseudo-instructions and the conditional-assembly family `.if`/`.elseif`/
-`.else`/`.endif` with `$defined`/`$isdefed` predicates, logical `!` and the comparison
-operators (`.if sections > 0`, `.if iep_inst = 0`) — plus the `name .macro p1, p2`
+`.else`/`.endif` with `$defined`/`$isdefed` predicates, logical `!`, the comparison
+operators (`.if sections > 0`, `.if iep_inst = 0`), the logical `&&`/`||`, the string
+functions `$symcmp`/`$symlen` and the substitution symbols `.var`/`.eval` (including the
+`.eval i = i + 1` counter idiom) — plus the `name .macro p1, p2`
 parameter orientation and `?` local labels. This is enough to assemble the open-pru
 academy labs and the TI `icss_*.inc` include files unmodified.
 
@@ -176,8 +179,8 @@ Considered and rejected: `lasso` (name interning) — names are materialized int
 message and rewritten into source text by struct parameter processing, so interning buys
 nothing at this scale.
 
-Possible follow-ups (not scheduled): a token-view rewrite of the deep operand parsers,
-clpru `.var`/`.eval`/`$symcmp`/`$symlen`, and a richer symbol model for the ELF object.
+Possible follow-ups (not scheduled): a token-view rewrite of the deep operand parsers and
+a richer symbol model for the ELF object.
 
 See [`AGENTS.md`](AGENTS.md) for the contributor and agent guide, including the project's
 hard constraints and the location of the reference implementation.

@@ -17,6 +17,8 @@
 //!   contract's "Not reproduced").
 
 #![forbid(unsafe_code)]
+use std::path::Path;
+
 use crate::diag::{Diagnostics, Level, Location};
 
 /// The include-name buffer bound, including NUL.
@@ -248,7 +250,7 @@ impl IncludeDirs {
             if joined.len() >= limit {
                 return Err(Some(()));
             }
-            if std::path::Path::new(&joined).is_file() {
+            if Path::new(&joined).is_file() {
                 return Ok(joined);
             }
         }
@@ -382,7 +384,6 @@ pub fn resolve_source(
 mod tests {
 
     use super::*;
-    use crate::diag::Level;
     use rstest::rstest;
     use std::fs;
 
@@ -537,6 +538,5 @@ mod tests {
         assert!(matches!(err, ResolveError::BasenameTooLong(_)));
         let err = resolve_source("nowhere.p", &spec_angle(), &dirs).unwrap_err();
         assert!(matches!(err, ResolveError::NotFound(_)));
-        let _ = Level::Info;
     }
 }

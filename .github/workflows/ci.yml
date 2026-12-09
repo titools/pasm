@@ -42,7 +42,7 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - name: Format
-        run: cargo fmt --check --all-targets --target ${{ matrix.target }}
+        run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --all-targets --all-features --target ${{ matrix.target }} -- -D warnings
       - name: Recorded corpus and unit tests

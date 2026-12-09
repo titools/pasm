@@ -293,9 +293,10 @@ Where pasm 0.87 is quirky, the quirk is the spec — unless TI documents otherwi
 ### Scope
 
 - Do not modify the upstream pasm 0.87 source; it remains untouched as the oracle.
-- Out of scope: instructions pasm 0.87 itself lacks (ICSSG zero-overhead loops — use TI
-  `clpru`), a linker, a richer C preprocessor than pasm's own, `clpru` `.asm` syntax, pView
-  GUI support beyond the `.dbg` bytes, interactive or incremental assembly.
+- Out of scope: mnemonics outside the pasm 0.87 opcode table and ISA V3 — ICSSG PRU cores
+  use the same V3 set, zero-overhead loops included; plus a linker, a richer C preprocessor
+  than pasm's own, pView GUI support beyond the `.dbg` bytes, interactive or incremental
+  assembly.
 
 ## Reference implementation: TI pasm 0.87 (the oracle)
 
@@ -406,14 +407,15 @@ with versions and rationale, is in
 All four planned changes landed in 0.2 (`elf-output`, `lexer-rework`, `clpru-dialect`,
 `academy-corpus`), plus the follow-ups `clpru-include-bss` and `clpru-conditional` (clpru
 conditional assembly: `.if`/`$defined`/comparisons, `name .macro params`, `?` labels, the
-limits the TI `icss_*.inc` macros need). The remaining ideas, none scheduled:
+limits the TI `icss_*.inc` macros need), and `clpru-eval-fragments` (`.var`/`.eval`,
+`$symcmp`/`$symlen`, `&&`/`||` — the clpru dialect is now complete). The remaining ideas,
+none scheduled:
 
-| Change | What                                                   | Notes                                                                                                                                        |
-| ------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| —      | Token-view rewrite of the deep operand parsers         | The lexer-rework candidate that only landed at the line level; recorded in README as a follow-up                                             |
-| —      | clpru `.var`/`.eval`, `$symcmp`/`$symlen`, `&&`/`｜｜` | Out of scope for `clpru-conditional`: the vendored files do not use them                                                                     |
-| —      | Richer symbol model for the ELF object                 | Recorded in README                                                                                                                           |
-| —      | `lasso` (name interning)                               | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing |
+| Change | What                                           | Notes                                                                                                                                        |
+| ------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| —      | Token-view rewrite of the deep operand parsers | The lexer-rework candidate that only landed at the line level; recorded in README as a follow-up                                             |
+| —      | Richer symbol model for the ELF object         | Recorded in README                                                                                                                           |
+| —      | `lasso` (name interning)                       | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing |
 
 `proptest` stays: extend the generators whenever behaviour changes (the byte-soup fuzzer is
 part of `diagnostics-rework`).

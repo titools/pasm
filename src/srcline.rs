@@ -7,6 +7,8 @@
 //! this path.
 
 #![forbid(unsafe_code)]
+use std::mem;
+
 use crate::diag::{Diagnostics, Level, Location};
 
 /// Terms hold at most 127 bytes.
@@ -160,6 +162,13 @@ pub fn parse_source_line(
             );
         }
 
+        // clpru conditional and `.eval` expressions run to end of line: a
+        // `$symcmp(a, b)` call carries commas the parameter split must not
+        // see.
+        let expr_to_eol = pa.term[0].eq_ignore_ascii_case(b".if")
+            || pa.term[0].eq_ignore_ascii_case(b".elseif")
+            || pa.term[0].eq_ignore_ascii_case(b".eval");
+
         // Get up to MAX_TOKENS-1 parameters (comma delimited).
         let mut c = *src.get(src_idx).unwrap_or(&0);
         let mut parm_cnt = 0usize;
@@ -196,7 +205,8 @@ pub fn parse_source_line(
                 continue;
             }
 
-            if !label_char(c, false)
+            if !(parm_cnt == 1 && expr_to_eol)
+                && !label_char(c, false)
                 && c != b'.'
                 && c != b'#'
                 && c != b'-'
@@ -218,9 +228,25 @@ pub fn parse_source_line(
                 );
             }
 
-            // An inherited quirk: a first parameter starting with `.` also
-            // ends at whitespace, not only at a comma.
-            if parm_cnt == 1 && c == b'.' {
+            if parm_cnt == 1 && expr_to_eol {
+                // The whole expression: no comma terminator.
+                while c != 0 {
+                    if word.len() >= TOKEN_MAX_LEN - 1 {
+                        return fail_span(
+                            diags,
+                            pass,
+                            location,
+                            format!("Parameter {parm_cnt} too long"),
+                            (parm_start as u32, src_idx as u32),
+                        );
+                    }
+                    word.push(c);
+                    src_idx += 1;
+                    c = *src.get(src_idx).unwrap_or(&0);
+                }
+            } else if parm_cnt == 1 && c == b'.' {
+                // An inherited quirk: a first parameter starting with `.`
+                // also ends at whitespace, not only at a comma.
                 while c != 0 && c != b',' && c != b' ' && c != 0x09 {
                     if word.len() >= TOKEN_MAX_LEN - 1 {
                         return fail_span(
@@ -258,7 +284,7 @@ pub fn parse_source_line(
             pa.term[parm_cnt] = word;
 
             // Trim off trailing white space (byte-wise, like the C).
-            let mut term = std::mem::take(&mut pa.term[parm_cnt]);
+            let mut term = mem::take(&mut pa.term[parm_cnt]);
             while let Some(&last) = term.last() {
                 if last != 0x09 && last != b' ' {
                     break;

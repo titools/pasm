@@ -1,11 +1,11 @@
 //! The dot commands.
 //!
-//! `DotCommand` (139–416): a case-insensitive scan over [`DOT_CMDS`] and an
-//! if/else ladder. Six classes: compatibility no-ops (`.main`, `.end`),
-//! line re-writers (`.proc`, `.ret`), state changers (`.origin`,
-//! `.entrypoint`, `.setcallreg`), the direct emitter (`.codeword`), pure
-//! delegates into the struct/scope/macro modules, and the two that only a
-//! macro body can use (`.mparam`, `.endm`).
+//! `DotCommand` (139–416): a case-insensitive [`DotCmd::from_name`] lookup
+//! and a match on the [`DotCmd`] enum. Six classes: compatibility no-ops
+//! (`.main`, `.end`), line re-writers (`.proc`, `.ret`), state changers
+//! (`.origin`, `.entrypoint`, `.setcallreg`), the direct emitter
+//! (`.codeword`), pure delegates into the struct/scope/macro modules, and
+//! the two that only a macro body can use (`.mparam`, `.endm`).
 //!
 //! Return contract: [`DotResult::Line`] carries a replacement assembly line
 //! the caller re-parses (`>= 0` in the C, only `.proc`/`.ret`),
@@ -13,8 +13,10 @@
 
 #![forbid(unsafe_code)]
 use crate::diag::{Diagnostics, Level, Location};
-use crate::expr::{Endianness, LabelLookup};
-use crate::isa::{self, DOT_CMDS, Field};
+use crate::expr::{self, Endianness, LabelLookup};
+use crate::include::{self, IncludeSpec};
+use crate::isa::{self, DotCmd, Field};
+use crate::structs::Structs;
 
 /// The per-command environment: the globals `DotCommand` reads.
 pub struct DotEnv<'a> {
@@ -26,6 +28,9 @@ pub struct DotEnv<'a> {
     pub endianness: Endianness,
     /// The label/equate lookup `Expression` consults.
     pub lookup: &'a LabelLookup<'a>,
+    /// The numeric value of an equate: `.eval` resolves a held
+    /// self-reference through it.
+    pub equate_lookup: &'a LabelLookup<'a>,
     /// The basename of the file being read — `.main` compares against it.
     pub source_name: &'a str,
     /// The including file's base directory: quoted `.include` resolves
@@ -147,6 +152,13 @@ pub enum DotRequest {
         name: String,
         /// The replacement text.
         value: String,
+        /// `.asg`/`.eval` may reassign an existing symbol; `.set` may not.
+        redefinable: bool,
+    },
+    /// `.var name[, name…]` (clpru) → declares empty substitution symbols.
+    DeclareVars {
+        /// The names to declare.
+        names: Vec<String>,
     },
     /// `.word v1, …` → one `GenOp` word per value.
     EmitWords {
@@ -156,7 +168,7 @@ pub enum DotRequest {
     /// `.include "file"` / `.include <file>` → the engine's include path.
     Include {
         /// The parsed include specification (quoted vs angle).
-        spec: crate::include::IncludeSpec,
+        spec: IncludeSpec,
     },
     /// `.if EXPR` (clpru) → the engine pushes a conditional level.
     ClpruIf {
@@ -208,16 +220,14 @@ pub fn dot_command(
     let loc = location;
     let command = term(terms, 0);
 
-    // The table scan: any dotted word reaches here; unknown names report.
-    let Some(index) = DOT_CMDS
-        .iter()
-        .position(|cmd| command.eq_ignore_ascii_case(cmd))
-    else {
+    // The case-insensitive table lookup: any dotted word reaches here;
+    // unknown names report.
+    let Some(cmd) = DotCmd::from_name(&command) else {
         return fail(diags, pass, loc, "Unrecognized dot command".to_owned());
     };
 
-    match index {
-        0 => {
+    match cmd {
+        DotCmd::Main => {
             // `.main NAME` — a compatibility warning only.
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
@@ -267,21 +277,21 @@ pub fn dot_command(
             }
             DotResult::Done
         }
-        1 => {
+        DotCmd::End => {
             // `.end` — do nothing.
             if term_cnt != 1 {
                 return fail(diags, pass, loc, "Expected no operands".to_owned());
             }
             DotResult::Done
         }
-        2 => {
+        DotCmd::Proc => {
             // `.proc NAME` — synthesise the label `.<name>:` for re-parse.
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
             DotResult::Line(format!(".{}:", term(terms, 1)))
         }
-        3 => {
+        DotCmd::Ret => {
             // `.ret` — synthesise the literal jump to the default register.
             if term_cnt != 1 {
                 return fail(diags, pass, loc, "Expected no operands".to_owned());
@@ -304,12 +314,12 @@ pub fn dot_command(
             }
             DotResult::Line("jmp     r30.w0".to_owned())
         }
-        4 => {
+        DotCmd::Origin => {
             // `.origin EXPR`
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            let Ok(val) = crate::expr::expression(
+            let Ok(val) = expr::expression(
                 &term(terms, 1),
                 pass,
                 loc,
@@ -358,12 +368,12 @@ pub fn dot_command(
             state.code_offset = val;
             DotResult::Done
         }
-        5 => {
+        DotCmd::Entrypoint => {
             // `.entrypoint EXPR`
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            let Ok(val) = crate::expr::expression(
+            let Ok(val) = expr::expression(
                 &term(terms, 1),
                 pass,
                 loc,
@@ -400,7 +410,7 @@ pub fn dot_command(
             state.have_entry = true;
             DotResult::Done
         }
-        6 => {
+        DotCmd::Struct => {
             // `.struct NAME` → StructNew
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
@@ -409,21 +419,21 @@ pub fn dot_command(
                 name: term(terms, 1),
             })
         }
-        7 => {
+        DotCmd::Ends => {
             // `.ends` → StructEnd
             if term_cnt != 1 {
                 return fail(diags, pass, loc, "Expected no operands".to_owned());
             }
             DotResult::Request(DotRequest::StructEnd)
         }
-        8..=10 => {
+        DotCmd::U32 | DotCmd::U16 | DotCmd::U8 => {
             // `.u32` / `.u16` / `.u8` → StructAddElement
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            let size = match index {
-                8 => 4u32,
-                9 => 2,
+            let size = match cmd {
+                DotCmd::U32 => 4u32,
+                DotCmd::U16 => 2,
                 _ => 1,
             };
             let name = term(terms, 1);
@@ -434,7 +444,7 @@ pub fn dot_command(
                 is_reserved,
             })
         }
-        11 => {
+        DotCmd::Assign => {
             // `.assign T, Rs, Re, I` → StructAssign
             if term_cnt != 5 {
                 return fail(diags, pass, loc, "Expected 4 operands".to_owned());
@@ -446,7 +456,7 @@ pub fn dot_command(
                 instance: term(terms, 4),
             })
         }
-        12 => {
+        DotCmd::SetCallReg => {
             // `.setcallreg REG.Wx`
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
@@ -492,7 +502,7 @@ pub fn dot_command(
                 ),
             }
         }
-        13 => {
+        DotCmd::Enter => {
             // `.enter NAME` → ScopeEnter
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
@@ -501,7 +511,7 @@ pub fn dot_command(
                 name: term(terms, 1),
             })
         }
-        14 => {
+        DotCmd::Leave => {
             // `.leave NAME` → ScopeLeave
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
@@ -510,7 +520,7 @@ pub fn dot_command(
                 name: term(terms, 1),
             })
         }
-        15 => {
+        DotCmd::Using => {
             // `.using NAME` → ScopeUsing
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
@@ -519,7 +529,7 @@ pub fn dot_command(
                 name: term(terms, 1),
             })
         }
-        16 => {
+        DotCmd::Macro => {
             // `.macro NAME` → MacroEnter: the engine reads the body (its
             // reader and preprocessor) and registers the macro.
             if term_cnt != 2 {
@@ -529,7 +539,7 @@ pub fn dot_command(
                 name: term(terms, 1),
             })
         }
-        17 | 18 => {
+        DotCmd::Mparam | DotCmd::Endm => {
             // `.mparam` / `.endm` — only a macro body consumes these; the
             // command is reported verbatim, in the typed case.
             fail(
@@ -540,11 +550,18 @@ pub fn dot_command(
             )
         }
         // clpru declarations (`clpru-dialect`): accepted, no image effect.
-        20..=30 => {
-            let _ = terms;
-            DotResult::Done
-        }
-        31 => {
+        DotCmd::Global
+        | DotCmd::Def
+        | DotCmd::Ref
+        | DotCmd::Text
+        | DotCmd::Data
+        | DotCmd::Sect
+        | DotCmd::Retain
+        | DotCmd::RetainRefs
+        | DotCmd::Clink
+        | DotCmd::List
+        | DotCmd::NoList => DotResult::Done,
+        DotCmd::Set => {
             // `name .set value`: the label slot names the equate.
             if let Some(name) = label {
                 if term_cnt != 2 {
@@ -553,6 +570,7 @@ pub fn dot_command(
                 DotResult::Request(DotRequest::Define {
                     name: name.to_owned(),
                     value: term(terms, 1),
+                    redefinable: false,
                 })
             } else {
                 fail(
@@ -563,7 +581,7 @@ pub fn dot_command(
                 )
             }
         }
-        32 => {
+        DotCmd::Asg => {
             // `.asg replacement, name`.
             if term_cnt != 3 {
                 return fail(diags, pass, loc, "Expected 2 operands".to_owned());
@@ -571,16 +589,17 @@ pub fn dot_command(
             DotResult::Request(DotRequest::Define {
                 name: term(terms, 2),
                 value: term(terms, 1),
+                redefinable: true,
             })
         }
-        33 => {
+        DotCmd::Word => {
             // `.word v1[, v2 ...]`: one word per operand.
             if term_cnt < 2 {
                 return fail(diags, pass, loc, "Expected at least 1 operand".to_owned());
             }
             let mut words = Vec::with_capacity(term_cnt - 1);
             for operand in &terms[1..] {
-                let Ok(val) = crate::expr::expression(
+                let Ok(val) = expr::expression(
                     &String::from_utf8_lossy(operand),
                     pass,
                     loc,
@@ -599,13 +618,13 @@ pub fn dot_command(
             }
             DotResult::Request(DotRequest::EmitWords { words })
         }
-        34 => {
+        DotCmd::Include => {
             // `.include "file"` / `.include <file>` — same resolution rules as
             // `#include`; the engine runs its `LoadInclude` path.
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            match crate::include::parse_include_operand(
+            match include::parse_include_operand(
                 term(terms, 1).as_bytes(),
                 env.base_dir,
                 loc,
@@ -616,13 +635,13 @@ pub fn dot_command(
                 Err(error) => fail(diags, pass, loc, error.message),
             }
         }
-        35 => {
+        DotCmd::Bss => {
             // `.bss name, size[, alignment]` — accepted, image-neutral: pasm's
             // model is one flat instruction image, and `.bss` reservations
             // belong to RAM a linker places outside it.
             DotResult::Done
         }
-        36 | 37 => {
+        DotCmd::If | DotCmd::Elseif => {
             // `.if` / `.elseif EXPR` — clpru conditional assembly: the ladder
             // hands the expression text over; the engine evaluates it against
             // its own lookup every pass.
@@ -630,20 +649,92 @@ pub fn dot_command(
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
             let expr = term(terms, 1);
-            if index == 36 {
+            if cmd == DotCmd::If {
                 DotResult::Request(DotRequest::ClpruIf { expr })
             } else {
                 DotResult::Request(DotRequest::ClpruElseif { expr })
             }
         }
-        38 => DotResult::Request(DotRequest::ClpruElse),
-        39 => DotResult::Request(DotRequest::ClpruEndif),
-        _ => {
+        DotCmd::Else => DotResult::Request(DotRequest::ClpruElse),
+        DotCmd::Endif => DotResult::Request(DotRequest::ClpruEndif),
+        DotCmd::Var => {
+            // `.var name[, name…]` (clpru): declare substitution symbols.
+            // Values arrive later via `.eval`.
+            if term_cnt < 2 {
+                return fail(diags, pass, loc, "Expected at least 1 operand".to_owned());
+            }
+            let names = terms[1..]
+                .iter()
+                .map(|arg| String::from_utf8_lossy(arg).into_owned())
+                .collect::<Vec<String>>();
+            DotResult::Request(DotRequest::DeclareVars { names })
+        }
+        DotCmd::Eval => {
+            // `.eval name = expression` (clpru): evaluate now — numeric or a
+            // quoted-string concatenation — and define/assign `name`. A
+            // repeat reassigns (a deviation from `.set`'s duplicate error).
+            if term_cnt != 2 {
+                return fail(diags, pass, loc, "Expected 1 operand".to_owned());
+            }
+            let raw = term(terms, 1);
+            let Some((name, rhs)) = raw.split_once('=') else {
+                return fail(diags, pass, loc, "Expected 'name = expression'".to_owned());
+            };
+            let name = name.trim();
+            if name.is_empty() {
+                return fail(diags, pass, loc, "Expected 'name = expression'".to_owned());
+            }
+            let rhs = rhs.trim();
+            let value = if rhs.starts_with('"') {
+                // String mode: concatenate quoted literals and expanded
+                // symbols around unquoted `+`.
+                let mut value = String::new();
+                let mut part = String::new();
+                let mut in_quotes = false;
+                for ch in rhs.chars() {
+                    if ch == '"' {
+                        in_quotes = !in_quotes;
+                        part.push(ch);
+                    } else if ch == '+' && !in_quotes {
+                        let piece = part.trim().trim_matches('"').to_owned();
+                        value.push_str(&piece);
+                        part.clear();
+                    } else {
+                        part.push(ch);
+                    }
+                }
+                value.push_str(part.trim().trim_matches('"'));
+                value
+            } else {
+                // The target name is held busy on the line, so a
+                // self-reference arrives verbatim: resolve it against the
+                // equates; everything else already substituted.
+                let combined =
+                    |name: &str| (env.lookup)(name).or_else(|_| (env.equate_lookup)(name));
+                match expr::expression(rhs, pass, loc, diags, &combined, env.endianness) {
+                    Ok(val) => val.to_string(),
+                    Err(_) => {
+                        return fail(
+                            diags,
+                            pass,
+                            loc,
+                            "Error in processing .eval value".to_owned(),
+                        );
+                    }
+                }
+            };
+            DotResult::Request(DotRequest::Define {
+                name: name.to_owned(),
+                value,
+                redefinable: true,
+            })
+        }
+        DotCmd::CodeWord => {
             // `.codeword EXPR` — one word through the caller's GenOp.
             if term_cnt != 2 {
                 return fail(diags, pass, loc, "Expected 1 operand".to_owned());
             }
-            let Ok(val) = crate::expr::expression(
+            let Ok(val) = expr::expression(
                 &term(terms, 1),
                 pass,
                 loc,
@@ -682,29 +773,28 @@ fn main_no_match(
 
 /// Builds the struct tables for one pass.
 /// The per-pass endianness and core ride with the caller's construction.
-pub fn dot_initialize(endianness: Endianness, core: u8) -> crate::structs::Structs {
+pub fn dot_initialize(endianness: Endianness, core: u8) -> Structs {
     // `StructInit()` creates the `_ROOT_` scope.
-    crate::structs::Structs::new(endianness, core)
+    Structs::new(endianness, core)
 }
 
 /// Drops the struct and macro tables.
 /// `MacroCleanup` also resets `MacroId`, so pass 2 re-numbers identically.
 pub fn dot_cleanup(
-    structs: &mut crate::structs::Structs,
+    structs: &mut Structs,
     macros: &mut crate::r#macro::Macros,
     endianness: Endianness,
     core: u8,
 ) {
     macros.cleanup();
-    *structs = crate::structs::Structs::new(endianness, core);
+    *structs = Structs::new(endianness, core);
 }
 
 #[cfg(test)]
 mod tests {
 
     use super::*;
-    use crate::structs::Structs;
-    use crate::structs::{NameFlags, StructAssignNames};
+    use crate::structs::{NameFlags, StructAssignNames, Structs};
 
     fn loc() -> Location {
         Location {
@@ -729,6 +819,7 @@ mod tests {
             pass,
             endianness: Endianness::Little,
             lookup: &|_| Ok(0),
+            equate_lookup: &|_| Ok(0),
             source_name,
             base_dir: "t.d",
             spans: &[],
@@ -751,7 +842,7 @@ mod tests {
         req: DotRequest,
         _state: &mut DotState,
         structs: &mut Structs,
-        core: u8,
+        _core: u8,
         pass: u8,
         diags: &mut Diagnostics,
     ) -> DotResult {
@@ -799,6 +890,7 @@ mod tests {
             DotRequest::MacroDefine { .. }
             | DotRequest::CodeWord { .. }
             | DotRequest::Define { .. }
+            | DotRequest::DeclareVars { .. }
             | DotRequest::EmitWords { .. }
             | DotRequest::Include { .. }
             | DotRequest::ClpruIf { .. }
@@ -806,7 +898,6 @@ mod tests {
             | DotRequest::ClpruElse
             | DotRequest::ClpruEndif => return DotResult::Done,
         };
-        let _ = core;
         if ok {
             DotResult::Done
         } else {
@@ -1171,6 +1262,7 @@ mod tests {
                 pass: 1,
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
+                equate_lookup: &|_| Ok(0),
                 source_name: "t.p",
                 base_dir: "t.p",
                 spans: &[],
@@ -1222,6 +1314,7 @@ mod tests {
                 pass: 1,
                 endianness: Endianness::Little,
                 lookup: &|_| Ok(0),
+                equate_lookup: &|_| Ok(0),
                 source_name: "t.p",
                 base_dir: "t.p",
                 spans: &[],
@@ -1243,7 +1336,7 @@ mod tests {
     fn origin_and_entrypoint_report_expression_errors() {
         let mut state = DotState::default();
         let mut structs = Structs::new(Endianness::Little, 1);
-        let _ = run(&mut state, &mut structs, &[".origin", "abc"], "t.p", 1, 2);
+        run(&mut state, &mut structs, &[".origin", "abc"], "t.p", 1, 2);
         // The pass-2 lookup fails: the expression's own message plus the
         // wrapper. The default lookup here returns Ok(0), so use a failing
         // one.
@@ -1255,6 +1348,7 @@ mod tests {
                 pass: 2,
                 endianness: Endianness::Little,
                 lookup: &|_| Err(()),
+                equate_lookup: &|_| Err(()),
                 source_name: "t.p",
                 base_dir: "t.p",
                 spans: &[],
@@ -1294,6 +1388,7 @@ mod clpru_tests {
             pass,
             endianness: Endianness::Little,
             lookup: &|_| Ok(0),
+            equate_lookup: &|_| Ok(0),
             source_name: "t.p",
             base_dir: "t.p",
             spans: &[],
@@ -1340,6 +1435,7 @@ mod clpru_tests {
             DotResult::Request(DotRequest::Define {
                 name: "x".to_owned(),
                 value: "1".to_owned(),
+                redefinable: false,
             })
         );
         assert_eq!(messages, Vec::<String>::new());
@@ -1363,9 +1459,88 @@ mod clpru_tests {
             DotResult::Request(DotRequest::Define {
                 name: "TEMP_REG".to_owned(),
                 value: "R2".to_owned(),
+                redefinable: true,
             })
         );
         assert_eq!(messages, Vec::<String>::new());
+    }
+
+    #[test]
+    fn var_declares_the_names() {
+        // The line tokenizer splits on commas, so the arm sees clean names.
+        let (result, messages) = cmd(&[".var", "i"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::DeclareVars {
+                names: vec!["i".to_owned()]
+            })
+        );
+        assert_eq!(messages, Vec::<String>::new());
+
+        let (result, _) = cmd(&[".var", "a", "b"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::DeclareVars {
+                names: vec!["a".to_owned(), "b".to_owned()]
+            })
+        );
+    }
+
+    #[test]
+    fn var_needs_at_least_one_operand() {
+        let (result, messages) = cmd(&[".var"], None, 1);
+        assert_eq!(result, DotResult::Failed);
+        assert_eq!(messages, vec!["Expected at least 1 operand".to_owned()]);
+    }
+
+    #[test]
+    fn eval_expressions_and_defines_redefinable() {
+        let (result, messages) = cmd(&[".eval", "i = 2*3"], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::Define {
+                name: "i".to_owned(),
+                value: "6".to_owned(),
+                redefinable: true,
+            })
+        );
+        assert_eq!(messages, Vec::<String>::new());
+    }
+
+    #[test]
+    fn eval_concatenates_quoted_strings() {
+        let (result, messages) = cmd(&[".eval", "s = \"ab\" + \"c\""], None, 1);
+        assert_eq!(
+            result,
+            DotResult::Request(DotRequest::Define {
+                name: "s".to_owned(),
+                value: "abc".to_owned(),
+                redefinable: true,
+            })
+        );
+        assert_eq!(messages, Vec::<String>::new());
+    }
+
+    #[test]
+    fn eval_without_an_equals_sign_is_an_error() {
+        let (result, messages) = cmd(&[".eval", "i 5"], None, 1);
+        assert_eq!(result, DotResult::Failed);
+        assert_eq!(messages, vec!["Expected 'name = expression'".to_owned()]);
+
+        let (result, _) = cmd(&[".eval"], None, 1);
+        assert_eq!(result, DotResult::Failed);
+    }
+
+    #[test]
+    fn eval_reports_a_bad_expression() {
+        let (_, messages) = cmd(&[".eval", "x = 1/0"], None, 2);
+        assert_eq!(
+            messages,
+            vec![
+                "Divide by zero".to_owned(),
+                "Error in processing .eval value".to_owned()
+            ]
+        );
     }
 
     #[test]
@@ -1421,6 +1596,7 @@ mod include_bss_tests {
             pass: 1,
             endianness: Endianness::Little,
             lookup: &|_| Ok(0),
+            equate_lookup: &|_| Ok(0),
             source_name: "t.p",
             base_dir,
             spans: &[],
@@ -1441,7 +1617,7 @@ mod include_bss_tests {
             DotResult::Request(DotRequest::Include { spec }) => {
                 assert_eq!(
                     spec,
-                    crate::include::IncludeSpec::Quoted {
+                    IncludeSpec::Quoted {
                         path: "n/s/defs.inc".to_owned()
                     }
                 );

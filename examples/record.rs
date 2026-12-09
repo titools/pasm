@@ -18,7 +18,7 @@
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{self, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -66,11 +66,11 @@ struct RunOutput {
 fn main() {
     let Some(reference) = env::var_os("PASM_ORACLE").map(PathBuf::from) else {
         eprintln!("set PASM_ORACLE to the reference pasm 0.87 binary");
-        std::process::exit(2);
+        process::exit(2);
     };
     if !reference.is_file() {
         eprintln!("PASM_ORACLE={} is not a file", reference.display());
-        std::process::exit(2);
+        process::exit(2);
     }
 
     let manifest_text = fs::read_to_string(MANIFEST)
@@ -94,7 +94,7 @@ fn main() {
     println!("done: {recorded} entries recorded into {CORPUS_DIR}/<name>/expected/");
     if recorded == 0 {
         eprintln!("the manifest lists no entries");
-        std::process::exit(2);
+        process::exit(2);
     }
 }
 

@@ -105,7 +105,7 @@ fn is_label_char(c: u8, first: bool) -> bool {
 /// `fBitOk = 0`, `termC = 0` — no `.T`, no pointer terminators. Reports
 /// through `isa::get_register`, which owns the full port.
 fn get_register(src: &str, num: u32, core: u8, cx: &mut isa::ArgCx) -> Option<(u32, Field)> {
-    let arg = crate::isa::get_register(src, num, false, 0, core, cx)?;
+    let arg = isa::get_register(src, num, false, 0, core, cx)?;
     Some((arg.value, arg.field))
 }
 
@@ -566,8 +566,7 @@ impl Structs {
             return Err(StructError);
         }
         let range_check = names.re_name != "*";
-        let mut cx =
-            crate::isa::ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
+        let mut cx = isa::ArgCx::new(pass, location, diags, &|_| Err(()), Endianness::Little);
         let Some((rs_reg, rs_field)) = get_register(names.rs_name, 2, self.core, &mut cx) else {
             return Err(StructError);
         };

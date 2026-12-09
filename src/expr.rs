@@ -47,6 +47,8 @@ enum Op {
     LessEqual,
     Greater,
     GreaterEqual,
+    LogicalAnd,
+    LogicalOr,
 }
 
 impl Op {
@@ -66,6 +68,8 @@ impl Op {
             | Self::LessEqual
             | Self::Greater
             | Self::GreaterEqual => 7,
+            Self::LogicalAnd => 8,
+            Self::LogicalOr => 9,
         }
     }
 }
@@ -333,6 +337,9 @@ fn apply(
         Op::LessEqual => u32::from(left <= right),
         Op::Greater => u32::from(left > right),
         Op::GreaterEqual => u32::from(left >= right),
+        // The clpru logical tier: non-zero is true, the result is 1/0.
+        Op::LogicalAnd => u32::from(left != 0 && right != 0),
+        Op::LogicalOr => u32::from(left != 0 || right != 0),
     })
 }
 
@@ -510,6 +517,15 @@ fn exp_get_operation(src: &[u8], idx: &mut usize, op: &mut Op, dialect: Dialect)
         b'%' => Some(Op::Mod),
         b'+' => Some(Op::Add),
         b'-' => Some(Op::Subtract),
+        // `&&`/`||` (clpru) before the single-char bitwise forms.
+        b'&' | b'|' if dialect == Dialect::Clpru && src.get(*idx + 1) == Some(&c) => {
+            *idx += 1;
+            Some(if c == b'&' {
+                Op::LogicalAnd
+            } else {
+                Op::LogicalOr
+            })
+        }
         b'&' => Some(Op::And),
         b'^' => Some(Op::Xor),
         b'|' => Some(Op::Or),
@@ -685,6 +701,8 @@ mod tests {
 
     use super::*;
     use std::cell::RefCell;
+    use std::collections::BTreeMap;
+    use std::rc::Rc;
 
     /// The label lookup closure the evaluator consumes.
     type Lookup<'a> = Box<dyn Fn(&str) -> Result<u32, ()> + 'a>;
@@ -699,7 +717,7 @@ mod tests {
     /// pass-asymmetry assertions.
     fn table(names: &[(&str, u32)]) -> Table {
         let unknown: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(Vec::new()));
-        let map: std::collections::BTreeMap<String, u32> = names
+        let map: BTreeMap<String, u32> = names
             .iter()
             .map(|(n, v)| (n.to_ascii_lowercase(), *v))
             .collect();
@@ -716,8 +734,6 @@ mod tests {
             unknown,
         }
     }
-
-    use std::rc::Rc;
 
     fn eval(src: &str, pass: u8) -> Result<u32, ExprError> {
         let table = table(&[]);

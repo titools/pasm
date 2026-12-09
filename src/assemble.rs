@@ -7,18 +7,21 @@
 //! equates, structs and macros are rebuilt per pass.
 
 #![forbid(unsafe_code)]
+use std::iter;
+use std::mem;
 use std::path::Path;
 
 use crate::diag::{Diagnostics, Level, Location};
 use crate::dot::{self, DotEnv, DotRequest, DotResult, DotState};
 use crate::encode::{self, OpEnv};
 use crate::expr::Endianness;
-use crate::include::{IncludeSpec, SourceFile};
+use crate::include::{self, IncludeDirs, IncludeSpec, ResolveError, SourceFile};
+use crate::isa;
 use crate::r#macro::{BodyOutcome, Macros};
-use crate::preprocess::{Directive, Preprocessor};
+use crate::preprocess::{Directive, NameChecks, Preprocessor};
 use crate::source::{GetLine, RAW_SOURCE_MAX, SourceReader};
 use crate::srcline::{self, SRC_FLG_DOTCMD1, SRC_FLG_LABEL};
-use crate::structs::{NameFlags, Structs};
+use crate::structs::{NameFlags, StructAssignNames, Structs};
 
 /// The longest logical line the engine accepts.
 const MAX_SOURCE_LINE: usize = 8192;
@@ -129,7 +132,7 @@ pub struct EngineConfig {
     /// `-E`.
     pub endianness: Endianness,
     /// `-I` directories, in option order.
-    pub include_dirs: crate::include::IncludeDirs,
+    pub include_dirs: IncludeDirs,
     /// `-Dname[=value]` command-line equates, re-created every pass.
     pub defines: Vec<(String, String)>,
     /// `-l`: collect listing lines in pass 2.
@@ -141,7 +144,7 @@ impl Default for EngineConfig {
         Self {
             core: 1,
             endianness: Endianness::Little,
-            include_dirs: crate::include::IncludeDirs::new(),
+            include_dirs: IncludeDirs::new(),
             defines: Vec::new(),
             listing: false,
         }
@@ -292,7 +295,7 @@ impl Assembler {
     /// The engine's `CheckName` probes for a name about to be created.
     fn name_flags(&self, name: &str) -> NameFlags {
         NameFlags {
-            is_reserved: !crate::isa::check_token_type(name).is_unreserved(),
+            is_reserved: !isa::check_token_type(name).is_unreserved(),
             is_label: self.labels.iter().any(|l| l.name == name),
             is_equate: self.pp.has(name),
             is_struct_or_scope: self.structs.check_struct(name),
@@ -454,7 +457,7 @@ impl Assembler {
             .into_bytes();
             if let Some(term) = terms.first() {
                 line.extend_from_slice(term);
-                line.extend(std::iter::repeat_n(b' ', 8usize.saturating_sub(term.len())));
+                line.extend(iter::repeat_n(b' ', 8usize.saturating_sub(term.len())));
                 line.push(b' ');
             }
             for (i, term) in terms.iter().enumerate().skip(1) {
@@ -559,8 +562,8 @@ impl Assembler {
         let is_label = |name: &str| labels.iter().any(|l| l.name == name);
         let is_struct_or_scope = |name: &str| structs.check_struct(name);
         let is_macro = |name: &str| macros.check_macro(name);
-        let reserved = |name: &str| !crate::isa::check_token_type(name).is_unreserved();
-        let checks = crate::preprocess::NameChecks {
+        let reserved = |name: &str| !isa::check_token_type(name).is_unreserved();
+        let checks = NameChecks {
             reserved: &reserved,
             is_label: &is_label,
             is_struct_or_scope: &is_struct_or_scope,
@@ -594,21 +597,20 @@ impl Assembler {
             return IncludeOutcome::Failed;
         }
         let name = spec.path().to_owned();
-        let resolved = match crate::include::resolve_source(&name, spec, &self.config.include_dirs)
-        {
+        let resolved = match include::resolve_source(&name, spec, &self.config.include_dirs) {
             Ok(resolved) => resolved,
             Err(error) => {
                 let message = match error {
-                    crate::include::ResolveError::NotFound(name) => {
+                    ResolveError::NotFound(name) => {
                         format!("Could not find '{name}' in include paths")
                     }
-                    crate::include::ResolveError::IncludePathTooLong(name) => {
+                    ResolveError::IncludePathTooLong(name) => {
                         format!("Absolute pathname too long in [include-dirs]/'{name}'")
                     }
-                    crate::include::ResolveError::DirnameTooLong(name) => {
+                    ResolveError::DirnameTooLong(name) => {
                         format!("Dirname too long in '{name}'")
                     }
-                    crate::include::ResolveError::BasenameTooLong(name) => {
+                    ResolveError::BasenameTooLong(name) => {
                         format!("base filename too long in '{name}'")
                     }
                 };
@@ -790,7 +792,7 @@ impl Assembler {
                     .map(|t| String::from_utf8_lossy(t).into_owned())
                     .collect::<Vec<_>>()
                     .join(", ");
-                return self.define_equate(&name, &value, location);
+                return self.define_equate(&name, &value, false, location);
             }
 
             // clpru writes `name .macro params` with the name in term 0; the
@@ -818,11 +820,20 @@ impl Assembler {
                 };
                 let result = {
                     let lookup = label_lookup(&self.labels);
+                    let pp = &self.pp;
+                    // `.eval`'s self-reference: an equate resolves to its
+                    // numeric value; non-numeric or unknown names stay
+                    // unknown (pass 1 reads 0, pass 2 reports).
+                    let equate_lookup = move |name: &str| -> Result<u32, ()> {
+                        let raw = pp.equate_value(name).ok_or(())?;
+                        raw.trim().parse::<u32>().map_err(|_| ())
+                    };
                     let env = DotEnv {
                         core: self.config.core,
                         pass: self.pass,
                         endianness: self.config.endianness,
                         lookup: &lookup,
+                        equate_lookup: &equate_lookup,
                         source_name: location.file.as_str(),
                         base_dir: ctx.base_dir.as_str(),
                         spans: &sl.term_span,
@@ -1004,7 +1015,7 @@ impl Assembler {
                 instance,
             } => {
                 let flags = self.name_flags(&instance);
-                let names = crate::structs::StructAssignNames {
+                let names = StructAssignNames {
                     template_name: &template,
                     rs_name: &rs,
                     re_name: &re,
@@ -1035,11 +1046,33 @@ impl Assembler {
                 self.gen_op_listed(value, terms, location, ctx.file_index);
                 true
             }
-            DotRequest::Define { name, value } => {
+            DotRequest::Define {
+                name,
+                value,
+                redefinable,
+            } => {
                 // `name .set value` / `.asg replacement, name`: the same
                 // `#define` path — grammar, `CheckName` duplicates, per-pass
                 // re-creation — with the line's location on every diagnostic.
-                self.define_equate(&name, &value, location)
+                self.define_equate(&name, &value, redefinable, location)
+            }
+            DotRequest::DeclareVars { names } => {
+                let labels = &self.labels;
+                let structs = &self.structs;
+                let macros = &self.macros;
+                let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
+                let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
+                let is_macro = |probe: &str| macros.check_macro(probe);
+                let reserved = |probe: &str| !isa::check_token_type(probe).is_unreserved();
+                let checks = NameChecks {
+                    reserved: &reserved,
+                    is_label: &is_label,
+                    is_struct_or_scope: &is_struct_or_scope,
+                    is_macro: &is_macro,
+                };
+                self.pp
+                    .declare_vars(&names, location, pass, &mut self.diags, &checks);
+                true
             }
             DotRequest::EmitWords { words } => {
                 for word in words {
@@ -1098,7 +1131,13 @@ impl Assembler {
     /// `name .set value` / `.asg replacement, name` through the `#define`
     /// path: grammar, `CheckName` duplicates and per-pass re-creation, with
     /// the line's location on every diagnostic.
-    fn define_equate(&mut self, name: &str, value: &str, location: &Location) -> bool {
+    fn define_equate(
+        &mut self,
+        name: &str,
+        value: &str,
+        redefinable: bool,
+        location: &Location,
+    ) -> bool {
         let mut args = name.to_owned().into_bytes();
         args.push(b' ');
         args.extend_from_slice(value.as_bytes());
@@ -1108,8 +1147,8 @@ impl Assembler {
         let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
         let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
         let is_macro = |probe: &str| macros.check_macro(probe);
-        let reserved = |probe: &str| !crate::isa::check_token_type(probe).is_unreserved();
-        let checks = crate::preprocess::NameChecks {
+        let reserved = |probe: &str| !isa::check_token_type(probe).is_unreserved();
+        let checks = NameChecks {
             reserved: &reserved,
             is_label: &is_label,
             is_struct_or_scope: &is_struct_or_scope,
@@ -1117,7 +1156,7 @@ impl Assembler {
         };
         let pass = self.pass;
         self.pp
-            .define(&args, location, pass, &mut self.diags, &checks)
+            .define(&args, location, pass, &mut self.diags, &checks, redefinable)
     }
 
     /// Opens a macro definition, with the engine's line loop:
@@ -1242,12 +1281,9 @@ impl Assembler {
             path: name.to_owned(),
         };
         let (basename, base_dir) =
-            match crate::include::resolve_source(name, &plain, &self.config.include_dirs) {
+            match include::resolve_source(name, &plain, &self.config.include_dirs) {
                 Ok(resolved) => (resolved.basename, resolved.base_dir),
-                Err(_) => (
-                    crate::include::posix_basename(name),
-                    crate::include::posix_dirname(name),
-                ),
+                Err(_) => (include::posix_basename(name), include::posix_dirname(name)),
             };
         self.sources.push(SourceRecord {
             file: SourceFile {
@@ -1301,12 +1337,12 @@ impl Assembler {
 
         RunSummary {
             code_offset_pass1,
-            diags: std::mem::take(&mut self.diags),
-            image: std::mem::take(&mut self.image),
+            diags: mem::take(&mut self.diags),
+            image: mem::take(&mut self.image),
             code_offset: self.dot.code_offset,
             entry_point: self.dot.entry_point,
             pass: self.pass,
-            listing: std::mem::take(&mut self.listing),
+            listing: mem::take(&mut self.listing),
             sources: self.sources.iter().map(|r| r.file.clone()).collect(),
             labels: self.labels.clone(),
         }

@@ -7,7 +7,7 @@
 
 #![forbid(unsafe_code)]
 use crate::diag::{Diagnostics, Level, Location};
-use crate::expr::{Endianness, LabelLookup};
+use crate::expr::{self, Endianness, LabelLookup};
 
 /// A register field selector:
 /// `7_0=0, 15_8=1, 23_16=2, 31_24=3, 15_0=4, 23_8=5, 31_16=6, 31_0=7`.
@@ -329,7 +329,7 @@ pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> 
 
     // Get our value from an expression.
     let text = src.strip_prefix('#').unwrap_or(src);
-    let Ok(val) = crate::expr::expression(
+    let Ok(val) = expr::expression(
         text,
         cx.pass,
         cx.location,
@@ -434,7 +434,7 @@ pub fn get_r0offset(src: &str, num: u32, cx: &mut ArgCx) -> Option<PruArg> {
 /// Parses the quick-branch offset — an
 /// expression minus `code_offset`, −512..511, **checked in pass 2 only**.
 pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> Option<PruArg> {
-    let Ok(val) = crate::expr::expression(
+    let Ok(val) = expr::expression(
         src,
         cx.pass,
         cx.location,
@@ -460,7 +460,7 @@ pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> 
 /// Parses the `LOOP`/`ILOOP` back-edge — an
 /// expression minus `code_offset`, 2..255, pass 2 only.
 pub fn get_loop_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> Option<PruArg> {
-    let Ok(val) = crate::expr::expression(
+    let Ok(val) = expr::expression(
         src,
         cx.pass,
         cx.location,
@@ -565,52 +565,156 @@ pub const OP_NOP: usize = 74;
 /// in bits 31:25.
 pub const OP_ADD: usize = 1;
 
-/// The dot-command table; the index is the dispatch value.
-/// Entries from index 20 on are the `clpru` compatibility directives
-/// (`clpru-dialect`): not in pasm 0.87.
-pub const DOT_CMDS: [&str; 40] = [
-    ".main",
-    ".end",
-    ".proc",
-    ".ret",
-    ".origin",
-    ".entrypoint",
-    ".struct",
-    ".ends",
-    ".u32",
-    ".u16",
-    ".u8",
-    ".assign",
-    ".setcallreg",
-    ".enter",
-    ".leave",
-    ".using",
-    ".macro",
-    ".mparam",
-    ".endm",
-    ".codeword",
-    // clpru compatibility (`clpru-dialect`):
-    ".global",
-    ".def",
-    ".ref",
-    ".text",
-    ".data",
-    ".sect",
-    ".retain",
-    ".retainrefs",
-    ".clink",
-    ".list",
-    ".nolist",
-    ".set",
-    ".asg",
-    ".word",
-    ".include",
-    ".bss",
-    ".if",
-    ".elseif",
-    ".else",
-    ".endif",
-];
+/// One dot command. The variants are in alphabetical order; [`DotCmd::from_name`]
+/// looks a name up, and the dispatch matches on the enum — named arms,
+/// exhaustively checked, with no parallel tables or indexes to keep in sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DotCmd {
+    /// `.asg`.
+    Asg,
+    /// `.assign`.
+    Assign,
+    /// `.bss`.
+    Bss,
+    /// `.clink`.
+    Clink,
+    /// `.codeword`.
+    CodeWord,
+    /// `.data`.
+    Data,
+    /// `.def`.
+    Def,
+    /// `.else`.
+    Else,
+    /// `.elseif`.
+    Elseif,
+    /// `.end`.
+    End,
+    /// `.endif`.
+    Endif,
+    /// `.endm`.
+    Endm,
+    /// `.ends`.
+    Ends,
+    /// `.enter`.
+    Enter,
+    /// `.entrypoint`.
+    Entrypoint,
+    /// `.eval`.
+    Eval,
+    /// `.global`.
+    Global,
+    /// `.if`.
+    If,
+    /// `.include`.
+    Include,
+    /// `.leave`.
+    Leave,
+    /// `.list`.
+    List,
+    /// `.macro`.
+    Macro,
+    /// `.main`.
+    Main,
+    /// `.mparam`.
+    Mparam,
+    /// `.nolist`.
+    NoList,
+    /// `.origin`.
+    Origin,
+    /// `.proc`.
+    Proc,
+    /// `.ref`.
+    Ref,
+    /// `.ret`.
+    Ret,
+    /// `.retain`.
+    Retain,
+    /// `.retainrefs`.
+    RetainRefs,
+    /// `.sect`.
+    Sect,
+    /// `.set`.
+    Set,
+    /// `.setcallreg`.
+    SetCallReg,
+    /// `.struct`.
+    Struct,
+    /// `.text`.
+    Text,
+    /// `.u16`.
+    U16,
+    /// `.u32`.
+    U32,
+    /// `.u8`.
+    U8,
+    /// `.using`.
+    Using,
+    /// `.var`.
+    Var,
+    /// `.word`.
+    Word,
+}
+
+impl DotCmd {
+    /// The command whose canonical name matches `word` case-insensitively —
+    /// ASCII case only, the folding every name comparison here uses.
+    #[must_use]
+    pub fn from_name(word: &str) -> Option<Self> {
+        match word.to_ascii_lowercase().as_str() {
+            ".asg" => Some(Self::Asg),
+            ".assign" => Some(Self::Assign),
+            ".bss" => Some(Self::Bss),
+            ".clink" => Some(Self::Clink),
+            ".codeword" => Some(Self::CodeWord),
+            ".data" => Some(Self::Data),
+            ".def" => Some(Self::Def),
+            ".else" => Some(Self::Else),
+            ".elseif" => Some(Self::Elseif),
+            ".end" => Some(Self::End),
+            ".endif" => Some(Self::Endif),
+            ".endm" => Some(Self::Endm),
+            ".ends" => Some(Self::Ends),
+            ".enter" => Some(Self::Enter),
+            ".entrypoint" => Some(Self::Entrypoint),
+            ".eval" => Some(Self::Eval),
+            ".global" => Some(Self::Global),
+            ".if" => Some(Self::If),
+            ".include" => Some(Self::Include),
+            ".leave" => Some(Self::Leave),
+            ".list" => Some(Self::List),
+            ".macro" => Some(Self::Macro),
+            ".main" => Some(Self::Main),
+            ".mparam" => Some(Self::Mparam),
+            ".nolist" => Some(Self::NoList),
+            ".origin" => Some(Self::Origin),
+            ".proc" => Some(Self::Proc),
+            ".ref" => Some(Self::Ref),
+            ".ret" => Some(Self::Ret),
+            ".retain" => Some(Self::Retain),
+            ".retainrefs" => Some(Self::RetainRefs),
+            ".sect" => Some(Self::Sect),
+            ".set" => Some(Self::Set),
+            ".setcallreg" => Some(Self::SetCallReg),
+            ".struct" => Some(Self::Struct),
+            ".text" => Some(Self::Text),
+            ".u16" => Some(Self::U16),
+            ".u32" => Some(Self::U32),
+            ".u8" => Some(Self::U8),
+            ".using" => Some(Self::Using),
+            ".var" => Some(Self::Var),
+            ".word" => Some(Self::Word),
+            _ => None,
+        }
+    }
+}
+
+/// Case-insensitive dot-command check: is `word` one of the [`DotCmd`]
+/// spellings?
+#[must_use]
+pub fn check_dot_command(word: &str) -> bool {
+    DotCmd::from_name(word).is_some()
+}
 
 /// Case-insensitive linear mnemonic scan; 0 means
 /// "not an opcode".
@@ -622,13 +726,6 @@ pub fn check_opcode(word: &str) -> usize {
         }
     }
     0
-}
-
-/// Case-insensitive scan over
-/// [`DOT_CMDS`].
-#[must_use]
-pub fn check_dot_command(word: &str) -> bool {
-    DOT_CMDS.iter().any(|cmd| word.eq_ignore_ascii_case(cmd))
 }
 
 /// Token-type flags. A word can carry several flags; 0 is
@@ -836,10 +933,61 @@ mod tests {
 
     #[test]
     fn dot_commands_are_reserved() {
-        assert_eq!(DOT_CMDS.len(), 40);
-        for cmd in DOT_CMDS {
-            assert!(check_dot_command(cmd), "{cmd}");
-            assert!(check_dot_command(&cmd.to_ascii_uppercase()), "{cmd}");
+        // (command, canonical name) pairs: adjacent, so a mix-up within a
+        // pair is visible at a glance; the list reads alphabetically.
+        let all = [
+            (DotCmd::Asg, ".asg"),
+            (DotCmd::Assign, ".assign"),
+            (DotCmd::Bss, ".bss"),
+            (DotCmd::Clink, ".clink"),
+            (DotCmd::CodeWord, ".codeword"),
+            (DotCmd::Data, ".data"),
+            (DotCmd::Def, ".def"),
+            (DotCmd::Else, ".else"),
+            (DotCmd::Elseif, ".elseif"),
+            (DotCmd::End, ".end"),
+            (DotCmd::Endif, ".endif"),
+            (DotCmd::Endm, ".endm"),
+            (DotCmd::Ends, ".ends"),
+            (DotCmd::Enter, ".enter"),
+            (DotCmd::Entrypoint, ".entrypoint"),
+            (DotCmd::Eval, ".eval"),
+            (DotCmd::Global, ".global"),
+            (DotCmd::If, ".if"),
+            (DotCmd::Include, ".include"),
+            (DotCmd::Leave, ".leave"),
+            (DotCmd::List, ".list"),
+            (DotCmd::Macro, ".macro"),
+            (DotCmd::Main, ".main"),
+            (DotCmd::Mparam, ".mparam"),
+            (DotCmd::NoList, ".nolist"),
+            (DotCmd::Origin, ".origin"),
+            (DotCmd::Proc, ".proc"),
+            (DotCmd::Ref, ".ref"),
+            (DotCmd::Ret, ".ret"),
+            (DotCmd::Retain, ".retain"),
+            (DotCmd::RetainRefs, ".retainrefs"),
+            (DotCmd::Sect, ".sect"),
+            (DotCmd::Set, ".set"),
+            (DotCmd::SetCallReg, ".setcallreg"),
+            (DotCmd::Struct, ".struct"),
+            (DotCmd::Text, ".text"),
+            (DotCmd::U16, ".u16"),
+            (DotCmd::U32, ".u32"),
+            (DotCmd::U8, ".u8"),
+            (DotCmd::Using, ".using"),
+            (DotCmd::Var, ".var"),
+            (DotCmd::Word, ".word"),
+        ];
+        let names: Vec<&str> = all.iter().map(|(_, name)| *name).collect();
+        let mut sorted = names.clone();
+        sorted.sort_unstable();
+        assert_eq!(names, sorted, "the pairs read sorted");
+        for (cmd, name) in all {
+            assert_eq!(DotCmd::from_name(name), Some(cmd), "{name}");
+            let upper = name.to_ascii_uppercase();
+            assert_eq!(DotCmd::from_name(&upper), Some(cmd), "{upper}");
+            assert!(check_dot_command(name), "{name}");
         }
         assert!(!check_dot_command(".nosuch"));
         assert!(!check_dot_command("main"));

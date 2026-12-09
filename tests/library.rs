@@ -11,6 +11,20 @@ fn entry_dir(name: &str) -> PathBuf {
         .join(name)
 }
 
+/// The synthetic library-level sources (`tests/fixtures/library/`).
+fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/library")
+        .join(name)
+}
+
+/// Copies `fixture` into a fresh run directory as `prog.p`.
+fn stage_fixture(fixture: &Path, dir: &Path) -> PathBuf {
+    let source = dir.join("prog.p");
+    fs::copy(fixture, &source).unwrap();
+    source
+}
+
 #[test]
 fn assembles_a_recorded_entry_and_reports_warnings() {
     let entry = entry_dir("syn_pp_define_basic");
@@ -141,4 +155,46 @@ fn the_elf_flag_writes_a_linkable_object() {
         .assemble()
         .unwrap();
     assert_eq!(fs::read(&elf).unwrap(), bytes);
+}
+
+#[test]
+fn clpru_var_eval_and_logical_operands_assemble() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = stage_fixture(&fixture("clpru_eval_fragments.p"), dir.path());
+    let base = dir.path().join("prog");
+
+    let assembly = pasm::Options::new(&source)
+        .output_base(&base)
+        .binary(true)
+        .assemble()
+        .unwrap();
+
+    // The taken branches encode two `mov` words; the `.else` line stays out.
+    assert_eq!(assembly.word_count, 2);
+    let bin = fs::read(base.with_extension("bin")).unwrap();
+    let word = |i: usize| -> u32 {
+        u32::from_le_bytes([bin[i * 4], bin[i * 4 + 1], bin[i * 4 + 2], bin[i * 4 + 3]])
+    };
+    assert_eq!(word(0), 0x10e2e2e1, "mov r1, r2");
+    assert_eq!(word(1), 0x10e6e6e5, "mov r5, r6");
+}
+
+#[test]
+fn clpru_eval_self_reference_counts() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = stage_fixture(&fixture("clpru_eval_counter.p"), dir.path());
+    let base = dir.path().join("prog");
+
+    let assembly = pasm::Options::new(&source)
+        .output_base(&base)
+        .binary(true)
+        .assemble()
+        .unwrap();
+
+    assert_eq!(assembly.word_count, 1);
+    let bin = fs::read(base.with_extension("bin")).unwrap();
+    assert_eq!(
+        u32::from_le_bytes([bin[0], bin[1], bin[2], bin[3]]),
+        0x10e2e2e1
+    );
 }

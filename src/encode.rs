@@ -923,8 +923,7 @@ fn parse_arithmetic(
 }
 
 /// The shared ALU word: the shared ALU word.
-fn code_arithmetic(env: &OpEnv<'_>, op: usize, inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
-    let _ = env;
+fn code_arithmetic(_env: &OpEnv<'_>, op: usize, inst: &[PruArg; 4], emit: &mut dyn FnMut(u32)) {
     let op_index = op as u32;
     let opcode = if (OP_NOP0..=OP_NOPF).contains(&op) {
         (0x50u32 + op_index - OP_NOP0 as u32) << 25
@@ -1781,14 +1780,14 @@ mod ldi32_tests {
 
     fn one(core: u8, imm: &str) -> Vec<u32> {
         let mut diags = Diagnostics::new();
-        let location = crate::diag::Location {
+        let location = Location {
             file: "t.p".to_owned(),
             line: 1,
         };
-        let lookup: &crate::expr::LabelLookup<'_> = &|_| Err(());
+        let lookup: &LabelLookup<'_> = &|_| Err(());
         let env = OpEnv {
             core,
-            endianness: crate::expr::Endianness::Little,
+            endianness: Endianness::Little,
             pass: 2,
             code_offset: 0,
             ret_reg_value: 30,

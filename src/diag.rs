@@ -15,6 +15,7 @@
 //! message framing. Counters only ever increase.
 
 #![forbid(unsafe_code)]
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 /// The report levels. `Info` is the `Note:` prefix and
@@ -157,7 +158,7 @@ pub struct Diagnostics {
     fatal: bool,
     /// The expanded source lines seen so far, keyed by `file:line`; the
     /// renderer looks a diagnostic's snippet up here.
-    lines: std::collections::HashMap<(String, u32), Vec<u8>>,
+    lines: HashMap<(String, u32), Vec<u8>>,
 }
 
 impl Diagnostics {

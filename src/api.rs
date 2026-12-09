@@ -5,6 +5,7 @@
 //! structured, so a `build.rs` consumer never has to capture stdout.
 
 #![forbid(unsafe_code)]
+use std::error::Error;
 use std::fmt;
 use std::fs::File;
 use std::io::Write as _;
@@ -14,6 +15,7 @@ use crate::artifacts::{self, ArtifactRequest};
 use crate::assemble::{Assembler, EngineConfig};
 use crate::diag::{Diagnostic, Diagnostics, Level};
 use crate::expr::Endianness;
+use crate::include::{self, IncludeDirs, IncludeSpec, ResolveError};
 
 /// The PRU core version, `-V0` … `-V3`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -279,7 +281,7 @@ impl Options {
     #[must_use]
     pub fn default_output_base(&self) -> PathBuf {
         let input = self.source_path().to_string_lossy();
-        let basename = crate::include::posix_basename(&input);
+        let basename = include::posix_basename(&input);
         PathBuf::from(basename.split('.').next().unwrap_or(""))
     }
 
@@ -408,7 +410,7 @@ impl fmt::Display for AssembleError {
     }
 }
 
-impl std::error::Error for AssembleError {}
+impl Error for AssembleError {}
 
 /// Assembles `options.input`, writes the requested artifacts next to
 /// `options.output_base`, and reports what was written.
@@ -425,27 +427,23 @@ impl std::error::Error for AssembleError {}
 fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     let input_name = options.input.to_string_lossy().into_owned();
     // `InitSourceFile(0, infile, 0)`: the path bounds come before the open.
-    let plain = crate::include::IncludeSpec::Quoted {
+    let plain = IncludeSpec::Quoted {
         path: input_name.clone(),
     };
-    let resolved = match crate::include::resolve_source(
-        &input_name,
-        &plain,
-        &crate::include::IncludeDirs::new(),
-    ) {
+    let resolved = match include::resolve_source(&input_name, &plain, &IncludeDirs::new()) {
         Ok(resolved) => resolved,
         Err(error) => {
             let message = match error {
-                crate::include::ResolveError::NotFound(name) => {
+                ResolveError::NotFound(name) => {
                     format!("Could not find '{name}' in include paths")
                 }
-                crate::include::ResolveError::IncludePathTooLong(name) => {
-                    format!("Absolute pathname too long in [include-dirs]/'{name}'")
+                ResolveError::IncludePathTooLong(name) => {
+                    format!("Absolute pathname too long in [include-dirs]/{name}'")
                 }
-                crate::include::ResolveError::DirnameTooLong(name) => {
+                ResolveError::DirnameTooLong(name) => {
                     format!("Dirname too long in '{name}'")
                 }
-                crate::include::ResolveError::BasenameTooLong(name) => {
+                ResolveError::BasenameTooLong(name) => {
                     format!("base filename too long in '{name}'")
                 }
             };
@@ -510,7 +508,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     let mut engine_config = EngineConfig {
         core: options.core.as_u8(),
         endianness: options.endianness,
-        include_dirs: crate::include::IncludeDirs::new(),
+        include_dirs: IncludeDirs::new(),
         defines: options.defines.clone(),
         listing: outputs.listing,
     };

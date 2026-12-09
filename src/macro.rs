@@ -370,9 +370,9 @@ impl Macros {
                 return;
             }
             let ok = if name.is_empty() {
-                crate::srcline::label_char(c, true)
+                srcline::label_char(c, true)
             } else {
-                crate::srcline::label_char(c, false)
+                srcline::label_char(c, false)
             };
             if !ok {
                 report_error(
@@ -429,7 +429,7 @@ impl Macros {
                     );
                     return;
                 }
-                if !crate::srcline::label_char(c, false) && c != b'.' {
+                if !srcline::label_char(c, false) && c != b'.' {
                     // The bad byte stays at `sidx`, like the C's goto.
                     Self::marg_syntax(arg_text, sidx, pass, location, diags);
                     return;
@@ -574,11 +574,11 @@ impl Macros {
             sidx += 1;
 
             if namebuf.is_empty() {
-                if crate::srcline::label_char(c, true) {
+                if srcline::label_char(c, true) {
                     namebuf.push(c);
                     continue;
                 }
-            } else if crate::srcline::label_char(c, false) {
+            } else if srcline::label_char(c, false) {
                 // Check for name too long.
                 if namebuf.len() == MACRO_NAME_LEN - 1 {
                     report_error(
@@ -951,10 +951,9 @@ mod tests {
         // and never clears `InUse` — the record is unusable until cleanup.
         let mut macros = Macros::new();
         let mut diags = Diagnostics::new();
-        let handle = macros
+        macros
             .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
             .expect("starts");
-        let _ = handle;
         // A second start with the same name collides through CheckName.
         let second = macros.macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags);
         assert!(second.is_err());

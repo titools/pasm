@@ -10,6 +10,7 @@
 use std::env;
 use std::fs::File;
 use std::io::{self, IsTerminal as _, Write as _};
+use std::iter;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -153,7 +154,7 @@ fn has_single_dot(outfile: &str) -> bool {
 
 /// The command line into [`Parsed`], with pasm's defaults applied.
 fn parse(args: &[String]) -> Result<Parsed, CliError> {
-    let cli = Cli::try_parse_from(std::iter::once("pasm").chain(args.iter().map(String::as_str)))
+    let cli = Cli::try_parse_from(iter::once("pasm").chain(args.iter().map(String::as_str)))
         .map_err(CliError::Clap)?;
 
     if let Some(base) = &cli.output_base

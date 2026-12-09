@@ -21,8 +21,11 @@
 //!   file silently — the caller treats them as EOF.
 
 #![forbid(unsafe_code)]
+use std::cmp::Ordering;
+
 use crate::diag::{Diagnostics, Level, Location};
-use crate::include::{IncludeSpec, parse_include_operand};
+use crate::expr::{self, Endianness, LabelLookup};
+use crate::include::{self, IncludeSpec};
 
 /// A name or word buffer bound, including NUL.
 pub const TOKEN_MAX_LEN: usize = 128;
@@ -135,40 +138,119 @@ pub struct NameChecks<'a> {
     pub is_macro: &'a dyn Fn(&str) -> bool,
 }
 
+/// The clpru expression functions: the case-insensitive call prefix and the
+/// rewrite each one gets.
+const FUNCTIONS: [(&str, FnKind); 4] = [
+    ("$defined(", FnKind::Defined),
+    ("$isdefed(", FnKind::Defined),
+    ("$symcmp(", FnKind::Symcmp),
+    ("$symlen(", FnKind::Symlen),
+];
+
+/// The rewrite a clpru expression function gets.
+#[derive(Clone, Copy)]
+enum FnKind {
+    /// `$defined`/`$isdefed`: `(1)`/`(0)` by a direct equate lookup.
+    Defined,
+    /// `$symcmp`: the strcmp result.
+    Symcmp,
+    /// `$symlen`: the argument length.
+    Symlen,
+}
+
+/// Case-insensitive ASCII prefix test.
+fn starts_with_ignore_case(haystack: &str, prefix: &str) -> bool {
+    haystack.len() >= prefix.len()
+        && haystack
+            .bytes()
+            .zip(prefix.bytes())
+            .all(|(h, p)| h.eq_ignore_ascii_case(&p))
+}
+
+/// The balanced argument of a call whose prefix `rest` starts with: returns
+/// `(&inner, consumed)` — `inner` between the parens, `consumed` covering
+/// prefix, parens and inner. `None` when the parens never close.
+fn balanced_arg(rest: &str, prefix_len: usize) -> Option<(&str, usize)> {
+    let mut depth = 1usize;
+    for (at, byte) in rest.bytes().enumerate().skip(prefix_len) {
+        match byte {
+            b'(' => depth += 1,
+            b')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some((&rest[prefix_len..at], at + 1));
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// Splits `s` at the first top-level comma (no nesting inside clpru string
+/// arguments), returning `None` when there is none.
+fn split_top_level_comma(s: &str) -> Option<(&str, &str)> {
+    s.find(',').map(|at| (&s[..at], &s[at + 1..]))
+}
+
+/// Strips one pair of surrounding double quotes, if present.
+fn unquote(s: &str) -> &str {
+    s.strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .unwrap_or(s)
+}
+
+/// The numeric rewrite of one balanced call; `None` leaves the text alone —
+/// a `$symcmp` without its comma — and the evaluator reports the remains.
+fn rewrite_function(kind: FnKind, inner: &str, pp: &Preprocessor) -> Option<String> {
+    match kind {
+        FnKind::Defined => {
+            let name = inner.trim().trim_matches('"');
+            Some(if pp.has(name) {
+                "(1)".to_owned()
+            } else {
+                "(0)".to_owned()
+            })
+        }
+        FnKind::Symcmp => {
+            let (left, right) = split_top_level_comma(inner)?;
+            let left = unquote(left.trim());
+            let right = unquote(right.trim());
+            // strcmp: the signed three-way byte comparison.
+            let cmp = match left.bytes().cmp(right.bytes()) {
+                Ordering::Less => -1,
+                Ordering::Equal => 0,
+                Ordering::Greater => 1,
+            };
+            Some(format!("({cmp})"))
+        }
+        FnKind::Symlen => Some(format!("({})", unquote(inner.trim()).len())),
+    }
+}
+
 /// Rewrites clpru-only expression syntax into the evaluator's dialect:
-/// `$defined("N")` / `$isdefed("N")` / `$isdefed(N)` become `(1)`/`(0)` by a
-/// direct equate lookup, and a logical `!` becomes `1 -` (exact on the 0/1
-/// domain the corpus uses; chained `!` is not supported).
+/// `$defined("N")` / `$isdefed("N")` become `(1)`/`(0)`, `$symcmp(a, b)` the
+/// strcmp result, `$symlen(x)` the argument length, and a logical `!` becomes
+/// `1 -` (exact on the 0/1 domain the corpus uses; chained `!` is not
+/// supported). Unbalanced calls and unknown `$` text pass through verbatim.
 fn preprocess_clpru_expr(expr: &str, pp: &Preprocessor) -> String {
     let mut out = String::with_capacity(expr.len());
     let bytes = expr.as_bytes();
     let mut i = 0usize;
     while i < bytes.len() {
-        let rest = &expr[i..];
-        let lower = rest.to_ascii_lowercase();
-        let defined_prefix = ["$defined(", "$isdefed("]
-            .into_iter()
-            .find(|prefix| lower.starts_with(prefix));
-        if let Some(prefix) = defined_prefix {
-            // `open` is the first byte after the `(`; find the matching `)`.
-            let open = i + prefix.len();
-            let mut depth = 1usize;
-            let mut j = open;
-            while j < bytes.len() && depth > 0 {
-                match bytes[j] {
-                    b'(' => depth += 1,
-                    b')' => depth -= 1,
-                    _ => {}
-                }
-                j += 1;
-            }
-            if depth == 0 {
-                // The name sits between open and the closing paren (j-1).
-                let inner = &expr[open..j - 1];
-                let name = inner.trim().trim_matches('"');
-                let known = pp.has(name);
-                out.push_str(if known { "(1)" } else { "(0)" });
-                i = j;
+        if bytes[i] == b'$' {
+            let rest = &expr[i..];
+            let call = FUNCTIONS
+                .iter()
+                .filter(|(name, _)| starts_with_ignore_case(rest, name))
+                .find_map(|(name, kind)| {
+                    balanced_arg(rest, name.len()).map(|(inner, consumed)| (*kind, inner, consumed))
+                });
+            if let Some((kind, inner, consumed)) = call
+                && let Some(value) = rewrite_function(kind, inner, pp)
+            {
+                out.push_str(&value);
+                i += consumed;
                 continue;
             }
         }
@@ -210,8 +292,8 @@ impl Preprocessor {
         location: &Location,
         pass: u8,
         diags: &mut Diagnostics,
-        lookup: &crate::expr::LabelLookup<'_>,
-        endianness: crate::expr::Endianness,
+        lookup: &LabelLookup<'_>,
+        endianness: Endianness,
     ) {
         let value = self.clpru_eval(expr, location, pass, diags, lookup, endianness);
         let active = self.outer_active() && value != 0;
@@ -228,8 +310,8 @@ impl Preprocessor {
         location: &Location,
         pass: u8,
         diags: &mut Diagnostics,
-        lookup: &crate::expr::LabelLookup<'_>,
-        endianness: crate::expr::Endianness,
+        lookup: &LabelLookup<'_>,
+        endianness: Endianness,
     ) {
         let value = self.clpru_eval(expr, location, pass, diags, lookup, endianness);
         let outer = self.outer_active();
@@ -296,12 +378,12 @@ impl Preprocessor {
         location: &Location,
         pass: u8,
         diags: &mut Diagnostics,
-        lookup: &crate::expr::LabelLookup<'_>,
-        endianness: crate::expr::Endianness,
+        lookup: &LabelLookup<'_>,
+        endianness: Endianness,
     ) -> u32 {
         let prepared = preprocess_clpru_expr(expr, self);
         let mut eval_diags = Diagnostics::new();
-        let value = crate::expr::expression_clpru(
+        let value = expr::expression_clpru(
             &prepared,
             pass,
             location,
@@ -348,6 +430,13 @@ impl Preprocessor {
     #[must_use]
     pub fn has(&self, name: &str) -> bool {
         self.find(name).is_some()
+    }
+
+    /// The raw value of an equate: `.eval`'s symbolic fallback resolves
+    /// self-referencing assignments against it.
+    #[must_use]
+    pub fn equate_value(&self, name: &str) -> Option<&str> {
+        self.find(name).map(|e| e.value.as_str())
     }
 
     fn find_mut(&mut self, name: &str) -> Option<&mut Equate> {
@@ -444,6 +533,43 @@ impl Preprocessor {
         });
     }
 
+    /// `.var name[, name…]` (`DeclareVar`): declares substitution symbols
+    /// with empty values. Collisions report and skip that name; the rest are
+    /// still declared.
+    pub fn declare_vars(
+        &mut self,
+        names: &[String],
+        location: &Location,
+        pass: u8,
+        diags: &mut Diagnostics,
+        checks: &NameChecks,
+    ) {
+        for name in names {
+            let message = if (checks.reserved)(name) {
+                Some(format!("Illegal use of reserved word '{name}'"))
+            } else if (checks.is_label)(name) {
+                Some(format!("'{name}' is already a label"))
+            } else if self.find(name).is_some() {
+                Some(format!("'{name}' is already an equate"))
+            } else if (checks.is_struct_or_scope)(name) {
+                Some(format!("'{name}' is already a structure or scope"))
+            } else if (checks.is_macro)(name) {
+                Some(format!("'{name}' is already a macro"))
+            } else {
+                None
+            };
+            if let Some(message) = message {
+                diags.report(pass, Level::Error, Some(location.clone()), message);
+                continue;
+            }
+            self.equates.push(Equate {
+                name: name.clone(),
+                value: String::new(),
+                busy: false,
+            });
+        }
+    }
+
     /// `#define` (`EquateProcess`, 863–957): name grammar, `CheckName`, then
     /// the verbatim value (`1` when absent). Returns false when the line was
     /// in error (the caller just moves on).
@@ -454,6 +580,7 @@ impl Preprocessor {
         pass: u8,
         diags: &mut Diagnostics,
         checks: &NameChecks,
+        redefinable: bool,
     ) -> bool {
         fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
             diags.report(
@@ -462,6 +589,17 @@ impl Preprocessor {
                 Some(location.clone()),
                 message.to_owned(),
             );
+        }
+        // `.asg`/`.eval` may reassign an existing symbol: overwrite in place
+        // instead of the `#define` duplicate error.
+        if redefinable {
+            let raw = String::from_utf8_lossy(args).into_owned();
+            if let Some((name, value)) = raw.split_once(' ')
+                && let Some(equate) = self.find_mut(name)
+            {
+                equate.value = value.to_owned();
+                return true;
+            }
         }
         let mut idx = 0usize;
         // The name: first char must be a letter or `_`.
@@ -808,12 +946,14 @@ impl Preprocessor {
                 );
                 Directive::Handled
             }
-            "include" => match parse_include_operand(args, base_dir, location, pass, diags) {
-                Ok(spec) => Directive::Include(spec),
-                Err(_) => Directive::Handled,
-            },
+            "include" => {
+                match include::parse_include_operand(args, base_dir, location, pass, diags) {
+                    Ok(spec) => Directive::Include(spec),
+                    Err(_) => Directive::Handled,
+                }
+            }
             "define" => {
-                self.define(args, location, pass, diags, checks);
+                self.define(args, location, pass, diags, checks, false);
                 Directive::Handled
             }
             "undef" => {
@@ -838,9 +978,101 @@ impl Preprocessor {
         pass: u8,
         diags: &mut Diagnostics,
     ) -> Option<Vec<u8>> {
+        // `.eval`/`.asg`/`.var` name their own targets on the line: hold them
+        // busy so the substitution scan copies them verbatim instead of
+        // replacing the target with its old value. `.eval`'s self-reference
+        // resolves symbolically in the dot command instead.
+        let held = self.assignment_targets(src);
+        for name in &held {
+            if let Some(equate) = self.find_mut(name) {
+                equate.busy = true;
+            }
+        }
         let mut dst = Vec::new();
-        self.parse_source_into(src, &mut dst, max_len, location, pass, diags)?;
+        let ok = self.parse_source_into(src, &mut dst, max_len, location, pass, diags);
+        for name in &held {
+            if let Some(equate) = self.find_mut(name) {
+                equate.busy = false;
+            }
+        }
+        ok?;
         Some(dst)
+    }
+
+    /// The equates a `.eval`/`.asg`/`.var` line assigns: their names sit on
+    /// the line itself and must not substitute during the scan.
+    fn assignment_targets(&self, src: &[u8]) -> Vec<String> {
+        let mut idx = 0usize;
+        while matches!(src.get(idx), Some(b' ') | Some(b'\t')) {
+            idx += 1;
+        }
+        // Skip a leading `label:`; the command word follows it.
+        loop {
+            let start = idx;
+            while matches!(src.get(idx), Some(&c) if label_char(c, false) || c == b'.') {
+                idx += 1;
+            }
+            if matches!(src.get(idx), Some(b':')) {
+                idx += 1;
+                while matches!(src.get(idx), Some(b' ') | Some(b'\t')) {
+                    idx += 1;
+                }
+                continue;
+            }
+            let command = String::from_utf8_lossy(&src[start..idx]).into_owned();
+            if command.eq_ignore_ascii_case(".eval") {
+                return self.eval_target(src, idx);
+            } else if command.eq_ignore_ascii_case(".asg") {
+                return self.asg_target(src, idx);
+            } else if command.eq_ignore_ascii_case(".var") {
+                return self.equates.iter().map(|e| e.name.clone()).collect();
+            }
+            return Vec::new();
+        }
+    }
+
+    /// `.eval name = …`: the first label word after the command.
+    fn eval_target(&self, src: &[u8], mut idx: usize) -> Vec<String> {
+        while matches!(src.get(idx), Some(b' ') | Some(b'\t')) {
+            idx += 1;
+        }
+        let start = idx;
+        while matches!(src.get(idx), Some(&c) if label_char(c, false)) {
+            idx += 1;
+        }
+        (idx > start)
+            .then(|| String::from_utf8_lossy(&src[start..idx]).into_owned())
+            .into_iter()
+            .collect()
+    }
+
+    /// `.asg replacement, name`: the last operand — everything after the
+    /// final comma outside quotes.
+    fn asg_target(&self, src: &[u8], start: usize) -> Vec<String> {
+        let mut last_comma = None;
+        let mut in_quotes = false;
+        for (i, &b) in src[start..].iter().enumerate() {
+            if b == b'"' {
+                in_quotes = !in_quotes;
+            } else if b == b',' && !in_quotes {
+                last_comma = Some(start + i);
+            }
+        }
+        let Some(mut idx) = last_comma else {
+            return Vec::new();
+        };
+        idx += 1;
+        while matches!(src.get(idx), Some(b' ') | Some(b'\t')) {
+            idx += 1;
+        }
+        let name_start = idx;
+        while matches!(src.get(idx), Some(&c) if label_char(c, false)) {
+            idx += 1;
+        }
+        (idx > name_start)
+            .then(|| String::from_utf8_lossy(&src[name_start..idx]).into_owned())
+            .into_iter()
+            .collect()
     }
 
     fn parse_source_into(
@@ -1026,7 +1258,7 @@ mod tests {
     #[test]
     fn define_and_substitute_whole_words_only() {
         let mut pp = Preprocessor::new();
-        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
         assert_eq!(expand(&mut pp, "A"), Some("1".to_owned()));
         assert_eq!(expand(&mut pp, "A1"), Some("A1".to_owned()));
         assert_eq!(expand(&mut pp, "1A"), Some("1A".to_owned()));
@@ -1036,25 +1268,59 @@ mod tests {
     #[test]
     fn define_value_is_verbatim_with_internal_whitespace() {
         let mut pp = Preprocessor::new();
-        pp.define(b"A    7", &loc(), 1, &mut Diagnostics::new(), &checks());
-        pp.define(b"B 1  +  D", &loc(), 1, &mut Diagnostics::new(), &checks());
-        pp.define(b"A", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(
+            b"A    7",
+            &loc(),
+            1,
+            &mut Diagnostics::new(),
+            &checks(),
+            false,
+        );
+        pp.define(
+            b"B 1  +  D",
+            &loc(),
+            1,
+            &mut Diagnostics::new(),
+            &checks(),
+            false,
+        );
+        pp.define(b"A", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
         // `#define A` (no value) is a redefinition: the reference errors and the
         // original value stands. A bare `#define` on a fresh name would store
         // `1` (pp2).
         assert_eq!(expand(&mut pp, "A"), Some("7".to_owned()));
         let mut pp2 = Preprocessor::new();
-        pp2.define(b"A    7", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp2.define(
+            b"A    7",
+            &loc(),
+            1,
+            &mut Diagnostics::new(),
+            &checks(),
+            false,
+        );
         assert_eq!(expand(&mut pp2, "A"), Some("7".to_owned()));
-        let _ = pp;
     }
 
     #[test]
     fn nested_equates_resolve_and_self_reference_expands_once() {
         let mut pp = Preprocessor::new();
-        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
-        pp.define(b"B A+2", &loc(), 1, &mut Diagnostics::new(), &checks());
-        pp.define(b"C C+1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
+        pp.define(
+            b"B A+2",
+            &loc(),
+            1,
+            &mut Diagnostics::new(),
+            &checks(),
+            false,
+        );
+        pp.define(
+            b"C C+1",
+            &loc(),
+            1,
+            &mut Diagnostics::new(),
+            &checks(),
+            false,
+        );
         assert_eq!(expand(&mut pp, "B"), Some("1+2".to_owned()));
         assert_eq!(expand(&mut pp, "C"), Some("C+1".to_owned()));
     }
@@ -1062,16 +1328,16 @@ mod tests {
     #[test]
     fn quoted_text_is_not_substituted() {
         let mut pp = Preprocessor::new();
-        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
         assert_eq!(expand(&mut pp, "\"A\""), Some("\"A\"".to_owned()));
     }
 
     #[test]
     fn redefinition_through_define_is_an_error() {
         let mut pp = Preprocessor::new();
-        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
         let mut diags = Diagnostics::new();
-        pp.define(b"A 2", &loc(), 1, &mut diags, &checks());
+        pp.define(b"A 2", &loc(), 1, &mut diags, &checks(), false);
         assert_eq!(diags.items()[0].message, "'A' is already an equate");
         // The original value stands.
         assert_eq!(expand(&mut pp, "A"), Some("1".to_owned()));
@@ -1093,7 +1359,7 @@ mod tests {
             } else {
                 args.to_vec()
             };
-            pp.define(&args, &loc(), 1, &mut diags, &checks());
+            pp.define(&args, &loc(), 1, &mut diags, &checks(), false);
             assert_eq!(diags.items()[0].message, message, "{message}");
         }
     }
@@ -1104,7 +1370,7 @@ mod tests {
         let mut diags = Diagnostics::new();
         pp.undef(b"GONE", &loc(), 1, &mut diags);
         assert_eq!(diags.items()[0].message, "Undef attempt on undfined 'GONE'");
-        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
         pp.undef(b"A", &loc(), 1, &mut diags);
         assert_eq!(expand(&mut pp, "A"), Some("A".to_owned()));
     }
@@ -1112,7 +1378,7 @@ mod tests {
     #[test]
     fn name_grammar_errors() {
         let mut pp = Preprocessor::new();
-        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
         let cases: [(&[u8], &str); 3] = [
             (b"1A", "Illegal label"),
             (b"A x", "Unexpected additional characters on line"),
@@ -1148,7 +1414,6 @@ mod tests {
             Directive::Handled
         );
         assert_eq!(pp.depth(), 0);
-        let _ = diags;
     }
 
     #[test]
@@ -1165,7 +1430,14 @@ mod tests {
         );
         // The name is defined, but the outer level is false: the nested level
         // opens false and `#else` cannot rescue it.
-        pp.define(b"DEFINED 1", &loc(), 1, &mut Diagnostics::new(), &checks());
+        pp.define(
+            b"DEFINED 1",
+            &loc(),
+            1,
+            &mut Diagnostics::new(),
+            &checks(),
+            false,
+        );
         pp.dispatch(
             b"#ifdef DEFINED",
             "",
@@ -1295,5 +1567,106 @@ mod tests {
         pp.dispatch(b"#ifdef 1bad", "", &location, 1, &mut diags, &checks());
         assert_eq!(diags.items().len(), 0);
         assert_eq!(pp.depth(), 2);
+    }
+
+    #[test]
+    fn declare_vars_pushes_empty_equates_and_checks_names() {
+        let mut pp = Preprocessor::new();
+        let mut diags = Diagnostics::new();
+        pp.declare_vars(
+            &["i".to_owned(), "j".to_owned()],
+            &loc(),
+            1,
+            &mut diags,
+            &checks(),
+        );
+        assert_eq!(diags.items().len(), 0);
+        assert_eq!(expand(&mut pp, "i"), Some("".to_owned()));
+        assert_eq!(expand(&mut pp, "j"), Some("".to_owned()));
+
+        // A repeat declaration collides with the equate from the first.
+        pp.declare_vars(
+            &["i".to_owned(), "k".to_owned()],
+            &loc(),
+            1,
+            &mut diags,
+            &checks(),
+        );
+        assert_eq!(diags.items().len(), 1);
+        assert_eq!(diags.items()[0].message, "'i' is already an equate");
+        // The good name of a partly-failing list is still declared.
+        assert_eq!(expand(&mut pp, "k"), Some("".to_owned()));
+    }
+
+    #[test]
+    fn eval_reassigns_an_existing_symbol_when_redefinable() {
+        let mut pp = Preprocessor::new();
+        pp.define(b"i 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
+        // `.eval i = 2`: the redefinable path overwrites in place.
+        pp.define(b"i 2", &loc(), 1, &mut Diagnostics::new(), &checks(), true);
+        assert_eq!(expand(&mut pp, "i"), Some("2".to_owned()));
+        // The non-redefinable path keeps the original and reports.
+        let mut diags = Diagnostics::new();
+        pp.define(b"i 3", &loc(), 1, &mut diags, &checks(), false);
+        assert_eq!(diags.items()[0].message, "'i' is already an equate");
+        assert_eq!(expand(&mut pp, "i"), Some("2".to_owned()));
+    }
+
+    #[test]
+    fn symcmp_and_symlen_rewrite_to_numbers() {
+        let mut pp = Preprocessor::new();
+        pp.define(
+            b"S abc",
+            &loc(),
+            1,
+            &mut Diagnostics::new(),
+            &checks(),
+            false,
+        );
+        // cmp against a literal, both quoted; the length of an expanded
+        // symbol. The engine expands equates before the clpru rewrite, so
+        // mirror that pipeline here.
+        let lookup = &|_: &str| Ok(0u32);
+        let value = |pp: &mut Preprocessor, expr: &str| {
+            let expanded = expand(pp, expr).expect("expands");
+            let mut d = Diagnostics::new();
+            expr::expression_clpru(
+                &preprocess_clpru_expr(&expanded, pp),
+                1,
+                &loc(),
+                &mut d,
+                lookup,
+                Endianness::Little,
+            )
+            .expect("evaluates")
+        };
+        assert_eq!(value(&mut pp, "$symcmp(\"abc\", \"abc\") = 0"), 1);
+        assert_eq!(value(&mut pp, "$symcmp(\"abc\", \"abd\") = 0"), 0);
+        // Comparisons are unsigned on the u32 domain: the idiom is `= 0`;
+        // the negative result surfaces as 0xFFFF_FFFF.
+        assert_eq!(value(&mut pp, "$symcmp(\"ab\", \"abc\") = -1"), 1);
+        assert_eq!(value(&mut pp, "$symcmp(\"abc\", \"ab\") = 1"), 1);
+        assert_eq!(value(&mut pp, "$symlen(\"abcd\") = 4"), 1);
+        assert_eq!(value(&mut pp, "$symlen(S) = 3"), 1);
+    }
+
+    #[test]
+    fn logical_and_or_evaluate_on_the_condition_path() {
+        let mut pp = Preprocessor::new();
+        let lookup = &|_: &str| Ok(0u32);
+        let mut branch = |expr: &str| {
+            let mut diags = Diagnostics::new();
+            pp.clpru_if(expr, &loc(), 1, &mut diags, &lookup, Endianness::Little);
+            let taken = pp.clpru.last().expect("level pushed").taken;
+            pp.clpru_endif(&loc(), 1, &mut diags);
+            taken
+        };
+        assert!(branch("1 = 1 && 2 = 2"));
+        assert!(!branch("1 = 1 && 2 = 3"));
+        assert!(branch("1 = 1 || 1 = 2"));
+        assert!(!branch("1 = 2 || 1 = 2"));
+        // Precedence: comparisons bind tighter than && and ||.
+        assert!(branch("1 = 2 || 2 = 2 && 3 = 3"));
+        assert_eq!(pp.depth(), 0);
     }
 }
