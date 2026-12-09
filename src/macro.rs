@@ -1,9 +1,9 @@
 //! Macro definition and expansion.
 //!
-//! Exactly three directives exist: `.macro Name` ([`Macros::macro_enter`],
+//! Exactly three directives exist: `.macro Name` ([`Macros::macro_start`],
 //! which reads the body itself), `.mparam p[, q=default]…` (inside the body)
 //! and `.endm`. A macro is invoked by its name as term 0 of a line;
-//! [`Macros::process_macro`] rewrites one stored line at a time —
+//! [`Macros::macro_body_line`] rewrites one stored line at a time —
 //! whole-token, case-sensitive substitution of parameter names and mangled
 //! body labels — and hands the result back through the caller's line
 //! processor, which may invoke further macros, exactly as the C re-enters

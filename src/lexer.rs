@@ -5,8 +5,8 @@
 //! The grammar mirrors the language scanner: identifiers are the label
 //! alphabet, dotted words open with `.` (dot commands and clpru names),
 //! numbers carry the documented radix forms, and anything unmatched becomes
-//! an [`TokenKind::Other`] run — the tokenizer never rejects, it only labels.
-//! Byte ranges are relative to the start of the line.
+//! a kind-less token (`kind: None`) — the tokenizer never rejects, it only
+//! labels. Byte ranges are relative to the start of the line.
 
 #![forbid(unsafe_code)]
 use std::ops::Range;
@@ -82,7 +82,7 @@ pub enum TokenKind {
 }
 
 /// Tokenizes `line` into classified byte ranges, in order. Never fails:
-/// unmatched bytes come back as [`TokenKind::Other`].
+/// unmatched bytes come back as kind-less tokens (`kind: None`).
 #[must_use]
 pub fn tokenize(line: &str) -> Vec<Token> {
     let mut lexer = TokenKind::lexer(line);

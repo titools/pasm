@@ -16,7 +16,6 @@
 //!     .expect("assemble");
 //! println!("{} word(s) in {:?}", assembly.word_count, assembly.artifacts);
 //! ```
-//! ```
 #![forbid(unsafe_code)]
 mod api;
 pub mod artifacts;

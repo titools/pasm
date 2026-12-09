@@ -202,9 +202,9 @@ pub struct NameFlags {
     pub is_equate: bool,
     /// `CheckStruct(name)` found a struct, scope or assignment. Consumers
     /// whose tables are external — macro definitions — use this flag;
-    /// [`Structs::check_name`] consults its own tables instead.
+    /// `Structs::check_name` consults its own tables instead.
     pub is_struct_or_scope: bool,
-    /// `CheckMacro(name)` found a macro. [`Structs::check_name`] applies this
+    /// `CheckMacro(name)` found a macro. `Structs::check_name` applies this
     /// flag; macro definitions consult their own list instead.
     pub is_macro: bool,
 }
