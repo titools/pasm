@@ -1318,6 +1318,14 @@ mod operand_tests {
         }
     }
 
+    fn last_code(diags: &Diagnostics) -> DiagCode {
+        diags
+            .items()
+            .last()
+            .and_then(|d| d.code)
+            .expect("diagnostic carries a code")
+    }
+
     fn last(diags: &Diagnostics) -> String {
         diags
             .items()
@@ -1571,6 +1579,27 @@ mod operand_tests {
         assert_eq!((arg.value, arg.field), (5, Field::B3));
         let arg = offset2_reg(1, 20, 2, &mut cx_be!(1, diags)).expect("parses");
         assert_eq!((arg.value, arg.field), (5, Field::W2));
+    }
+
+    #[test]
+    fn byte_addresses_past_the_register_file_and_misaligned() {
+        // addr + size > 128: the field runs past the register file.
+        let mut diags = Diagnostics::new();
+        assert!(offset2_reg(1, 126, 4, &mut cx!(1, diags)).is_none());
+        assert_eq!(last(&diags), "Operand 1, field extends past register file");
+        assert_eq!(last_code(&diags), DiagCode::E015);
+        // size 2 on a byte offset of 3, size 4 on a non-zero offset:
+        // alignment the operand does not support.
+        let mut diags = Diagnostics::new();
+        assert!(offset2_reg(1, 27, 2, &mut cx!(1, diags)).is_none());
+        assert_eq!(
+            last(&diags),
+            "Operand 1, this field alignment not supported"
+        );
+        assert_eq!(last_code(&diags), DiagCode::E016);
+        let mut diags = Diagnostics::new();
+        assert!(offset2_reg(1, 21, 4, &mut cx!(1, diags)).is_none());
+        assert_eq!(last_code(&diags), DiagCode::E016);
     }
 
     #[test]

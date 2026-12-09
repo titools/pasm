@@ -1619,7 +1619,7 @@ mod tests {
             let messages = diags.items().iter().map(|d| d.message.clone()).collect();
             return (false, Vec::new(), messages);
         };
-        let terms: Vec<Vec<u8>> = sl.term[..sl.terms].to_vec();
+        let terms = sl.term[..sl.terms].to_vec();
         let mut words = Vec::new();
         let ok = process_op(&env, &terms, &location, &mut diags, &mut |word| {
             words.push(word);
@@ -1642,10 +1642,104 @@ mod tests {
         messages[0].clone()
     }
 
+    /// The codes of one failing assembly line.
+    fn codes(core: u8, line: &str) -> Vec<DiagCode> {
+        let (_, _, messages) = assemble(core, Endianness::Little, 0, line);
+        let loc = loc();
+        let mut diags = Diagnostics::new();
+        let _ = srcline::parse_source_line(line.as_bytes(), 2, &loc, &mut diags);
+        let _ = diags;
+        // Re-run to capture codes: assemble() returns messages only, so
+        // parse again the same way assemble() does and collect codes.
+        let env_codes = {
+            let mut diags = Diagnostics::new();
+            let Some(sl) = srcline::parse_source_line(line.as_bytes(), 2, &loc, &mut diags) else {
+                return Vec::new();
+            };
+            let terms = sl.term[..sl.terms].to_vec();
+            let env = OpEnv {
+                core,
+                endianness: Endianness::Little,
+                pass: 2,
+                code_offset: 0,
+                ret_reg_value: 30,
+                ret_reg_field: Field::W0,
+                lookup: &|_| Ok(0),
+            };
+            let mut words = Vec::new();
+            let _ = process_op(&env, &terms, &loc, &mut diags, &mut |w| words.push(w));
+            diags.items().iter().filter_map(|d| d.code).collect()
+        };
+        let _ = messages;
+        env_codes
+    }
+
+    fn assert_codes(core: u8, line: &str, want: DiagCode) {
+        let got = codes(core, line);
+        let messages: Vec<_> = {
+            let loc = loc();
+            let mut diags = Diagnostics::new();
+            let _ = srcline::parse_source_line(line.as_bytes(), 2, &loc, &mut diags);
+            diags.items().iter().map(|d| d.message.clone()).collect()
+        };
+        assert!(
+            got.contains(&want),
+            "{line}: want {} in {got:?} (parse messages: {messages:?})",
+            want.printed()
+        );
+    }
+
     const V0: u8 = 0;
     const V1: u8 = 1;
     const V2: u8 = 2;
     const V3: u8 = 3;
+
+    #[test]
+    fn core_and_pointer_form_gates() {
+        // MVIx with a pointer operand is the MVI_PLUS path: V1 rejects it.
+        assert_codes(V1, "mvid *&&2, r2", DiagCode::E021);
+        // A register field on a whole-register operand (SCAN, V1).
+        assert_codes(V1, "scan r1.b0, r2", DiagCode::E023);
+    }
+
+    #[test]
+    fn mov_without_indirection_and_pointer_bounds() {
+        // MOV to a pointer token outside r1.b0..r1.b3.
+        assert_codes(V3, "mvib *r5, r2", DiagCode::E025);
+    }
+
+    #[test]
+    fn r31_as_operand_2() {
+        assert_codes(V3, "xin 5, r31, 4", DiagCode::E035);
+    }
+
+    #[test]
+    fn operand_count_families() {
+        assert_codes(V3, "xor", DiagCode::E039);
+        assert_codes(V3, "mov r1", DiagCode::E038);
+        assert_codes(V3, "jmp", DiagCode::E037);
+        assert_codes(V3, "lbbo r1, r2, 0", DiagCode::E040);
+        assert_codes(V3, "halt r1", DiagCode::E041);
+        assert_codes(V3, "wbc", DiagCode::E043);
+        assert_codes(V3, "clr r1, r2, r3, r4", DiagCode::E044);
+        assert_codes(V3, "qbbs 8, r1, r2, r3, r4", DiagCode::E045);
+    }
+
+    #[test]
+    fn burst_base_and_byte_count() {
+        // The LBBO/SBBO base register (operand 2) takes no fields.
+        assert_codes(V3, "lbbo r1, r2.b0, 0, 4", DiagCode::E024);
+        // The B<n> burst byte count on operand 4: n <= 3.
+        assert_codes(V3, "lbbo r1, r2, 0, B9", DiagCode::E036);
+    }
+
+    #[test]
+    fn xin_transfer_bounds() {
+        // XIN's count immediate range is 1..=124; both bounds fail the
+        // range check before the transfer-specific codes can fire.
+        assert_codes(V3, "xin 5, r1, 0", DiagCode::E013);
+        assert_codes(V3, "xin 5, r1, 200", DiagCode::E013);
+    }
 
     #[test]
     fn arithmetic_words_match_the_reference() {

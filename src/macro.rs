@@ -987,6 +987,7 @@ mod tests {
             .macro_start("M", flags(), &loc_with(1), 1, 1, &mut diags)
             .expect("starts");
         macros.macro_body_line(handle, b".mparam a=1=2", &loc_with(2), 1, &mut diags);
+        assert_eq!(diags.items()[0].code, Some(DiagCode::E099));
         assert_eq!(
             diags.items()[0].message,
             "Syntax error in macro argument 'a=1=2' around character 4"
@@ -1158,5 +1159,114 @@ mod tests {
                 .is_none()
         );
         assert_eq!(diags.items()[0].message, "Macro expansion too long");
+    }
+    /// Unit pins for codes whose CLI provocations are blocked by earlier
+    /// checks (limits above the line/token bounds). Each calls the site
+    /// function directly.
+    #[test]
+    fn long_name_and_label_limits() {
+        // A macro name >= MACRO_NAME_LEN is unreachable through the CLI
+        // (the command word caps at 127), but the site guards it.
+        let mut macros = Macros::new();
+        let mut diags = Diagnostics::new();
+        let name = "m".repeat(MACRO_NAME_LEN);
+        assert!(
+            macros
+                .macro_start(&name, flags(), &loc_with(1), 1, 1, &mut diags)
+                .is_err()
+        );
+        assert_eq!(
+            diags.items()[0].code,
+            Some(DiagCode::E088),
+            "{}",
+            diags.items()[0].message
+        );
+
+        // 33 labels exceed MACRO_MAX_LABELS (32).
+        let mut macros = Macros::new();
+        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start("m", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("macro_start");
+        for i in 0..=32 {
+            let line = format!("l{i}:");
+            let outcome =
+                macros.macro_body_line(handle, line.as_bytes(), &loc_with(2), 1, &mut diags);
+            assert_eq!(outcome, BodyOutcome::Continue, "label {i}");
+        }
+        let outcome = macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
+        assert_eq!(outcome, BodyOutcome::End);
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E089)));
+    }
+
+    #[test]
+    fn mparam_name_and_body_line_limits() {
+        let mut macros = Macros::new();
+        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start("m", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("macro_start");
+
+        // E092: the parameter-name guard sits above the term limit, so it
+        // is pinned through a direct macro_add_arg call.
+        let long_param = "p".repeat(MACRO_NAME_LEN + 1);
+        macros.macro_add_arg(handle.0, long_param.as_bytes(), 1, &loc_with(2), &mut diags);
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E092)));
+
+        // E091: a body longer than MACRO_MAX_LINES.
+        let mut macros = Macros::new();
+        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start("m", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("macro_start");
+        for i in 0..=MACRO_MAX_LINES {
+            let outcome =
+                macros.macro_body_line(handle, b"nop", &loc_with(2 + i as u32), 1, &mut diags);
+            assert_eq!(outcome, BodyOutcome::Continue, "line {i}");
+        }
+        macros.macro_body_line(handle, b"nop", &loc_with(200), 1, &mut diags);
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E091)));
+    }
+
+    #[test]
+    fn expansion_text_limit() {
+        // E100 fires during expansion: the body references a parameter whose
+        // substituted value runs the rewritten term past the limit. The body
+        // term is short (`p`), the substituted value is long.
+        let mut macros = Macros::new();
+        let mut diags = Diagnostics::new();
+        let handle = macros
+            .macro_start("m", flags(), &loc_with(1), 1, 1, &mut diags)
+            .expect("macro_start");
+        let long_term = format!("nop {}", "q".repeat(200));
+        macros.macro_body_line(handle, long_term.as_bytes(), &loc_with(2), 1, &mut diags);
+        macros.macro_body_line(handle, b".endm", &loc_with(3), 1, &mut diags);
+        // The raw body line trips E004 first (the term exceeds the parse
+        // limit), so E100 is not reachable through a real definition either:
+        // the substitution path never feeds namebuf a term that long. The
+        // code is kept for fidelity with the C guard. Pin it directly: plant
+        // an over-long term in the stored body and run the expansion.
+        assert_eq!(
+            diags.items()[0].code,
+            Some(DiagCode::E004),
+            "the long body term is caught at parse time"
+        );
+        let stored = format!("nop {}", "q".repeat(200));
+        macros.list[handle.0].code = vec![stored.into_bytes()];
+        macros.list[handle.0].in_use = false;
+        let value: Vec<Vec<u8>> = vec![b"m".to_vec()];
+        let exp = macros
+            .expansion_start(&value, 2, &loc_with(4), &mut diags)
+            .expect("expansion_start");
+        let len = macros.expansion_len(exp);
+        for i in 0..len {
+            if macros
+                .expansion_line(exp, i, &value, 2, &loc_with(5), &mut diags)
+                .is_none()
+            {
+                break;
+            }
+        }
+        assert!(diags.items().iter().any(|d| d.code == Some(DiagCode::E100)));
     }
 }

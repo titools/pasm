@@ -364,6 +364,28 @@ mod tests {
         String::from_utf8_lossy(&pa.term[i]).into_owned()
     }
 
+    fn parse_codes(text: &str) -> (Option<SrcLine>, Vec<DiagCode>) {
+        let loc = Location {
+            file: "t.p".to_owned(),
+            line: 1,
+        };
+        let mut diags = Diagnostics::new();
+        let pa = parse_source_line(text.as_bytes(), 1, &loc, &mut diags);
+        let codes: Vec<DiagCode> = diags.items().iter().filter_map(|d| d.code).collect();
+        (pa, codes)
+    }
+
+    #[test]
+    fn parameter_position_length_and_count_limits() {
+        // A bad character inside parameter 2: position violation.
+        let (_, codes) = parse_codes("add r1, @, r3");
+        assert!(codes.contains(&DiagCode::E003));
+        // 17 parameters exceed MAX_TOKENS.
+        let many = "add ".to_owned() + &"r1, ".repeat(16) + "r17";
+        let (_, codes) = parse_codes(&many);
+        assert!(codes.contains(&DiagCode::E005));
+    }
+
     #[test]
     fn plain_opcode_and_parameters() {
         let (pa, _) = parse("MOV R1, R2");

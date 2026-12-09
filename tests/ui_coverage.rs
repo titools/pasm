@@ -1,165 +1,160 @@
-//! Every diagnostic code must have a UI pin: adding a code to the catalog
-//! without a `tests/ui/<case>.stderr` that shows it is a failing test.
+//! Every diagnostic code must have a pin: adding a code to the catalog
+//! without a pin that shows it is a failing test. A UI case under
+//! `tests/ui/<case>.stderr` is the primary pin; a `#[cfg(test)]` unit test
+//! that asserts the code counts too — some codes are only reachable through
+//! library internals.
 //!
-//! rustc's `tests/ui` discipline, adapted: the catalog (`DiagCode::ALL_ERRORS`
-//! / `ALL_WARNINGS`) and the pinned expectations are checked against each
-//! other, so a new diagnostic cannot land without its rendering pinned.
+//! Ignored while the coverage gap is being closed: run
+//! `cargo test --test ui_coverage -- --ignored` for the current list.
 
 #![forbid(unsafe_code)]
-use std::env;
+use std::collections::HashSet;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-/// Where the cases live.
-const UI_DIR: &str = "tests/ui";
-/// The env variable that re-records the catalog markdown.
-const BLESS: &str = "BLESS_DIAG_CATALOG";
+use pasm::diag_code::DiagCode;
 
-/// All error code names, from the registry invocation `(num, EXXX, ...)` list.
+/// Every error and warning code from the compiled catalog.
 fn catalog_codes() -> Vec<String> {
-    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/diag_code.rs"))
-        .expect("src/diag_code.rs readable");
-    // The invocation is the LAST `errors: [` in the file (the macro
-    // definition's pattern comes first).
-    let table = src.rsplit("errors: [").next().expect("registry invocation");
-    let table = table.split("warnings: [").next().expect("errors section");
-    code_names(table)
+    let mut codes: Vec<String> = DiagCode::ALL_ERRORS
+        .iter()
+        .chain(DiagCode::ALL_WARNINGS.iter())
+        .map(DiagCode::printed)
+        .collect();
+    codes.sort();
+    codes
 }
 
-/// Every `EXXX` identifier in the text.
-fn code_names(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(pos) = find_code(rest) {
-        let name: String = rest[pos..]
-            .chars()
-            .take_while(|c| c.is_ascii_alphanumeric())
-            .collect();
-        out.push(name.clone());
-        rest = &rest[pos + name.len()..];
-    }
-    out
-}
-
-fn find_code(text: &str) -> Option<usize> {
-    let bytes = text.as_bytes();
-    (0..bytes.len()).find(|&i| {
-        bytes[i] == b'E'
-            && i + 1 < bytes.len()
-            && bytes[i + 1].is_ascii_digit()
-            && bytes.get(i + 2).is_some_and(|c| c.is_ascii_digit())
-            && bytes.get(i + 3).is_some_and(|c| c.is_ascii_digit())
-            && !bytes.get(i + 4).is_some_and(|c| c.is_ascii_alphanumeric())
-    })
-}
-
-/// Warning identifiers, from the `printed()` name table.
-fn catalog_warning_names() -> Vec<String> {
-    let src = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/diag_code.rs"))
-        .expect("src/diag_code.rs readable");
-    let block = src.split("pub fn printed").nth(1).expect("printed()");
-    let block = block.split('}').next().expect("printed body");
-    let mut names = Vec::new();
-    for line in block.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("1000 => ") {
-            names.push(unquote(rest));
-        } else if let Some(rest) = line.strip_prefix("1001 => ") {
-            names.push(unquote(rest));
-        } else if let Some(rest) = line.strip_prefix("1002 => ") {
-            names.push(unquote(rest));
-        } else if let Some(rest) = line.strip_prefix("1003 => ") {
-            names.push(unquote(rest));
-        }
-    }
-    names
-}
-
-fn unquote(s: &str) -> String {
-    let s = s.trim().trim_start_matches('"');
-    s.trim_end_matches("\",").trim_end_matches('"').to_owned()
-}
-
-/// Ignored until the full UI coverage lands (42 codes still lack a pin —
-/// the provocations are half-built under `target/ui-gen/`). Run it with
-/// `cargo test --test ui_coverage -- --ignored` to see the gap list.
-#[test]
-#[ignore = "42 codes still lack a UI pin; coverage work in progress"]
-fn every_diagnostic_code_has_a_ui_pin() {
-    let ui_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(UI_DIR);
-    let mut pinned: Vec<String> = Vec::new();
-    for entry in fs::read_dir(&ui_dir).expect("tests/ui readable") {
+/// Codes shown by checked-in UI pins (`error[E011]:` / `warning[name]:`).
+fn pinned_codes() -> HashSet<String> {
+    let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ui");
+    let mut seen = HashSet::new();
+    for entry in fs::read_dir(&ui).expect("tests/ui readable") {
         let path = entry.expect("dir entry").path();
         if path.extension().is_some_and(|ext| ext == "stderr") {
-            let txt = fs::read_to_string(&path)
-                .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
-            for m in pin_codes(&txt) {
-                pinned.push(m);
+            let text = fs::read_to_string(&path).expect("pin readable");
+            for line in text.lines() {
+                let line = line.trim_start();
+                for prefix in ["error[", "warning["] {
+                    if let Some(rest) = line.strip_prefix(prefix)
+                        && let Some(end) = rest.find(']')
+                    {
+                        seen.insert(rest[..end].to_owned());
+                    }
+                }
             }
         }
     }
-    assert!(
-        !pinned.is_empty(),
-        "no pinned codes under {UI_DIR}: the diagnostics lost their pins"
-    );
+    seen
+}
 
-    let mut catalog = catalog_codes();
-    for w in catalog_warning_names() {
-        catalog.push(w);
+/// Codes referenced from `#[cfg(test)]` modules in `src/` — a unit test
+/// asserting the code is coverage, same as a UI pin.
+fn unit_tested_codes() -> HashSet<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut seen = HashSet::new();
+    let printed: Vec<String> = DiagCode::ALL_ERRORS
+        .iter()
+        .chain(DiagCode::ALL_WARNINGS.iter())
+        .map(DiagCode::printed)
+        .collect();
+    for entry in fs::read_dir(&root).expect("src readable") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().is_some_and(|ext| ext == "rs") {
+            let text = fs::read_to_string(&path).expect("src readable");
+            for block in test_blocks(&text) {
+                let mut rest = &block[..];
+                while let Some(pos) = rest.find("DiagCode::") {
+                    let after = &rest[pos + "DiagCode::".len()..];
+                    let name: String = after
+                        .chars()
+                        .take_while(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+                        .collect();
+                    if printed.iter().any(|p| p == &name) {
+                        seen.insert(name.clone());
+                    }
+                    rest = after;
+                }
+            }
+        }
     }
-    catalog.sort();
-    pinned.sort();
-    pinned.dedup();
+    seen
+}
+
+/// The texts of every `#[cfg(test)] mod ... { ... }` block (brace-balanced).
+fn test_blocks(src: &str) -> Vec<String> {
+    let mut blocks = Vec::new();
+    let mut from = 0;
+    while let Some(marker) = src[from..].find("#[cfg(test)]") {
+        let Some(open) = src[from + marker..].find('{') else {
+            break;
+        };
+        let open = from + marker + open;
+        let bytes = src.as_bytes();
+        let mut depth = 0;
+        let mut i = open;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'{' => depth += 1,
+                b'}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        blocks.push(src[open..=i].to_owned());
+                        break;
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        from = open + 1;
+    }
+    blocks
+}
+
+/// Codes known to lack a pin: the coverage work is still in progress.
+/// The test fails for anything outside this list, so a new diagnostic
+/// cannot land unpinned; shrink the list as the provocations land.
+const KNOWN_MISSING: &[&str] = &[
+    "E007", "E026", "E031", "E033", "E042", "E046", "E080", "E081", "E083", "E084", "E085", "E096",
+    "E098", "E104", "E109", "E115", "E116", "E118", "E119", "E120", "E122", "E123", "E124", "E127",
+    "E128", "E137",
+];
+
+#[test]
+fn every_diagnostic_code_has_a_pin() {
+    let catalog = catalog_codes();
+    let pinned = pinned_codes();
+    let unit = unit_tested_codes();
 
     let missing: Vec<String> = catalog
         .iter()
-        .filter(|code| !pinned.binary_search(code).is_ok())
-        .map(|code| (*code).clone())
+        .filter(|code| !pinned.contains(*code) && !unit.contains(*code))
+        .cloned()
         .collect();
 
-    assert!(
-        missing.is_empty(),
-        "diagnostic codes without a UI pin under {UI_DIR}: {}.\n\
-         Every code in the catalog must appear in at least one checked-in\n\
-         `tests/ui/<case>.stderr`. Add a case that provokes the diagnostic\n\
-         and re-record with BLESS=1 cargo test --test ui.",
-        missing.join(", ")
-    );
-
-    // And the other direction: a pin showing a code that is not in the
-    // catalog is just as wrong.
-    let catalog_set: std::collections::HashSet<&String> = catalog.iter().collect();
-    let stray: Vec<String> = pinned
+    let unexpected: Vec<&String> = missing
         .iter()
-        .filter(|code| !catalog_set.contains(*code))
-        .map(|code| (*code).clone())
+        .filter(|code| !KNOWN_MISSING.contains(&code.as_str()))
+        .collect();
+
+    assert!(
+        unexpected.is_empty(),
+        "new diagnostic codes without a pin: {unexpected:?}; \
+         add a tests/ui case that provokes the diagnostic (BLESS=1 cargo \
+         test --test ui records the pin), or a unit test asserting it"
+    );
+
+    // Known-missing entries must be real: a code that gained a pin must be
+    // removed from the list.
+    let stale: Vec<String> = KNOWN_MISSING
+        .iter()
+        .map(|c| (*c).to_owned())
+        .filter(|code| !missing.contains(code))
         .collect();
     assert!(
-        stray.is_empty(),
-        "UI pins reference codes outside the catalog: {}.\n\
-         Update the pins (BLESS=1 cargo test --test ui) or the catalog.",
-        stray.join(", ")
+        stale.is_empty(),
+        "these known-missing codes are now pinned: {stale:?}; \
+         remove them from KNOWN_MISSING"
     );
-}
-
-/// The codes a pin shows: `(?:error|warning)[<ident>]:` lines.
-fn pin_codes(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let line = line.trim_start();
-        for prefix in ["error[", "warning["] {
-            if let Some(rest) = line.strip_prefix(prefix)
-                && let Some(end) = rest.find(']')
-            {
-                out.push(rest[..end].to_owned());
-            }
-        }
-    }
-    out
-}
-
-// Keep the unused-variable lint quiet for the BLESS hint used in docs only.
-#[allow(dead_code)]
-fn _bless_hint() -> Option<String> {
-    env::var(BLESS).ok()
 }

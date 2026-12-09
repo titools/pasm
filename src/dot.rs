@@ -1283,8 +1283,126 @@ mod tests {
             DotResult::Request(req) => exec_request(req, state, structs, core, pass, &mut diags),
             other => other,
         };
-        let messages: Vec<String> = diags.items().iter().map(|d| d.message.clone()).collect();
+        let messages = diags.items().iter().map(|d| d.message.clone()).collect();
         (result, messages)
+    }
+
+    /// The codes one command run produced.
+    fn run_codes(
+        state: &mut DotState,
+        structs: &mut Structs,
+        terms: &[&str],
+        source_name: &str,
+        core: u8,
+        pass: u8,
+    ) -> Vec<DiagCode> {
+        let env = DotEnv {
+            core,
+            pass,
+            endianness: Endianness::Little,
+            lookup: &|_| Ok(0),
+            equate_lookup: &|_| Ok(0),
+            source_name,
+            base_dir: "t.d",
+            spans: &[],
+        };
+        let terms: Vec<Vec<u8>> = terms.iter().map(|t| t.as_bytes().to_vec()).collect();
+        let location = loc();
+        let mut diags = Diagnostics::new();
+        let result = dot_command(state, &env, &terms, None, &location, &mut diags);
+        if let DotResult::Request(req) = result {
+            let _ = exec_request(req, state, structs, core, pass, &mut diags);
+        }
+        diags.items().iter().filter_map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn setcallreg_gates_and_redefinition() {
+        let mut state = DotState::default();
+        let mut structs = Structs::new(Endianness::Little, 3);
+        // V0: the directive is gated.
+        let codes = run_codes(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r30.w0"],
+            "t.p",
+            0,
+            1,
+        );
+        assert!(codes.contains(&DiagCode::E058));
+        // r31 is outside the r0..r30 window.
+        let mut state = DotState::default();
+        let codes = run_codes(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r31.w0"],
+            "t.p",
+            3,
+            1,
+        );
+        assert!(codes.contains(&DiagCode::E061));
+        // A second .setcallreg on the same state is a redefinition: the
+        // flag persists across the call.
+        let mut state = DotState::default();
+        let _ = run_codes(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r30.w0"],
+            "t.p",
+            3,
+            1,
+        );
+        let codes = run_codes(
+            &mut state,
+            &mut structs,
+            &[".setcallreg", "r30.w1"],
+            "t.p",
+            3,
+            1,
+        );
+        assert!(codes.contains(&DiagCode::E059));
+    }
+
+    #[test]
+    fn origin_entrypoint_ret_gates() {
+        let mut state = DotState::default();
+        let mut structs = Structs::new(Endianness::Little, 3);
+        // V0: .origin gated.
+        let codes = run_codes(&mut state, &mut structs, &[".origin", "8"], "t.p", 0, 1);
+        assert!(codes.contains(&DiagCode::E062));
+        // V0: .entrypoint gated.
+        let codes = run_codes(
+            &mut state,
+            &mut structs,
+            &[".entrypoint", "main"],
+            "t.p",
+            0,
+            1,
+        );
+        assert!(codes.contains(&DiagCode::E063));
+        // V0: .ret gated (V0 assembles it as the default jump).
+        let codes = run_codes(&mut state, &mut structs, &[".ret"], "t.p", 2, 1);
+        assert!(codes.contains(&DiagCode::E066));
+    }
+
+    #[test]
+    fn main_name_forms() {
+        let mut state = DotState::default();
+        let mut structs = Structs::new(Endianness::Little, 3);
+        // The quoted stem matches; trailing text after the closing quote
+        // is the failure.
+        let codes = run_codes(
+            &mut state,
+            &mut structs,
+            &[".main", "\"t.p\" extra"],
+            "t.p",
+            3,
+            1,
+        );
+        assert!(codes.contains(&DiagCode::E067));
+        // An unbalanced quote.
+        let codes = run_codes(&mut state, &mut structs, &[".main", "\"t"], "t.p", 3, 1);
+        assert!(codes.contains(&DiagCode::E068));
     }
 
     /// The engine-side delegate runner (the struct/scope family only; the
