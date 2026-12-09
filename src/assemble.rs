@@ -7,6 +7,7 @@
 //! equates, structs and macros are rebuilt per pass.
 
 #![forbid(unsafe_code)]
+use std::collections::BTreeMap;
 use std::iter;
 use std::mem;
 use std::path::Path;
@@ -255,6 +256,10 @@ pub struct Assembler {
     structs: Structs,
     macros: Macros,
     pp: Preprocessor,
+    /// The name → offset index over `labels`; lookup without the O(n) scan.
+    /// Iteration stays on `labels`, whose creation order the `.dbg` writer
+    /// and the summary need.
+    label_index: BTreeMap<String, i32>,
     // Output collection:
     listing: Vec<Vec<u8>>,
 }
@@ -262,14 +267,8 @@ pub struct Assembler {
 /// The label lookup every `Expression` consults: known labels read their
 /// offset, unknown ones fail (the evaluator maps that to 0 in pass 1 and to
 /// `Not found` in pass 2).
-fn label_lookup(labels: &[Label]) -> impl Fn(&str) -> Result<u32, ()> + '_ {
-    move |name: &str| {
-        labels
-            .iter()
-            .find(|l| l.name == name)
-            .map(|l| l.offset as u32)
-            .ok_or(())
-    }
+fn label_lookup(labels: &BTreeMap<String, i32>) -> impl Fn(&str) -> Result<u32, ()> + '_ {
+    move |name: &str| labels.get(name).map(|&offset| offset as u32).ok_or(())
 }
 
 impl Assembler {
@@ -283,6 +282,7 @@ impl Assembler {
             image: Vec::new(),
             dot: DotState::default(),
             labels: Vec::new(),
+            label_index: BTreeMap::new(),
             sources: Vec::new(),
             open_files: 0,
             structs: Structs::new(Endianness::Little, 1),
@@ -296,7 +296,7 @@ impl Assembler {
     fn name_flags(&self, name: &str) -> NameFlags {
         NameFlags {
             is_reserved: !isa::check_token_type(name).is_unreserved(),
-            is_label: self.labels.iter().any(|l| l.name == name),
+            is_label: self.label_index.contains_key(name),
             is_equate: self.pp.has(name),
             is_struct_or_scope: self.structs.check_struct(name),
             is_macro: self.macros.check_macro(name),
@@ -373,6 +373,7 @@ impl Assembler {
             return false;
         }
         tracing::debug!(name, offset = value, "label");
+        self.label_index.insert(name.to_owned(), value);
         self.labels.push(Label {
             name: name.to_owned(),
             offset: value,
@@ -556,10 +557,10 @@ impl Assembler {
     /// The `#`-directive step of `GetSourceLine`, with the engine's tables
     /// behind the `CheckName` probes.
     fn pp_dispatch(&mut self, line: &[u8], ctx: &FileCtx, location: &Location) -> PpOutcome {
-        let labels = &self.labels;
+        let labels = &self.label_index;
         let structs = &self.structs;
         let macros = &self.macros;
-        let is_label = |name: &str| labels.iter().any(|l| l.name == name);
+        let is_label = |name: &str| labels.contains_key(name);
         let is_struct_or_scope = |name: &str| structs.check_struct(name);
         let is_macro = |name: &str| macros.check_macro(name);
         let reserved = |name: &str| !isa::check_token_type(name).is_unreserved();
@@ -819,7 +820,7 @@ impl Assembler {
                     None
                 };
                 let result = {
-                    let lookup = label_lookup(&self.labels);
+                    let lookup = label_lookup(&self.label_index);
                     let pp = &self.pp;
                     // `.eval`'s self-reference: an equate resolves to its
                     // numeric value; non-numeric or unknown names stay
@@ -895,7 +896,7 @@ impl Assembler {
 
     /// The `ProcessOp` call plus the deferred word emission.
     fn assemble_opcode(&mut self, terms: &[Vec<u8>], location: &Location) -> Result<Vec<u32>, ()> {
-        let lookup = label_lookup(&self.labels);
+        let lookup = label_lookup(&self.label_index);
         let env = OpEnv {
             core: self.config.core,
             endianness: self.config.endianness,
@@ -1057,10 +1058,10 @@ impl Assembler {
                 self.define_equate(&name, &value, redefinable, location)
             }
             DotRequest::DeclareVars { names } => {
-                let labels = &self.labels;
+                let labels = &self.label_index;
                 let structs = &self.structs;
                 let macros = &self.macros;
-                let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
+                let is_label = |probe: &str| labels.contains_key(probe);
                 let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
                 let is_macro = |probe: &str| macros.check_macro(probe);
                 let reserved = |probe: &str| !isa::check_token_type(probe).is_unreserved();
@@ -1106,7 +1107,7 @@ impl Assembler {
     /// Evaluates one `.if`/`.elseif` expression and drives the preprocessor's
     /// clpru stack with the engine's label lookup.
     fn run_clpru_conditional(&mut self, expr: &str, location: &Location, kind: ConditionalKind) {
-        let lookup = label_lookup(&self.labels);
+        let lookup = label_lookup(&self.label_index);
         let pass = self.pass;
         match kind {
             ConditionalKind::If => self.pp.clpru_if(
@@ -1141,10 +1142,10 @@ impl Assembler {
         let mut args = name.to_owned().into_bytes();
         args.push(b' ');
         args.extend_from_slice(value.as_bytes());
-        let labels = &self.labels;
+        let labels = &self.label_index;
         let structs = &self.structs;
         let macros = &self.macros;
-        let is_label = |probe: &str| labels.iter().any(|l| l.name == probe);
+        let is_label = |probe: &str| labels.contains_key(probe);
         let is_struct_or_scope = |probe: &str| structs.check_struct(probe);
         let is_macro = |probe: &str| macros.check_macro(probe);
         let reserved = |probe: &str| !isa::check_token_type(probe).is_unreserved();
@@ -1267,6 +1268,7 @@ impl Assembler {
         self.diags = Diagnostics::new();
         self.image.clear();
         self.labels.clear();
+        self.label_index.clear();
         self.sources.clear();
         self.listing.clear();
         self.open_files = 0;
