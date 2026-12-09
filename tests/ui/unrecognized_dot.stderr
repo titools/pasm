@@ -2,5 +2,5 @@ error: Unrecognized dot command
   --> unrecognized_dot.p:2:1
    |
  2 | .org 4
-   | ^^^^ this word is not a dot command
+   | ^^^^ `.org` is not a dot command
 

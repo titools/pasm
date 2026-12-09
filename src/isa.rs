@@ -7,7 +7,7 @@
 
 #![forbid(unsafe_code)]
 use crate::diag::{Diagnostics, Level, Location};
-use crate::expr::{self, Endianness, LabelLookup};
+use crate::expr::{self, Endianness, ExprError, LabelLookup};
 
 /// A register field selector:
 /// `7_0=0, 15_8=1, 23_16=2, 31_24=3, 15_0=4, 23_8=5, 31_16=6, 31_0=7`.
@@ -346,20 +346,21 @@ pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> 
     // reserved gate as REG_ADDR and resolves inside the expression.
     let token = check_token_type(src);
     if !token.is_unreserved() && !token.contains(TokenType::REG_ADDR) {
-        return cx.fail(num, format!("reserved word '{src}' not legal here"));
+        return cx.fail_labelled(
+            num,
+            format!("reserved word '{src}' not legal here"),
+            format!("`{src}` is reserved — an opcode or dot command"),
+            None,
+        );
     }
 
     // Get our value from an expression.
     let text = src.strip_prefix('#').unwrap_or(src);
-    let Ok(val) = expr::expression(
-        text,
-        cx.pass,
-        cx.location,
-        cx.diags,
-        cx.lookup,
-        cx.endianness,
-    ) else {
-        return cx.fail(num, "error in expression".to_owned());
+    let val = match expr::expression(text, cx.pass, cx.lookup, cx.endianness) {
+        Ok(val) => val,
+        Err(ExprError::Failed { reason, help }) => {
+            return cx.fail_labelled(num, "error in expression", reason, help.as_deref());
+        }
     };
     // `EXP    : '%s' = %d`, pass 2 with -z only.
     tracing::debug!(expression = src, value = val, "immediate expression");
@@ -368,7 +369,7 @@ pub fn get_im_value(src: &str, num: u32, min: u32, max: u32, cx: &mut ArgCx) -> 
         return cx.fail_labelled(
             num,
             format!("immediate value out of range ({min}-{max})"),
-            "this immediate does not fit the field",
+            format!("this value evaluates to {val}"),
             None,
         );
     }
@@ -461,15 +462,11 @@ pub fn get_r0offset(src: &str, num: u32, cx: &mut ArgCx) -> Option<PruArg> {
 /// Parses the quick-branch offset — an
 /// expression minus `code_offset`, −512..511, **checked in pass 2 only**.
 pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> Option<PruArg> {
-    let Ok(val) = expr::expression(
-        src,
-        cx.pass,
-        cx.location,
-        cx.diags,
-        cx.lookup,
-        cx.endianness,
-    ) else {
-        return cx.fail(num, "error in expression".to_owned());
+    let val = match expr::expression(src, cx.pass, cx.lookup, cx.endianness) {
+        Ok(val) => val,
+        Err(ExprError::Failed { reason, help }) => {
+            return cx.fail_labelled(num, "error in expression", reason, help.as_deref());
+        }
     };
     tracing::debug!(expression = src, value = val, "jump offset expression");
     let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
@@ -492,15 +489,11 @@ pub fn get_jmp_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> 
 /// Parses the `LOOP`/`ILOOP` back-edge — an
 /// expression minus `code_offset`, 2..255, pass 2 only.
 pub fn get_loop_offset(src: &str, num: u32, code_offset: u32, cx: &mut ArgCx) -> Option<PruArg> {
-    let Ok(val) = expr::expression(
-        src,
-        cx.pass,
-        cx.location,
-        cx.diags,
-        cx.lookup,
-        cx.endianness,
-    ) else {
-        return cx.fail(num, "error in expression".to_owned());
+    let val = match expr::expression(src, cx.pass, cx.lookup, cx.endianness) {
+        Ok(val) => val,
+        Err(ExprError::Failed { reason, help }) => {
+            return cx.fail_labelled(num, "error in expression", reason, help.as_deref());
+        }
     };
     tracing::debug!(expression = src, value = val, "jump offset expression");
     let jmpoff = (val as i32).wrapping_sub(code_offset as i32); // u32→i32 wraps like the C's (int)val
@@ -1443,9 +1436,10 @@ mod operand_tests {
             ),
             None
         );
-        // Two diagnostics: the expression's own and
-        // the caller's wrapper.
-        assert_eq!(diags.items()[1].message, "Operand 1 error in expression");
+        // One diagnostic: the wrapper; the expression's reason rides as the
+        // under-span label.
+        assert_eq!(diags.items()[0].message, "Operand 1 error in expression");
+        assert_eq!(diags.items()[0].label.as_deref(), Some("Not found: 'nope'"));
     }
 
     #[test]

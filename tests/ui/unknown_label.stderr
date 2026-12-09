@@ -1,13 +1,9 @@
-error: Not found: 'nosuch'
-  --> unknown_label.p:3:1
-   |
- 3 | .codeword nosuch
-   | ^^^^^^^^^^^^^^^^ error
-
 error: Error in processing .codeword value
   --> unknown_label.p:3:11
    |
  3 | .codeword nosuch
-   |           ^^^^^^ this operand is not a valid expression
+   |           ^^^^^^ Not found: 'nosuch'
+   |
+   | = help: labels are case-sensitive; define it before or after this line
 
 Error: Offset changed between pass 1 and pass 2

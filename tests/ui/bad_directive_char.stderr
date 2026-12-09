@@ -1,6 +1,6 @@
 error: Expected {a-z} after #
-  --> bad_directive_char.p:1:1
+  --> bad_directive_char.p:1:2
    |
  1 | # 1
-   | ^^^ error
+   |  ^ this character cannot follow `#`
 

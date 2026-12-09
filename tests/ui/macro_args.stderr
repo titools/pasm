@@ -2,5 +2,5 @@ error: Expected no more than 1 arguments on 'm'
   --> macro_args.p:7:1
    |
  7 | m r2, r3
-   | ^^^^^^^^ error
+   | ^^^^^^^^ this invocation passes 2
 

@@ -311,10 +311,8 @@ impl Assembler {
             pass: u8,
             location: &Location,
             message: impl Into<String>,
-            label: &str,
         ) {
             diags.report(pass, Level::Error, Some(location.clone()), message);
-            diags.annotate_last_label(label);
         }
         let pass = self.pass;
         let flags = self.name_flags(name);
@@ -324,7 +322,6 @@ impl Assembler {
                 pass,
                 location,
                 format!("Illegal use of reserved word '{name}'"),
-                &format!("`{name}` is reserved — an opcode or dot command"),
             );
             return false;
         }
@@ -334,7 +331,6 @@ impl Assembler {
                 pass,
                 location,
                 format!("'{name}' is already a label"),
-                "this name is taken by an existing label",
             );
             return false;
         }
@@ -344,7 +340,6 @@ impl Assembler {
                 pass,
                 location,
                 format!("'{name}' is already an equate"),
-                "this name is taken by an existing equate",
             );
             return false;
         }
@@ -354,7 +349,6 @@ impl Assembler {
                 pass,
                 location,
                 format!("'{name}' is already a structure or scope"),
-                "this name is taken by an existing structure or scope",
             );
             return false;
         }
@@ -364,7 +358,6 @@ impl Assembler {
                 pass,
                 location,
                 format!("'{name}' is already a macro"),
-                "this name is taken by an existing macro",
             );
             return false;
         }
@@ -378,6 +371,8 @@ impl Assembler {
         if name.len() >= LABEL_STORE_LEN {
             self.diags
                 .report(pass, Level::Error, Some(location.clone()), "Label too long");
+            self.diags
+                .annotate_last_label("labels are limited to 63 characters");
             return false;
         }
         if !self.check_name_report(name, location) {
@@ -628,6 +623,9 @@ impl Assembler {
                 };
                 self.diags
                     .report(pass, Level::Fatal, Some(location.clone()), message);
+                self.diags.annotate_last_help(
+                    "quoted forms resolve against the including file's directory first, then the `-I` paths",
+                );
                 return IncludeOutcome::Failed;
             }
         };
@@ -640,6 +638,8 @@ impl Assembler {
                 Some(location.clone()),
                 format!("Can't open source file '{}'", resolved.open_path),
             );
+            self.diags
+                .annotate_last_label("the resolved file does not exist on disk");
             return IncludeOutcome::Failed;
         };
         // The file registry: reuse a matching, unused slot so `FileIndex`
@@ -886,14 +886,14 @@ impl Assembler {
             }
             // Token-granular spans: an `Operand N` failure underlines term N,
             // everything else underlines the command word (`lexer-rework`).
+            // The number is the message's second word — `Operand 3 …` or
+            // `Operand 3, …`.
             if let Some(last) = self.diags.items().last() {
                 let operand = last
                     .message
                     .split_whitespace()
-                    .next()
-                    .and_then(|word| word.strip_prefix("Operand"))
-                    .and_then(|rest| rest.trim().split([',', ' ']).next())
-                    .and_then(|num| num.parse::<usize>().ok());
+                    .nth(1)
+                    .and_then(|word| word.trim_end_matches(',').parse::<usize>().ok());
                 let span = operand
                     .and_then(|n| sl.term_span.get(n).copied())
                     .filter(|span| span.1 > span.0)
@@ -1237,6 +1237,11 @@ impl Assembler {
                         Some(eof_location),
                         "Missing .endm on macro".to_owned(),
                     );
+                    self.diags.annotate_last_label(
+                        "the file ends before the macro body is closed".to_owned(),
+                    );
+                    self.diags
+                        .annotate_last_help("close the macro body with `.endm`");
                     return false;
                 }
             }

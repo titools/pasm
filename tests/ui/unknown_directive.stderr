@@ -1,6 +1,8 @@
 error: Unknown # directive
-  --> unknown_directive.p:1:1
+  --> unknown_directive.p:1:2
    |
  1 | #foo bar
-   | ^^^^^^^^ error
+   |  ^^^ `#foo` is not one of the `#` commands
+   |
+   | = help: the `#` commands are `#define`, `#undef`, `#ifdef`, `#ifndef`, `#else`, `#endif`, `#error`, `#warn`, `#note`
 

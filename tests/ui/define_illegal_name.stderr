@@ -2,7 +2,7 @@ error: Illegal label
   --> define_illegal_name.p:2:1
    |
  2 | #define 1A 2
-   | ^^^^^^^^^^^^ error
+   | ^^^^^^^^^^^^ `1` cannot start a name — names begin with a letter or `_`
    |
    | = help: the name must start with a letter or `_`
 

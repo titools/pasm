@@ -13,7 +13,7 @@
 
 #![forbid(unsafe_code)]
 use crate::diag::{Diagnostics, Level, Location};
-use crate::expr::{self, Endianness, LabelLookup};
+use crate::expr::{self, Endianness, ExprError, LabelLookup};
 use crate::include::{self, IncludeSpec};
 use crate::isa::{self, DotCmd, Field};
 use crate::structs::Structs;
@@ -255,7 +255,7 @@ pub fn dot_command(
             env,
             diags,
             0,
-            Some("this word is not a dot command".into()),
+            Some(format!("`{command}` is not a dot command")),
             None,
         );
         if let Some(guess) = isa::suggest_dot_command(&command) {
@@ -436,28 +436,13 @@ pub fn dot_command(
                 );
                 return DotResult::Failed;
             }
-            let Ok(val) = expr::expression(
-                &term(terms, 1),
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            ) else {
-                fail(
-                    diags,
-                    pass,
-                    loc,
-                    "Error in processing .origin value".to_owned(),
-                );
-                annotate(
-                    env,
-                    diags,
-                    1,
-                    Some("this operand is not a valid expression".into()),
-                    None,
-                );
-                return DotResult::Failed;
+            let val = match expr::expression(&term(terms, 1), pass, env.lookup, env.endianness) {
+                Ok(val) => val,
+                Err(ExprError::Failed { reason, help }) => {
+                    fail(diags, pass, loc, "Error in processing .origin value");
+                    annotate(env, diags, 1, Some(reason), help.as_deref());
+                    return DotResult::Failed;
+                }
             };
             if env.core == 0 {
                 fail(
@@ -519,28 +504,13 @@ pub fn dot_command(
                 );
                 return DotResult::Failed;
             }
-            let Ok(val) = expr::expression(
-                &term(terms, 1),
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            ) else {
-                fail(
-                    diags,
-                    pass,
-                    loc,
-                    "Error in processing .entrypoint value".to_owned(),
-                );
-                annotate(
-                    env,
-                    diags,
-                    1,
-                    Some("this operand is not a valid expression".into()),
-                    None,
-                );
-                return DotResult::Failed;
+            let val = match expr::expression(&term(terms, 1), pass, env.lookup, env.endianness) {
+                Ok(val) => val,
+                Err(ExprError::Failed { reason, help }) => {
+                    fail(diags, pass, loc, "Error in processing .entrypoint value");
+                    annotate(env, diags, 1, Some(reason), help.as_deref());
+                    return DotResult::Failed;
+                }
             };
             if env.core == 0 {
                 fail(
@@ -914,28 +884,18 @@ pub fn dot_command(
             }
             let mut words = Vec::with_capacity(term_cnt - 1);
             for (offset, operand) in terms[1..].iter().enumerate() {
-                let Ok(val) = expr::expression(
+                let val = match expr::expression(
                     &String::from_utf8_lossy(operand),
                     pass,
-                    loc,
-                    diags,
                     env.lookup,
                     env.endianness,
-                ) else {
-                    fail(
-                        diags,
-                        pass,
-                        loc,
-                        "Error in processing .word value".to_owned(),
-                    );
-                    annotate(
-                        env,
-                        diags,
-                        offset + 1,
-                        Some("this operand is not a valid expression".into()),
-                        None,
-                    );
-                    return DotResult::Failed;
+                ) {
+                    Ok(val) => val,
+                    Err(ExprError::Failed { reason, help }) => {
+                        fail(diags, pass, loc, "Error in processing .word value");
+                        annotate(env, diags, offset + 1, Some(reason), help.as_deref());
+                        return DotResult::Failed;
+                    }
                 };
                 words.push(val);
             }
@@ -1086,22 +1046,11 @@ pub fn dot_command(
                 // equates; everything else already substituted.
                 let combined =
                     |name: &str| (env.lookup)(name).or_else(|_| (env.equate_lookup)(name));
-                match expr::expression(rhs, pass, loc, diags, &combined, env.endianness) {
+                match expr::expression(rhs, pass, &combined, env.endianness) {
                     Ok(val) => val.to_string(),
-                    Err(_) => {
-                        fail(
-                            diags,
-                            pass,
-                            loc,
-                            "Error in processing .eval value".to_owned(),
-                        );
-                        annotate(
-                            env,
-                            diags,
-                            1,
-                            Some("this expression does not evaluate".into()),
-                            None,
-                        );
+                    Err(ExprError::Failed { reason, help }) => {
+                        fail(diags, pass, loc, "Error in processing .eval value");
+                        annotate(env, diags, 1, Some(reason), help.as_deref());
                         return DotResult::Failed;
                     }
                 }
@@ -1125,28 +1074,13 @@ pub fn dot_command(
                 );
                 return DotResult::Failed;
             }
-            let Ok(val) = expr::expression(
-                &term(terms, 1),
-                pass,
-                loc,
-                diags,
-                env.lookup,
-                env.endianness,
-            ) else {
-                fail(
-                    diags,
-                    pass,
-                    loc,
-                    "Error in processing .codeword value".to_owned(),
-                );
-                annotate(
-                    env,
-                    diags,
-                    1,
-                    Some("this operand is not a valid expression".into()),
-                    None,
-                );
-                return DotResult::Failed;
+            let val = match expr::expression(&term(terms, 1), pass, env.lookup, env.endianness) {
+                Ok(val) => val,
+                Err(ExprError::Failed { reason, help }) => {
+                    fail(diags, pass, loc, "Error in processing .codeword value");
+                    annotate(env, diags, 1, Some(reason), help.as_deref());
+                    return DotResult::Failed;
+                }
             };
             DotResult::Request(DotRequest::CodeWord { value: val })
         }
@@ -1758,10 +1692,13 @@ mod tests {
             &mut diags,
         );
         assert_eq!(result, DotResult::Failed);
+        // One diagnostic: the wrapper, with the expression's reason as the
+        // under-span label.
         assert_eq!(
-            diags.items()[1].message,
+            diags.items()[0].message,
             "Error in processing .origin value"
         );
+        assert_eq!(diags.items()[0].label.as_deref(), Some("Not found: 'abc'"));
     }
 }
 
@@ -1932,14 +1869,9 @@ mod clpru_tests {
 
     #[test]
     fn eval_reports_a_bad_expression() {
+        // One diagnostic: the reason rides as the under-span label.
         let (_, messages) = cmd(&[".eval", "x = 1/0"], None, 2);
-        assert_eq!(
-            messages,
-            vec![
-                "Divide by zero".to_owned(),
-                "Error in processing .eval value".to_owned()
-            ]
-        );
+        assert_eq!(messages, vec!["Error in processing .eval value".to_owned()]);
     }
 
     #[test]
@@ -1964,13 +1896,7 @@ mod clpru_tests {
     #[test]
     fn word_reports_a_bad_expression() {
         let (_, messages) = cmd(&[".word", "1/0"], None, 2);
-        assert_eq!(
-            messages,
-            vec![
-                "Divide by zero".to_owned(),
-                "Error in processing .word value".to_owned()
-            ]
-        );
+        assert_eq!(messages, vec!["Error in processing .word value".to_owned()]);
     }
 }
 

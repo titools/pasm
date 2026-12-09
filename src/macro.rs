@@ -315,14 +315,8 @@ impl Macros {
                 }
                 return BodyOutcome::Continue;
             } else if command == b".macro" {
-                report_error_labelled(
-                    diags,
-                    pass,
-                    location,
-                    "Macro definitions may not be nested".to_owned(),
-                    "this `.macro` opens while another macro body is open",
-                    Some("close the outer macro with `.endm` first"),
-                );
+                report_error(diags, pass, location, "Macro definitions may not be nested");
+                diags.annotate_last_help("close the outer macro with `.endm` first");
                 return BodyOutcome::Continue;
             } else if command == b".endm" {
                 self.list[index].in_use = false;
@@ -543,13 +537,11 @@ impl Macros {
         // Recursion: a nested invocation keeps the outer record's `InUse`
         // set.
         if self.list[index].in_use {
-            report_error_labelled(
+            report_error(
                 diags,
                 pass,
                 location,
                 format!("Illegal recursive use of macro '{name}'"),
-                "this macro is already expanding — recursion is not supported",
-                None,
             );
             return Err(MacroError);
         }
@@ -558,7 +550,7 @@ impl Macros {
         // clpru rule the TI `icss_*.inc` macros rely on. Only an excess is
         // rejected (the invocation count check).
         if self.list[index].arguments < term_cnt.saturating_sub(1) {
-            report_error(
+            report_error_labelled(
                 diags,
                 pass,
                 location,
@@ -566,6 +558,8 @@ impl Macros {
                     "Expected no more than {} arguments on '{name}'",
                     self.list[index].arguments
                 ),
+                &format!("this invocation passes {}", term_cnt.saturating_sub(1)),
+                None,
             );
             return Err(MacroError);
         }

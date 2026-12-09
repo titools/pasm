@@ -21,7 +21,6 @@
 //! reference's location-less inner reports — do not thread the location through.
 
 #![forbid(unsafe_code)]
-use crate::diag::{Diagnostics, Level, Location};
 
 /// 32 values, 31 operators.
 pub const MAXTERM: usize = 32;
@@ -74,32 +73,37 @@ impl Op {
     }
 }
 
-/// Why an expression failed. `Reported` diagnostics are already recorded;
-/// `Silent` matches the message-less −1 failures (the caller adds its
-/// own wrapper diagnostic).
+/// Why an expression failed. The string is the reason — the caller renders
+/// it as the under-span label of its own diagnostic (or as the message when
+/// it has no wrapper context), so one failure produces exactly one report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ExprError {
-    /// `Max term count exceeded`
-    MaxTermCount,
-    /// A silent failure (unbalanced values/ops, bad number, bad operator,
-    /// unterminated parenthesis, unary on a failed value).
-    Silent,
+    /// The reason ("Divide by zero", "Not found: 'nosuch'", "malformed
+    /// expression", "Max term count exceeded") and an optional follow-up
+    /// suggestion.
+    Failed {
+        /// The reason the expression failed.
+        reason: String,
+        /// An optional `= help:` suggestion.
+        help: Option<String>,
+    },
 }
 
 /// The evaluator's shared context, threaded through the scan.
 struct ExprCx<'a> {
     /// The current pass.
     pass: u8,
-    /// The diagnostic location, `None` inside parentheses.
-    location: Option<&'a Location>,
-    /// The run's diagnostics.
-    diags: &'a mut Diagnostics,
     /// The label lookup.
     lookup: &'a LabelLookup<'a>,
     /// The core byte order.
     endianness: Endianness,
     /// The operator set.
     dialect: Dialect,
+    /// The failure reason of the innermost failure: set by the failure
+    /// sites, read by the driver when the scan aborts.
+    reason: Option<String>,
+    /// An optional suggestion accompanying the reason.
+    help: Option<String>,
 }
 
 /// A label lookup for the expression: `Ok(value)` for a known label, `Err` for
@@ -122,31 +126,21 @@ const SHIFT_MASK: u32 = 31;
 /// The PRU register file holds `R0`–`R31`.
 const REGISTER_COUNT: u32 = 32;
 
-/// Evaluates `text` (one term, `#` already stripped) into `result`.
+/// Evaluates `text` (one term, `#` already stripped).
 ///
-/// `pass` is 1 or 2; `location` is attached to diagnostics — except inside
-/// parentheses, where the report carries no location.
+/// `pass` is 1 or 2. The evaluator reports nothing: pass 1 reads unknown
+/// labels and zero-divides as 0, and every pass-2 failure comes back as
+/// [`ExprError::Failed`] for the caller to render.
 ///
 /// # Errors
-/// `ExprError::MaxTermCount` (`Max term count exceeded`) or
-/// `ExprError::Silent` for the message-less failures.
+/// [`ExprError::Failed`] carries the reason and an optional suggestion.
 pub fn expression(
     text: &str,
     pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
 ) -> Result<u32, ExprError> {
-    expression_at(
-        text,
-        pass,
-        Some(location),
-        diags,
-        lookup,
-        endianness,
-        Dialect::Pasm,
-    )
+    expression_at(text, pass, lookup, endianness, Dialect::Pasm)
 }
 
 /// Evaluates one `.if`/`.elseif` term (`clpru-conditional`): the pasm
@@ -158,20 +152,10 @@ pub fn expression(
 pub fn expression_clpru(
     text: &str,
     pass: u8,
-    location: &Location,
-    diags: &mut Diagnostics,
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
 ) -> Result<u32, ExprError> {
-    expression_at(
-        text,
-        pass,
-        Some(location),
-        diags,
-        lookup,
-        endianness,
-        Dialect::Clpru,
-    )
+    expression_at(text, pass, lookup, endianness, Dialect::Clpru)
 }
 
 /// Which operator set the scanner accepts: the pasm ten, or the
@@ -182,14 +166,11 @@ enum Dialect {
     Clpru,
 }
 
-/// The evaluator with the location as an `Option`: `None` is the
-/// `Expression(0, …)` call that evaluates a parenthesised sub-expression, so
-/// every diagnostic it raises is unlocated.
+/// The evaluator. The failure reason rides in the `cx` side-channel; the
+/// scan abort sites read it and wrap it in [`ExprError::Failed`].
 fn expression_at(
     text: &str,
     pass: u8,
-    location: Option<&Location>,
-    diags: &mut Diagnostics,
     lookup: &LabelLookup<'_>,
     endianness: Endianness,
     dialect: Dialect,
@@ -210,17 +191,17 @@ fn expression_at(
     // return code).
     let mut cx = ExprCx {
         pass,
-        location,
-        diags,
         lookup,
         endianness,
         dialect,
+        reason: None,
+        help: None,
     };
     while validx < MAXTERM {
         let rc = exp_get_value(bytes, &mut idx, &mut values[validx], &mut cx);
         last_rc = rc;
         if rc < 0 {
-            return Err(ExprError::Silent);
+            return Err(failed(&mut cx));
         }
         if rc == 0 {
             break;
@@ -229,7 +210,7 @@ fn expression_at(
         let rc = exp_get_operation(bytes, &mut idx, &mut ops[opidx], dialect);
         last_rc = rc;
         if rc < 0 {
-            return Err(ExprError::Silent);
+            return Err(failed(&mut cx));
         }
         if rc == 0 {
             break;
@@ -239,18 +220,15 @@ fn expression_at(
 
     // 2. The loop exited with a pending operator: a 33rd value would be needed.
     if last_rc != 0 {
-        diags.report(
-            pass,
-            Level::Error,
-            location.cloned(),
-            "Max term count exceeded".to_owned(),
-        );
-        return Err(ExprError::MaxTermCount);
+        return Err(ExprError::Failed {
+            reason: "Max term count exceeded".to_owned(),
+            help: None,
+        });
     }
 
-    // 4. Balance check: no diagnostic.
+    // 4. Balance check: the scan stopped early (or a `Not found` ended it).
     if opidx >= validx || validx == 0 {
-        return Err(ExprError::Silent);
+        return Err(failed(&mut cx));
     }
 
     // 5–7. Reduction: left-most highest-precedence operator, gaps closed.
@@ -263,7 +241,7 @@ fn expression_at(
         }
         let left = values[maxprec];
         let right = values[maxprec + 1];
-        let applied = apply(ops[maxprec], left, right, pass, location, diags)?;
+        let applied = apply(ops[maxprec], left, right, &mut cx)?;
         values[maxprec] = applied;
         values.copy_within(maxprec + 2.., maxprec + 1);
         ops.copy_within(maxprec + 1.., maxprec);
@@ -272,39 +250,36 @@ fn expression_at(
     }
 
     if validx != 1 {
-        diags.report(
-            pass,
-            Level::Error,
-            location.cloned(),
-            "Exp internal error".to_owned(),
-        );
-        return Err(ExprError::Silent);
+        return Err(ExprError::Failed {
+            reason: "Exp internal error".to_owned(),
+            help: None,
+        });
     }
 
     Ok(values[0])
 }
 
-/// Applies one operator. Division and modulo by zero are pass-2 errors with
-/// no location inside parentheses; pass 1 yields 0 silently.
-fn apply(
-    op: Op,
-    left: u32,
-    right: u32,
-    pass: u8,
-    location: Option<&Location>,
-    diags: &mut Diagnostics,
-) -> Result<u32, ExprError> {
-    fn report_zero(
-        diags: &mut Diagnostics,
-        pass: u8,
-        location: Option<&Location>,
-        what: &str,
-    ) -> Result<u32, ExprError> {
-        // Inside parentheses the report carries
-        // no location.
-        if pass == 2 {
-            diags.report(pass, Level::Error, location.cloned(), what.to_owned());
-            Err(ExprError::Silent)
+/// The failure of the scan: the innermost reason, or the generic one when
+/// the failure site left none.
+fn failed(cx: &mut ExprCx) -> ExprError {
+    ExprError::Failed {
+        reason: cx
+            .reason
+            .take()
+            .unwrap_or_else(|| "malformed expression".to_owned()),
+        help: cx.help.take(),
+    }
+}
+
+/// Applies one operator. Division and modulo by zero are pass-2 failures
+/// (the reason rides on `cx`); pass 1 yields 0 silently.
+fn apply(op: Op, left: u32, right: u32, cx: &mut ExprCx) -> Result<u32, ExprError> {
+    fn zero(cx: &mut ExprCx, what: &str) -> Result<u32, ExprError> {
+        if cx.pass == 2 {
+            Err(ExprError::Failed {
+                reason: what.to_owned(),
+                help: None,
+            })
         } else {
             Ok(0)
         }
@@ -313,13 +288,13 @@ fn apply(
         Op::Multiply => left.wrapping_mul(right),
         Op::Divide => {
             if right == 0 {
-                return report_zero(diags, pass, location, "Divide by zero");
+                return zero(cx, "Divide by zero");
             }
             left / right
         }
         Op::Mod => {
             if right == 0 {
-                return report_zero(diags, pass, location, "Mod by zero");
+                return zero(cx, "Mod by zero");
             }
             left % right
         }
@@ -376,8 +351,9 @@ fn exp_get_value(src: &[u8], idx: &mut usize, value: &mut u32, cx: &mut ExprCx) 
                 return 1;
             }
         }
-        // Label cx.lookup: cx.pass 1 unknown → 0 silently; cx.pass 2 → `Not found`,
-        // which ends the expression (return 0, not −1).
+        // Label cx.lookup: cx.pass 1 unknown → 0 silently and the scan
+        // continues; cx.pass 2 → `Not found`, which ends the expression
+        // (return 0, not −1) with the reason on `cx`.
         match (cx.lookup)(&lblstr) {
             Ok(v) => {
                 *value = v;
@@ -388,11 +364,9 @@ fn exp_get_value(src: &[u8], idx: &mut usize, value: &mut u32, cx: &mut ExprCx) 
                 1
             }
             Err(()) => {
-                cx.diags.report(
-                    cx.pass,
-                    Level::Error,
-                    cx.location.cloned(),
-                    format!("Not found: '{lblstr}'"),
+                cx.reason = Some(format!("Not found: '{lblstr}'"));
+                cx.help = Some(
+                    "labels are case-sensitive; define it before or after this line".to_owned(),
                 );
                 0
             }
@@ -440,25 +414,23 @@ fn exp_get_value(src: &[u8], idx: &mut usize, value: &mut u32, cx: &mut ExprCx) 
             return -1;
         };
         // The reference overwrites the `)` with NUL and evaluates the inside
-        // recursively with `ps == NULL` — inner diagnostics carry no cx.location.
+        // recursively — the reason set by the inner scan propagates up.
         let inner = String::from_utf8_lossy(&src[*idx + 1..close]).into_owned();
-        match expression_at(
-            &inner,
-            cx.pass,
-            None,
-            cx.diags,
-            cx.lookup,
-            cx.endianness,
-            cx.dialect,
-        ) {
+        match expression_at(&inner, cx.pass, cx.lookup, cx.endianness, cx.dialect) {
             Ok(v) => {
                 *value = v;
                 *idx = close + 1;
                 1
             }
-            // The inner diagnostics are already recorded; the reference
-            // propagates a plain -1 and leaves `*pIdx` meaningless.
-            Err(_) => -1,
+            // The inner failure's reason rides up: the outer abort reads it
+            // from `cx` unless an inner site already set one.
+            Err(ExprError::Failed { reason, help }) => {
+                if cx.reason.is_none() {
+                    cx.reason = Some(reason);
+                    cx.help = help;
+                }
+                -1
+            }
         }
     } else if c.is_ascii_digit() {
         // Number: the first digit is `c` itself; `0` followed by `x`/`b`
@@ -737,60 +709,36 @@ mod tests {
 
     fn eval(src: &str, pass: u8) -> Result<u32, ExprError> {
         let table = table(&[]);
-        let mut diags = Diagnostics::new();
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
-        expression(
-            src,
-            pass,
-            &location,
-            &mut diags,
-            &table.lookup,
-            Endianness::Little,
-        )
+        expression(src, pass, &table.lookup, Endianness::Little)
     }
 
     fn eval_clpru(src: &str) -> Result<u32, ExprError> {
         let table = table(&[]);
-        let mut diags = Diagnostics::new();
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
-        expression_clpru(
-            src,
-            2,
-            &location,
-            &mut diags,
-            &table.lookup,
-            Endianness::Little,
-        )
+        expression_clpru(src, 2, &table.lookup, Endianness::Little)
     }
 
     type EvalWith = (Result<u32, ExprError>, Vec<String>);
 
-    fn eval_with(src: &str, pass: u8, names: &[(&str, u32)]) -> EvalWith {
-        let table = table(names);
-        let mut diags = Diagnostics::new();
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
-        let r = expression(
-            src,
-            pass,
-            &location,
-            &mut diags,
-            &table.lookup,
-            Endianness::Little,
-        );
-        (r, table.unknown.borrow().clone())
+    /// The generic malformed-expression failure.
+    fn failed_expr() -> ExprError {
+        ExprError::Failed {
+            reason: "malformed expression".to_owned(),
+            help: None,
+        }
     }
 
-    fn messages(pp: &Diagnostics) -> Vec<String> {
-        pp.items().iter().map(|d| d.message.clone()).collect()
+    /// The max-term-count failure.
+    fn max_terms() -> ExprError {
+        ExprError::Failed {
+            reason: "Max term count exceeded".to_owned(),
+            help: None,
+        }
+    }
+
+    fn eval_with(src: &str, pass: u8, names: &[(&str, u32)]) -> EvalWith {
+        let table = table(names);
+        let r = expression(src, pass, &table.lookup, Endianness::Little);
+        (r, table.unknown.borrow().clone())
     }
 
     #[test]
@@ -828,10 +776,10 @@ mod tests {
         assert_eq!(eval("0x", 2), Ok(0));
         assert_eq!(eval("0b", 2), Ok(0));
         // `0X` — upper-case prefix is an error (silent).
-        assert_eq!(eval("0X1f", 2), Err(ExprError::Silent));
-        assert_eq!(eval("0B11", 2), Err(ExprError::Silent));
+        assert_eq!(eval("0X1f", 2), Err(failed_expr()));
+        assert_eq!(eval("0B11", 2), Err(failed_expr()));
         // `08` — 8 is not an octal digit.
-        assert_eq!(eval("08", 2), Err(ExprError::Silent));
+        assert_eq!(eval("08", 2), Err(failed_expr()));
     }
 
     #[test]
@@ -873,8 +821,8 @@ mod tests {
 
     #[test]
     fn the_pasm_dialect_still_rejects_comparisons() {
-        assert_eq!(eval("3 > 0", 2), Err(ExprError::Silent));
-        assert_eq!(eval("1 = 1", 2), Err(ExprError::Silent));
+        assert_eq!(eval("3 > 0", 2), Err(failed_expr()));
+        assert_eq!(eval("1 = 1", 2), Err(failed_expr()));
         // `<<`/`>>` still work there.
         assert_eq!(eval("1 << 4", 2), Ok(16));
     }
@@ -885,23 +833,14 @@ mod tests {
         assert_eq!(eval("1/0", 1), Ok(0));
         let (r, _) = eval_with("1/0", 1, &[]);
         assert_eq!(r, Ok(0));
-        // Pass 2: error with the exact message.
-        let mut pp = Diagnostics::new();
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
-        let table = table(&[]);
-        let r = expression(
-            "1/0",
-            2,
-            &location,
-            &mut pp,
-            &table.lookup,
-            Endianness::Little,
+        // Pass 2: the reason rides in the failure.
+        assert_eq!(
+            eval("1/0", 2),
+            Err(ExprError::Failed {
+                reason: "Divide by zero".to_owned(),
+                help: None,
+            })
         );
-        assert_eq!(r, Err(ExprError::Silent));
-        assert_eq!(messages(&pp), ["Divide by zero"]);
     }
 
     #[test]
@@ -909,52 +848,40 @@ mod tests {
         // Pass 1: 0 silently, scan continues.
         let (r, _) = eval_with("nosuch", 1, &[]);
         assert_eq!(r, Ok(0));
-        // Pass 2: one `Not found`, then the expression ends (returns -1).
+        // Pass 2: the `Not found` reason, then the expression ends.
         let (r, unknown) = eval_with("nosuch", 2, &[]);
-        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(
+            r,
+            Err(ExprError::Failed {
+                reason: "Not found: 'nosuch'".to_owned(),
+                help: Some(
+                    "labels are case-sensitive; define it before or after this line".to_owned()
+                ),
+            })
+        );
         assert_eq!(unknown, ["nosuch".to_owned()]);
     }
 
     #[test]
     fn not_found_beats_the_division() {
         // Values resolve first: the unknown label wins over 1/0 on pass 2.
-        let mut pp = Diagnostics::new();
-        let table = table(&[]);
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
-        let r = expression(
-            "1/0 + nosuch",
-            2,
-            &location,
-            &mut pp,
-            &table.lookup,
-            Endianness::Little,
+        let (r, unknown) = eval_with("1/0 + nosuch", 2, &[]);
+        assert_eq!(
+            r,
+            Err(ExprError::Failed {
+                reason: "Not found: 'nosuch'".to_owned(),
+                help: Some(
+                    "labels are case-sensitive; define it before or after this line".to_owned()
+                ),
+            })
         );
-        assert_eq!(r, Err(ExprError::Silent));
-        assert_eq!(messages(&pp), ["Not found: 'nosuch'"]);
+        assert_eq!(unknown, ["nosuch".to_owned()]);
     }
 
     #[test]
     fn max_term_count_at_33_values() {
         let src = "1+".repeat(33);
-        let mut pp = Diagnostics::new();
-        let table = table(&[]);
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
-        let r = expression(
-            &src,
-            2,
-            &location,
-            &mut pp,
-            &table.lookup,
-            Endianness::Little,
-        );
-        assert_eq!(r, Err(ExprError::MaxTermCount));
-        assert_eq!(messages(&pp), ["Max term count exceeded"]);
+        assert_eq!(eval(&src, 2), Err(max_terms()));
         // 32 values are fine.
         let src32 = format!("{}1", "1+".repeat(31));
         assert_eq!(eval(&src32, 2), Ok(32));
@@ -962,33 +889,22 @@ mod tests {
 
     #[test]
     fn unbalanced_silent_failures() {
-        assert_eq!(eval("1+", 2), Err(ExprError::Silent));
-        assert_eq!(eval("()", 2), Err(ExprError::Silent));
-        assert_eq!(eval("(1+2", 2), Err(ExprError::Silent));
-        assert_eq!(eval("5 */ 3", 2), Err(ExprError::Silent));
-        assert_eq!(eval("1 < 2", 2), Err(ExprError::Silent));
+        assert_eq!(eval("1+", 2), Err(failed_expr()));
+        assert_eq!(eval("()", 2), Err(failed_expr()));
+        assert_eq!(eval("(1+2", 2), Err(failed_expr()));
+        assert_eq!(eval("5 */ 3", 2), Err(failed_expr()));
+        assert_eq!(eval("1 < 2", 2), Err(failed_expr()));
     }
 
     #[test]
-    fn parentheses_report_without_location() {
-        let mut pp = Diagnostics::new();
-        let table = table(&[]);
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
-        let r = expression(
-            "(1/0) + 1",
-            2,
-            &location,
-            &mut pp,
-            &table.lookup,
-            Endianness::Little,
+    fn parentheses_carry_the_inner_reason() {
+        assert_eq!(
+            eval("(1/0) + 1", 2),
+            Err(ExprError::Failed {
+                reason: "Divide by zero".to_owned(),
+                help: None,
+            })
         );
-        assert_eq!(r, Err(ExprError::Silent));
-        let msgs = messages(&pp);
-        assert_eq!(msgs[0], "Divide by zero");
-        assert_eq!(pp.items()[0].location, None);
     }
 
     #[test]
@@ -1024,20 +940,24 @@ mod tests {
             "&w1",
             "&r5.b2.w1",
         ] {
-            // Rejected as a register address → label lookup → not found on
-            // pass 2 → silent end.
-            assert_eq!(eval(src, 2), Err(ExprError::Silent), "{src}");
+            // Rejected as a register address → label lookup → `Not found:
+            // '&…'` on pass 2.
+            assert!(
+                matches!(
+                    eval(src, 2),
+                    Err(ExprError::Failed {
+                        reason: _,
+                        help: Some(_)
+                    })
+                ),
+                "{src}"
+            );
         }
     }
 
     #[test]
     fn register_offsets_big_endian() {
-        let mut pp = Diagnostics::new();
         let table = table(&[]);
-        let location = Location {
-            file: "t.p".to_owned(),
-            line: 1,
-        };
         let cases = [
             ("&r5.w1", 21u32),
             ("&r5.w2", 20),
@@ -1046,15 +966,24 @@ mod tests {
             ("&r0.b3", 0),
         ];
         for (src, expected) in cases {
-            let r = expression(src, 2, &location, &mut pp, &table.lookup, Endianness::Big);
+            let r = expression(src, 2, &table.lookup, Endianness::Big);
             assert_eq!(r, Ok(expected), "{src}");
         }
     }
 
     #[test]
     fn registers_are_not_values() {
+        // `r5` is a label-shaped word: the lookup rejects it on pass 2.
         let (r, unknown) = eval_with("r5", 2, &[]);
-        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(
+            r,
+            Err(ExprError::Failed {
+                reason: "Not found: 'r5'".to_owned(),
+                help: Some(
+                    "labels are case-sensitive; define it before or after this line".to_owned()
+                ),
+            })
+        );
         assert_eq!(unknown, ["r5".to_owned()]);
     }
 
@@ -1063,7 +992,7 @@ mod tests {
         // `1abc`: `a` is a hex digit at decimal base 10 — the reference's number
         // loop reports a silent failure (the C code, not the note's guess).
         let (r, unknown) = eval_with("1abc", 2, &[]);
-        assert_eq!(r, Err(ExprError::Silent));
+        assert_eq!(r, Err(failed_expr()));
         assert_eq!(unknown, Vec::<String>::new());
     }
 }

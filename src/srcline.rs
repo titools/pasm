@@ -109,9 +109,9 @@ pub fn parse_source_line(
                 "Syntax error in Cmd/Opcode".to_owned(),
             );
             diags.annotate_last_span((src_idx as u32, (src_idx + 1) as u32));
-            diags.annotate_last_label("this character cannot start a statement".to_owned());
+            diags.annotate_last_label("this character cannot start a statement");
             diags.annotate_last_help(
-                "statements start with a mnemonic, a dot command, or a `label:`".to_owned(),
+                "statements start with a mnemonic, a dot command, or a `label:`",
             );
             return None;
         }
@@ -142,8 +142,7 @@ pub fn parse_source_line(
                     "Two labels found on the same line".to_owned(),
                     pa.term_span[0],
                 );
-                diags.annotate_last_label("a line can carry only one label".to_owned());
-                diags.annotate_last_help("define the second label on its own line".to_owned());
+                diags.annotate_last_help("define the second label on its own line");
                 return None;
             }
             pa.flags |= SRC_FLG_LABEL;
@@ -170,7 +169,7 @@ pub fn parse_source_line(
                 "Syntax error in Cmd/Opcode".to_owned(),
             );
             diags.annotate_last_span(((src_idx - 1) as u32, src_idx as u32));
-            diags.annotate_last_label("this character cannot follow the command word".to_owned());
+            diags.annotate_last_label("this character cannot follow the command word");
             return None;
         }
 

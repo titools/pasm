@@ -341,6 +341,14 @@ impl Preprocessor {
                 Some(location.clone()),
                 ".else without .if",
             );
+            if !self.cc.is_empty() {
+                diags.annotate_last_label(
+                    "this `.else` cannot pair with a `#if`/`#ifdef` — the two conditional families are separate",
+                );
+                diags.annotate_last_help("close the `#if` with `#endif` first");
+            } else {
+                diags.annotate_last_label("this `.else` does not belong to any `.if`");
+            }
         }
     }
 
@@ -353,6 +361,16 @@ impl Preprocessor {
                 Some(location.clone()),
                 ".endif without .if",
             );
+            // The mirror mix-up: an open `#if`/`#ifdef`, closed with `.endif`.
+            if !self.cc.is_empty() {
+                diags.annotate_last_label(
+                    "this `.endif` cannot close a `#if`/`#ifdef` — the two conditional families are separate",
+                );
+                diags.annotate_last_help("close it with `#endif`");
+            } else {
+                diags.annotate_last_label("this `.endif` does not close any conditional");
+                diags.annotate_last_help("remove it, or open a conditional with `.if` above it");
+            }
         }
     }
 
@@ -382,25 +400,16 @@ impl Preprocessor {
         endianness: Endianness,
     ) -> u32 {
         let prepared = preprocess_clpru_expr(expr, self);
-        let mut eval_diags = Diagnostics::new();
-        let value = expr::expression_clpru(
-            &prepared,
-            pass,
-            location,
-            &mut eval_diags,
-            lookup,
-            endianness,
-        )
-        .unwrap_or(0);
-        for item in eval_diags.items() {
-            diags.report(
-                pass,
-                item.level,
-                item.location.clone(),
-                item.message.clone(),
-            );
+        match expr::expression_clpru(&prepared, pass, lookup, endianness) {
+            Ok(value) => value,
+            Err(expr::ExprError::Failed { reason, help }) => {
+                diags.report(pass, Level::Error, Some(location.clone()), reason);
+                if let Some(help) = help {
+                    diags.annotate_last_help(help);
+                }
+                0
+            }
         }
-        value
     }
 
     /// The conditional depth the file was opened at; compared at EOF for
@@ -458,9 +467,9 @@ impl Preprocessor {
             diags: &mut Diagnostics,
             pass: u8,
             location: &Location,
-            message: String,
-            label: String,
-            help: Option<String>,
+            message: impl Into<String>,
+            label: impl Into<String>,
+            help: Option<&str>,
         ) -> bool {
             diags.report(pass, Level::Error, Some(location.clone()), message);
             diags.annotate_last_label(label);
@@ -469,38 +478,50 @@ impl Preprocessor {
             }
             false
         }
-        let taken = |what: &str, extra: Option<String>| {
+        // The article differs between the message and the label: "already a
+        // label" but "an existing label".
+        fn taken<'a>(
+            name: &'a str,
+            what: &str,
+            noun: &str,
+            extra: Option<&'a str>,
+        ) -> (String, String, Option<&'a str>) {
             (
                 format!("'{name}' is already {what}"),
-                format!("this name is taken by an existing {what}"),
+                format!("this name is taken by an existing {noun}"),
                 extra,
             )
-        };
+        }
         if (checks.reserved)(name) {
-            let (message, label, help) = (
+            return in_use(
+                diags,
+                pass,
+                location,
                 format!("Illegal use of reserved word '{name}'"),
                 format!("`{name}` is reserved — an opcode or dot command"),
                 None,
             );
-            return in_use(diags, pass, location, message, label, help);
         }
         if (checks.is_label)(name) {
-            let (message, label, help) = taken("a label", None);
+            let (message, label, help) = taken(name, "a label", "label", None);
             return in_use(diags, pass, location, message, label, help);
         }
         if self.find(name).is_some() {
             let (message, label, help) = taken(
+                name,
                 "an equate",
-                Some("pick a different name, or `#undef` the equate first".to_owned()),
+                "equate",
+                Some("pick a different name, or `#undef` the equate first"),
             );
             return in_use(diags, pass, location, message, label, help);
         }
         if (checks.is_struct_or_scope)(name) {
-            let (message, label, help) = taken("a structure or scope", None);
+            let (message, label, help) =
+                taken(name, "a structure or scope", "structure or scope", None);
             return in_use(diags, pass, location, message, label, help);
         }
         if (checks.is_macro)(name) {
-            let (message, label, help) = taken("a macro", None);
+            let (message, label, help) = taken(name, "a macro", "macro", None);
             return in_use(diags, pass, location, message, label, help);
         }
         true
@@ -550,28 +571,49 @@ impl Preprocessor {
         checks: &NameChecks,
     ) {
         for name in names {
-            let message = if (checks.reserved)(name) {
-                Some(format!("Illegal use of reserved word '{name}'"))
+            if (checks.reserved)(name) {
+                diags.report(
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    format!("Illegal use of reserved word '{name}'"),
+                );
             } else if (checks.is_label)(name) {
-                Some(format!("'{name}' is already a label"))
+                diags.report(
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    format!("'{name}' is already a label"),
+                );
             } else if self.find(name).is_some() {
-                Some(format!("'{name}' is already an equate"))
+                diags.report(
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    format!("'{name}' is already an equate"),
+                );
+                diags.annotate_last_label("it was defined earlier in this pass");
             } else if (checks.is_struct_or_scope)(name) {
-                Some(format!("'{name}' is already a structure or scope"))
+                diags.report(
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    format!("'{name}' is already a structure or scope"),
+                );
             } else if (checks.is_macro)(name) {
-                Some(format!("'{name}' is already a macro"))
+                diags.report(
+                    pass,
+                    Level::Error,
+                    Some(location.clone()),
+                    format!("'{name}' is already a macro"),
+                );
             } else {
-                None
-            };
-            if let Some(message) = message {
-                diags.report(pass, Level::Error, Some(location.clone()), message);
-                continue;
+                self.equates.push(Equate {
+                    name: name.clone(),
+                    value: String::new(),
+                    busy: false,
+                });
             }
-            self.equates.push(Equate {
-                name: name.clone(),
-                value: String::new(),
-                busy: false,
-            });
         }
     }
 
@@ -608,14 +650,16 @@ impl Preprocessor {
         }
         let mut idx = 0usize;
         // The name: first char must be a letter or `_`.
+        let cannot_start = "cannot start a name — names begin with a letter or `_`";
         let Some(&first) = args.get(idx) else {
             err(diags, pass, location, "Illegal label");
-            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
+            diags.annotate_last_help("the name must start with a letter or `_`");
             return false;
         };
         if !label_char(first, true) {
             err(diags, pass, location, "Illegal label");
-            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
+            diags.annotate_last_label(format!("`{}` {cannot_start}", first as char));
+            diags.annotate_last_help("the name must start with a letter or `_`");
             return false;
         }
         idx += 1;
@@ -627,7 +671,7 @@ impl Preprocessor {
             }
             if !label_char(c, false) {
                 err(diags, pass, location, "Illegal #define");
-                diags.annotate_last_help("names continue with letters, digits or `_`".to_owned());
+                diags.annotate_last_help("names continue with letters, digits or `_`");
                 return false;
             }
             idx += 1;
@@ -679,14 +723,16 @@ impl Preprocessor {
             );
         }
         let mut idx = 0usize;
+        let cannot_start = "cannot start a name — names begin with a letter or `_`";
         let Some(&first) = args.get(idx) else {
             err(diags, pass, location, "Illegal label");
-            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
+            diags.annotate_last_help("the name must start with a letter or `_`");
             return Err(());
         };
         if !label_char(first, true) {
             err(diags, pass, location, "Illegal label");
-            diags.annotate_last_help("the name must start with a letter or `_`".to_owned());
+            diags.annotate_last_label(format!("`{}` {cannot_start}", first as char));
+            diags.annotate_last_help("the name must start with a letter or `_`");
             return Err(());
         }
         idx += 1;
@@ -701,14 +747,12 @@ impl Preprocessor {
                         location,
                         "Unexpected additional characters on line",
                     );
-                    diags.annotate_last_help("this directive takes only the name".to_owned());
+                    diags.annotate_last_help("this directive takes only the name");
                     return Err(());
                 }
                 Some(&c) if !label_char(c, false) => {
                     err(diags, pass, location, "Illegal name");
-                    diags.annotate_last_help(
-                        "names continue with letters, digits or `_`".to_owned(),
-                    );
+                    diags.annotate_last_help("names continue with letters, digits or `_`");
                     return Err(());
                 }
                 Some(&c) => {
@@ -807,6 +851,12 @@ impl Preprocessor {
                 Some(location.clone()),
                 "Multiple #else or use without corresponding #if",
             );
+            if !self.clpru.is_empty() {
+                diags.annotate_last_label(
+                    "this `#else` cannot pair with a clpru `.if` — the two conditional families are separate",
+                );
+                diags.annotate_last_help("close the `.if` with `.endif` first");
+            }
             return;
         };
         if level.else_seen {
@@ -846,6 +896,19 @@ impl Preprocessor {
                 Some(location.clone()),
                 "#endif without corresponding #if",
             );
+            // The realistic mix-up: an open clpru `.if`, closed with `#endif`.
+            // The two families keep independent stacks.
+            if !self.clpru.is_empty() {
+                diags.annotate_last_label(
+                    "this `#endif` cannot close a clpru `.if` — the two conditional families are separate",
+                );
+                diags.annotate_last_help("close it with `.endif`");
+            } else {
+                diags.annotate_last_label("this `#endif` does not close any conditional");
+                diags.annotate_last_help(
+                    "remove this `#endif`, or open a conditional with `#if` above it",
+                );
+            }
         }
     }
 
@@ -882,6 +945,8 @@ impl Preprocessor {
         let mut idx = 1usize;
         if !line.get(1).is_some_and(|&c| label_char(c, true)) {
             err(diags, pass, location, "Expected {a-z} after #");
+            diags.annotate_last_span((1, 2));
+            diags.annotate_last_label("this character cannot follow `#`");
             return Directive::Handled;
         }
         while let Some(&c) = line.get(idx) {
@@ -890,6 +955,10 @@ impl Preprocessor {
             }
             if idx >= TOKEN_MAX_LEN - 1 {
                 err(diags, pass, location, "Unknown # directive");
+                diags.annotate_last_span((1, idx as u32));
+                diags.annotate_last_help(
+                    "the `#` commands are `#define`, `#undef`, `#ifdef`, `#ifndef`, `#else`, `#endif`, `#error`, `#warn`, `#note`",
+                );
                 return Directive::Handled;
             }
             idx += 1;
@@ -976,6 +1045,11 @@ impl Preprocessor {
             }
             _ => {
                 err(diags, pass, location, "Unknown # directive");
+                diags.annotate_last_span((1, idx as u32));
+                diags.annotate_last_label(format!("`#{word}` is not one of the `#` commands"));
+                diags.annotate_last_help(
+                    "the `#` commands are `#define`, `#undef`, `#ifdef`, `#ifndef`, `#else`, `#endif`, `#error`, `#warn`, `#note`",
+                );
                 Directive::Handled
             }
         }
@@ -1638,12 +1712,9 @@ mod tests {
         let lookup = &|_: &str| Ok(0u32);
         let value = |pp: &mut Preprocessor, expr: &str| {
             let expanded = expand(pp, expr).expect("expands");
-            let mut d = Diagnostics::new();
             expr::expression_clpru(
                 &preprocess_clpru_expr(&expanded, pp),
                 1,
-                &loc(),
-                &mut d,
                 lookup,
                 Endianness::Little,
             )

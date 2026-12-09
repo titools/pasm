@@ -1182,13 +1182,11 @@ fn code_mvi(
         || (!itype.is_multiple_of(4)
             && (inst[1].value != 1 || inst[1].field.bits() > Field::B3.bits()))
     {
-        fail_labelled(
+        fail(
             cx.diags,
             cx.pass,
             cx.location,
-            "RegFile pointers must be R1.b0 through R1.b3".to_owned(),
-            "this indirect pointer must be one of the four `r1` bytes",
-            Some("the register-file pointer is `r1.b0`…`r1.b3`"),
+            "RegFile pointers must be R1.b0 through R1.b3",
         );
         return false;
     }
