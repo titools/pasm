@@ -1,0 +1,6 @@
+error[E107]: Structure 'nope' not defined
+  --> struct_assign_undefined.p:1:1
+   |
+ 1 | .assign nope, r0, r1, q
+   | ^^^^^^^^^^^^^^^^^^^^^^^ an assignment to an undefined structure
+

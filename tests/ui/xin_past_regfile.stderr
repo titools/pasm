@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> xin_past_regfile.p:1:1
+   |
+ 1 | xin 5, r30, 40
+   | ^^^^^^^^^^^^^^ the default code origin is used
+

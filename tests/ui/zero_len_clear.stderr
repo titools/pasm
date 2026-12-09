@@ -1,0 +1,12 @@
+error[E032]: Zero length clear
+  --> zero_len_clear.p:1:1
+   |
+ 1 | zero 0, 0
+   | ^^^^ the transfer length must be at least 1 byte
+
+warning[default_origin]: Using default code origin of 8
+  --> zero_len_clear.p:1:1
+   |
+ 1 | zero 0, 0
+   | ^^^^^^^^^ the default code origin is used
+

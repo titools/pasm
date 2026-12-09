@@ -1,0 +1,12 @@
+error[E034]: Clear length exceeds register file length
+  --> zero_past_regfile.p:1:1
+   |
+ 1 | zero 100, 40
+   | ^^^^ this transfer runs past the end of the register file
+
+warning[default_origin]: Using default code origin of 8
+  --> zero_past_regfile.p:1:1
+   |
+ 1 | zero 100, 40
+   | ^^^^^^^^^^^^ the default code origin is used
+

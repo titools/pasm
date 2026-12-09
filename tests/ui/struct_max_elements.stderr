@@ -1,0 +1,12 @@
+error[E111]: Max element count (64) exceeded
+   --> struct_max_elements.p:66:1
+    |
+ 66 | .u16 f64
+    | ^^^^^^^^ a structure with more than 64 elements
+
+error[E111]: Max element count (64) exceeded
+   --> struct_max_elements.p:67:1
+    |
+ 67 | .u16 f65
+    | ^^^^^^^^ a structure with more than 64 elements
+

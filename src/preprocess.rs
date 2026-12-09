@@ -321,7 +321,7 @@ impl Preprocessor {
             level.taken |= level.active;
         } else {
             diags.report(
-                DiagCode::E078,
+                DiagCode::E073,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -338,7 +338,7 @@ impl Preprocessor {
             level.taken = true;
         } else {
             diags.report(
-                DiagCode::E078,
+                DiagCode::E073,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -359,7 +359,7 @@ impl Preprocessor {
     pub fn clpru_endif(&mut self, location: &Location, pass: u8, diags: &mut Diagnostics) {
         if self.clpru.pop().is_none() {
             diags.report(
-                DiagCode::E078,
+                DiagCode::E073,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -408,12 +408,13 @@ impl Preprocessor {
             Ok(value) => value,
             Err(ExprError::Failed { reason, help }) => {
                 diags.report(
-                    DiagCode::E022,
+                    DiagCode::E052,
                     pass,
                     Level::Error,
                     Some(location.clone()),
-                    reason,
+                    "Error in processing .eval value",
                 );
+                diags.annotate_last_label(reason);
                 if let Some(help) = help {
                     diags.annotate_last_help(help);
                 }
@@ -482,7 +483,7 @@ impl Preprocessor {
             help: Option<&str>,
         ) -> bool {
             diags.report(
-                DiagCode::E146,
+                DiagCode::E140,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -552,7 +553,7 @@ impl Preprocessor {
         };
         if name.len() >= TOKEN_MAX_LEN {
             diags.report(
-                DiagCode::E084,
+                DiagCode::E079,
                 0,
                 Level::Error,
                 Some(location),
@@ -562,7 +563,7 @@ impl Preprocessor {
         }
         if value.len() >= EQUATE_DATA_LEN {
             diags.report(
-                DiagCode::E085,
+                DiagCode::E080,
                 0,
                 Level::Error,
                 Some(location),
@@ -591,7 +592,7 @@ impl Preprocessor {
         for name in names {
             if (checks.reserved)(name) {
                 diags.report(
-                    DiagCode::E023,
+                    DiagCode::E018,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -599,7 +600,7 @@ impl Preprocessor {
                 );
             } else if (checks.is_label)(name) {
                 diags.report(
-                    DiagCode::E086,
+                    DiagCode::E081,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -607,7 +608,7 @@ impl Preprocessor {
                 );
             } else if self.find(name).is_some() {
                 diags.report(
-                    DiagCode::E087,
+                    DiagCode::E082,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -616,7 +617,7 @@ impl Preprocessor {
                 diags.annotate_last_label("it was defined earlier in this pass");
             } else if (checks.is_struct_or_scope)(name) {
                 diags.report(
-                    DiagCode::E088,
+                    DiagCode::E083,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -624,7 +625,7 @@ impl Preprocessor {
                 );
             } else if (checks.is_macro)(name) {
                 diags.report(
-                    DiagCode::E089,
+                    DiagCode::E084,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -652,14 +653,14 @@ impl Preprocessor {
         checks: &NameChecks,
         redefinable: bool,
     ) -> bool {
-        fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
-            diags.report(
-                DiagCode::E079,
-                pass,
-                Level::Error,
-                Some(location.clone()),
-                message,
-            );
+        fn err(
+            code: DiagCode,
+            diags: &mut Diagnostics,
+            pass: u8,
+            location: &Location,
+            message: &str,
+        ) {
+            diags.report(code, pass, Level::Error, Some(location.clone()), message);
         }
         // `.asg`/`.eval` may reassign an existing symbol: overwrite in place
         // instead of the `#define` duplicate error.
@@ -676,12 +677,12 @@ impl Preprocessor {
         // The name: first char must be a letter or `_`.
         let cannot_start = "cannot start a name — names begin with a letter or `_`";
         let Some(&first) = args.get(idx) else {
-            err(diags, pass, location, "Illegal label");
+            err(DiagCode::E074, diags, pass, location, "Illegal label");
             diags.annotate_last_help("the name must start with a letter or `_`");
             return false;
         };
         if !label_char(first, true) {
-            err(diags, pass, location, "Illegal label");
+            err(DiagCode::E074, diags, pass, location, "Illegal label");
             diags.annotate_last_label(format!("`{}` {cannot_start}", first as char));
             diags.annotate_last_help("the name must start with a letter or `_`");
             return false;
@@ -694,13 +695,13 @@ impl Preprocessor {
                 break;
             }
             if !label_char(c, false) {
-                err(diags, pass, location, "Illegal #define");
+                err(DiagCode::E076, diags, pass, location, "Illegal #define");
                 diags.annotate_last_help("names continue with letters, digits or `_`");
                 return false;
             }
             idx += 1;
             if idx >= TOKEN_MAX_LEN - 1 {
-                err(diags, pass, location, "Label too long");
+                err(DiagCode::E078, diags, pass, location, "Label too long");
                 return false;
             }
         }
@@ -738,24 +739,24 @@ impl Preprocessor {
         pass: u8,
         diags: &mut Diagnostics,
     ) -> Result<String, ()> {
-        fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
-            diags.report(
-                DiagCode::E079,
-                pass,
-                Level::Error,
-                Some(location.clone()),
-                message,
-            );
+        fn err(
+            code: DiagCode,
+            diags: &mut Diagnostics,
+            pass: u8,
+            location: &Location,
+            message: &str,
+        ) {
+            diags.report(code, pass, Level::Error, Some(location.clone()), message);
         }
         let mut idx = 0usize;
         let cannot_start = "cannot start a name — names begin with a letter or `_`";
         let Some(&first) = args.get(idx) else {
-            err(diags, pass, location, "Illegal label");
+            err(DiagCode::E074, diags, pass, location, "Illegal label");
             diags.annotate_last_help("the name must start with a letter or `_`");
             return Err(());
         };
         if !label_char(first, true) {
-            err(diags, pass, location, "Illegal label");
+            err(DiagCode::E074, diags, pass, location, "Illegal label");
             diags.annotate_last_label(format!("`{}` {cannot_start}", first as char));
             diags.annotate_last_help("the name must start with a letter or `_`");
             return Err(());
@@ -767,6 +768,7 @@ impl Preprocessor {
                 None => break,
                 Some(&c) if c == b' ' || c == 0x09 => {
                     err(
+                        DiagCode::E077,
                         diags,
                         pass,
                         location,
@@ -776,7 +778,7 @@ impl Preprocessor {
                     return Err(());
                 }
                 Some(&c) if !label_char(c, false) => {
-                    err(diags, pass, location, "Illegal name");
+                    err(DiagCode::E075, diags, pass, location, "Illegal name");
                     diags.annotate_last_help("names continue with letters, digits or `_`");
                     return Err(());
                 }
@@ -784,7 +786,7 @@ impl Preprocessor {
                     name.push(c);
                     idx += 1;
                     if name.len() >= TOKEN_MAX_LEN {
-                        err(diags, pass, location, "Label too long");
+                        err(DiagCode::E078, diags, pass, location, "Label too long");
                         return Err(());
                     }
                 }
@@ -827,7 +829,7 @@ impl Preprocessor {
     ) {
         if self.cc.len() >= CONDITIONAL_MAX {
             diags.report(
-                DiagCode::E078,
+                DiagCode::E073,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -862,7 +864,7 @@ impl Preprocessor {
     ) {
         if !args.is_empty() {
             diags.report(
-                DiagCode::E082,
+                DiagCode::E077,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -874,7 +876,7 @@ impl Preprocessor {
         // outer check runs on the flags before this level.
         let Some(&level) = self.cc.last() else {
             diags.report(
-                DiagCode::E076,
+                DiagCode::E071,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -890,7 +892,7 @@ impl Preprocessor {
         };
         if level.else_seen {
             diags.report(
-                DiagCode::E076,
+                DiagCode::E071,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -912,7 +914,7 @@ impl Preprocessor {
     pub fn endif(&mut self, args: &[u8], location: &Location, pass: u8, diags: &mut Diagnostics) {
         if !args.is_empty() {
             diags.report(
-                DiagCode::E082,
+                DiagCode::E077,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -922,7 +924,7 @@ impl Preprocessor {
         }
         if self.cc.pop().is_none() {
             diags.report(
-                DiagCode::E077,
+                DiagCode::E072,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -963,21 +965,27 @@ impl Preprocessor {
         diags: &mut Diagnostics,
         checks: &NameChecks,
     ) -> Directive {
-        fn err(diags: &mut Diagnostics, pass: u8, location: &Location, message: &str) {
-            diags.report(
-                DiagCode::E079,
-                pass,
-                Level::Error,
-                Some(location.clone()),
-                message,
-            );
+        fn err(
+            code: DiagCode,
+            diags: &mut Diagnostics,
+            pass: u8,
+            location: &Location,
+            message: &str,
+        ) {
+            diags.report(code, pass, Level::Error, Some(location.clone()), message);
         }
 
         // The command word: the next char must be a letter, the word runs to
         // the first space/tab (or end), at most 127 characters.
         let mut idx = 1usize;
         if !line.get(1).is_some_and(|&c| label_char(c, true)) {
-            err(diags, pass, location, "Expected {a-z} after #");
+            err(
+                DiagCode::E069,
+                diags,
+                pass,
+                location,
+                "Expected {a-z} after #",
+            );
             diags.annotate_last_span((1, 2));
             diags.annotate_last_label("this character cannot follow `#`");
             return Directive::Handled;
@@ -987,7 +995,7 @@ impl Preprocessor {
                 break;
             }
             if idx >= TOKEN_MAX_LEN - 1 {
-                err(diags, pass, location, "Unknown # directive");
+                err(DiagCode::E070, diags, pass, location, "Unknown # directive");
                 diags.annotate_last_span((1, idx as u32));
                 diags.annotate_last_help(
                     "the `#` commands are `#define`, `#undef`, `#ifdef`, `#ifndef`, `#else`, `#endif`, `#error`, `#warn`, `#note`",
@@ -1037,7 +1045,7 @@ impl Preprocessor {
             }
             "error" => {
                 diags.report(
-                    DiagCode::E147,
+                    DiagCode::E141,
                     pass,
                     Level::Error,
                     Some(location.clone()),
@@ -1047,7 +1055,7 @@ impl Preprocessor {
             }
             "warn" => {
                 diags.report(
-                    DiagCode::E147,
+                    DiagCode::E141,
                     pass,
                     Level::Warning,
                     Some(location.clone()),
@@ -1057,7 +1065,7 @@ impl Preprocessor {
             }
             "note" => {
                 diags.report(
-                    DiagCode::E147,
+                    DiagCode::E141,
                     pass,
                     Level::Info,
                     Some(location.clone()),
@@ -1080,7 +1088,7 @@ impl Preprocessor {
                 Directive::Handled
             }
             _ => {
-                err(diags, pass, location, "Unknown # directive");
+                err(DiagCode::E070, diags, pass, location, "Unknown # directive");
                 diags.annotate_last_span((1, idx as u32));
                 diags.annotate_last_label(format!("`#{word}` is not one of the `#` commands"));
                 diags.annotate_last_help(

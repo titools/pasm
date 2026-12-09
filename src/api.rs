@@ -434,22 +434,25 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     let resolved = match include::resolve_source(&input_name, &plain, &IncludeDirs::new()) {
         Ok(resolved) => resolved,
         Err(error) => {
-            let message = match error {
-                ResolveError::NotFound(name) => {
-                    format!("Could not find '{name}' in include paths")
-                }
-                ResolveError::IncludePathTooLong(name) => {
-                    format!("Absolute pathname too long in [include-dirs]/{name}'")
-                }
+            let (code, message) = match error {
+                ResolveError::NotFound(name) => (
+                    DiagCode::E126,
+                    format!("Could not find '{name}' in include paths"),
+                ),
+                ResolveError::IncludePathTooLong(name) => (
+                    DiagCode::E127,
+                    format!("Absolute pathname too long in [include-dirs]/'{name}'"),
+                ),
                 ResolveError::DirnameTooLong(name) => {
-                    format!("Dirname too long in '{name}'")
+                    (DiagCode::E128, format!("Dirname too long in '{name}'"))
                 }
-                ResolveError::BasenameTooLong(name) => {
-                    format!("base filename too long in '{name}'")
-                }
+                ResolveError::BasenameTooLong(name) => (
+                    DiagCode::E129,
+                    format!("base filename too long in '{name}'"),
+                ),
             };
             let mut diagnostics = Diagnostics::new();
-            diagnostics.report(DiagCode::E143, 0, Level::Fatal, None, message);
+            diagnostics.report(code, 0, Level::Fatal, None, message);
             return Err(AssembleError::Diagnostics {
                 diagnostics,
                 pass: 0,
@@ -462,7 +465,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
     if File::open(&resolved.open_path).is_err() {
         let mut diagnostics = Diagnostics::new();
         diagnostics.report(
-            DiagCode::E131,
+            DiagCode::E125,
             0,
             Level::Fatal,
             None,
@@ -491,7 +494,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
         let Ok(file) = File::create(&lst_path) else {
             let mut diagnostics = Diagnostics::new();
             diagnostics.report(
-                DiagCode::E143,
+                DiagCode::E137,
                 0,
                 Level::Error,
                 None,
@@ -562,7 +565,7 @@ fn assemble(options: &ResolvedOptions) -> Result<Assembly, AssembleError> {
         if outcome.error.is_some() {
             io_failed = true;
             diagnostics.report(
-                DiagCode::E143,
+                DiagCode::E137,
                 0,
                 Level::Error,
                 None,

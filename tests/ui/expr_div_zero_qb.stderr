@@ -1,0 +1,12 @@
+warning[default_origin]: Using default code origin of 8
+  --> expr_div_zero_qb.p:1:1
+   |
+ 1 | qbbs 1/0, r30.t1
+   | ^^^^^^^^^^^^^^^^ the default code origin is used
+
+error[E017]: Operand 1 error in expression
+  --> expr_div_zero_qb.p:1:6
+   |
+ 1 | qbbs 1/0, r30.t1
+   |      ^^^ Divide by zero
+

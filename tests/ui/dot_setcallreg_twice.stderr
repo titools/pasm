@@ -1,0 +1,6 @@
+error[E059]: .setcallreg redefinition
+  --> dot_setcallreg_twice.p:2:1
+   |
+ 2 | .setcallreg r31.w0
+   | ^^^^^^^^^^^ the return register was already set earlier in the program
+

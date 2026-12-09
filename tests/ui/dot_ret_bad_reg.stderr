@@ -1,0 +1,6 @@
+error[E041]: Expected no operands
+  --> dot_ret_bad_reg.p:1:1
+   |
+ 1 | .ret r30.b0
+   | ^^^^ `.ret` takes no operands
+

@@ -1,0 +1,12 @@
+error[E022]: 3 operand mode not supported on this core
+  --> three_op_gate.p:1:1
+   |
+ 1 | mvib r1, r2, r3
+   | ^^^^ a three-operand form gated by core version
+
+warning[default_origin]: Using default code origin of 8
+  --> three_op_gate.p:1:1
+   |
+ 1 | mvib r1, r2, r3
+   | ^^^^^^^^^^^^^^^ the default code origin is used
+

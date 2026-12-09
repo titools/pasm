@@ -2,6 +2,10 @@
 //! `tests/ui/`, with the exact expected stderr checked in next to it as
 //! `<case>.stderr`. A message that outlives its checked-in expectation is a
 //! failing test; `BLESS=1 cargo test --test ui` re-records deliberately.
+//!
+//! An empty `.stderr` is a pin too: it holds the success (and the
+//! zero-word-program) cases to a silent stderr — any stray warning or
+//! error on a clean input fails the test.
 
 #![forbid(unsafe_code)]
 use std::env;

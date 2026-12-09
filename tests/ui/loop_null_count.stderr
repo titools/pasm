@@ -1,0 +1,6 @@
+error[E030]: Null loop count
+  --> loop_null_count.p:2:1
+   |
+ 2 | loop 9, 0
+   | ^^^^ the LOOP back-edge count must be at least 1
+

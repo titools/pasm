@@ -1,0 +1,18 @@
+error[E041]: Expected no operands
+  --> macro_expansion_error.p:4:1
+   |
+ 4 | m 1
+   | ^^^ this instruction takes no operands
+
+warning[default_origin]: Using default code origin of 8
+  --> macro_expansion_error.p:4:1
+   |
+ 4 | m 1
+   | ^^^ the default code origin is used
+
+error[E139]: (While expanding line 2 in macro 'm': ``nop zz'')
+  --> macro_expansion_error.p:4:1
+   |
+ 4 | m 1
+   | ^^^ an error inside a macro expansion (context and definition)
+

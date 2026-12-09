@@ -1,0 +1,148 @@
+error[E073]: Conditional nesting limit exceeded
+  --> hash_nesting.p:9:1
+   |
+ 9 | #ifdef I
+   | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:10:1
+    |
+ 10 | #ifdef J
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:11:1
+    |
+ 11 | #ifdef K
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:12:1
+    |
+ 12 | #ifdef L
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:13:1
+    |
+ 13 | #ifdef M
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:14:1
+    |
+ 14 | #ifdef N
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:15:1
+    |
+ 15 | #ifdef O
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:16:1
+    |
+ 16 | #ifdef P
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:17:1
+    |
+ 17 | #ifdef Q
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E073]: Conditional nesting limit exceeded
+   --> hash_nesting.p:18:1
+    |
+ 18 | #ifdef R
+    | ^^^^^^^^ conditional nesting beyond the limit
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:27:1
+    |
+ 27 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:28:1
+    |
+ 28 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:29:1
+    |
+ 29 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:30:1
+    |
+ 30 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:31:1
+    |
+ 31 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:32:1
+    |
+ 32 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:33:1
+    |
+ 33 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:34:1
+    |
+ 34 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:35:1
+    |
+ 35 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:36:1
+    |
+ 36 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+
+error[E072]: #endif without corresponding #if
+   --> hash_nesting.p:37:1
+    |
+ 37 | #endif
+    | ^^^^^^ this `#endif` does not close any conditional
+    |
+    = help: remove this `#endif`, or open a conditional with `#if` above it
+

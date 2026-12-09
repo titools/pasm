@@ -67,13 +67,14 @@ pub struct IncludeParseError {
 }
 
 fn report_include_error(
+    code: DiagCode,
     diags: &mut Diagnostics,
     pass: u8,
     location: &Location,
     message: String,
 ) -> IncludeParseError {
     diags.report(
-        DiagCode::E141,
+        code,
         pass,
         Level::Error,
         Some(location.clone()),
@@ -105,6 +106,7 @@ pub fn parse_include_operand(
     }
     let Some(&first) = line_after.get(idx) else {
         return Err(report_include_error(
+            DiagCode::E135,
             diags,
             pass,
             location,
@@ -124,6 +126,7 @@ pub fn parse_include_operand(
         idx += 1;
     } else {
         return Err(report_include_error(
+            DiagCode::E135,
             diags,
             pass,
             location,
@@ -143,6 +146,7 @@ pub fn parse_include_operand(
             // The C loop would read the NUL terminator of `Src` and report
             // `Bad filename in #include`.
             return Err(report_include_error(
+                DiagCode::E135,
                 diags,
                 pass,
                 location,
@@ -162,6 +166,7 @@ pub fn parse_include_operand(
         }
         if c == 0 {
             return Err(report_include_error(
+                DiagCode::E135,
                 diags,
                 pass,
                 location,
@@ -170,6 +175,7 @@ pub fn parse_include_operand(
         }
         if name_bytes.len() >= SOURCE_BASE_DIR - 1 {
             return Err(report_include_error(
+                DiagCode::E135,
                 diags,
                 pass,
                 location,
@@ -183,6 +189,7 @@ pub fn parse_include_operand(
     if line_after.get(idx).is_some_and(|&c| c != 0) {
         let shown = String::from_utf8_lossy(&name_bytes).into_owned();
         return Err(report_include_error(
+            DiagCode::E133,
             diags,
             pass,
             location,
@@ -193,6 +200,7 @@ pub fn parse_include_operand(
     // Nothing copied past the prefix: a null filename.
     if name_bytes.len() == prefix_len {
         return Err(report_include_error(
+            DiagCode::E135,
             diags,
             pass,
             location,

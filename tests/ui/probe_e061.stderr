@@ -1,0 +1,6 @@
+error[E061]: Register field must be r0 to r30 and 16 bits wide
+  --> probe_e061.p:1:13
+   |
+ 1 | .setcallreg r31.w0
+   |             ^^^^^^ this register is not a valid return register
+

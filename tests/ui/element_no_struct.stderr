@@ -1,0 +1,6 @@
+error[E108]: Can not add element - missing .struct
+  --> element_no_struct.p:1:1
+   |
+ 1 | .u32 f
+   | ^^^^^^ an element added without an open `.struct`
+

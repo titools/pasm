@@ -1,0 +1,14 @@
+error[E011]: Operand 1 'zz' invalid register or register mode
+  --> op_bad_register.p:1:5
+   |
+ 1 | add zz, r2, r3
+   |     ^^ expected a register, optionally with a field
+   |
+   = help: registers are `r0`–`r31`, optionally followed by `.wN`, `.bN` or `.T`
+
+warning[default_origin]: Using default code origin of 8
+  --> op_bad_register.p:1:1
+   |
+ 1 | add zz, r2, r3
+   | ^^^^^^^^^^^^^^ the default code origin is used
+

@@ -1,0 +1,14 @@
+error[E019]: Invalid opcode
+  --> opcode_unknown.p:1:1
+   |
+ 1 | mvo r2, r3
+   | ^^^ this mnemonic is not in the instruction table
+   |
+   = help: a mnemonic with a similar name exists: `MOV`
+
+warning[default_origin]: Using default code origin of 8
+  --> opcode_unknown.p:1:1
+   |
+ 1 | mvo r2, r3
+   | ^^^^^^^^^^ the default code origin is used
+

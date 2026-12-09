@@ -1,0 +1,12 @@
+error[E044]: Expected 1 to 3 operands
+  --> need_1_3_ops.p:1:5
+   |
+ 1 | clr r1, r2, r3, r4
+   |     ^^ this instruction takes 1 to 3 operands
+
+warning[default_origin]: Using default code origin of 8
+  --> need_1_3_ops.p:1:1
+   |
+ 1 | clr r1, r2, r3, r4
+   | ^^^^^^^^^^^^^^^^^^ the default code origin is used
+

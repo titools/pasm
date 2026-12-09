@@ -1,0 +1,14 @@
+error[E028]: Two operand mode must specify .T field
+  --> two_needs_t.p:1:1
+   |
+ 1 | qbbs 2, r30
+   | ^^^^ the two-operand form tests a single bit — name it with a `.T` field
+   |
+   = help: append the bit number, e.g. `r5.t3`
+
+warning[default_origin]: Using default code origin of 8
+  --> two_needs_t.p:1:1
+   |
+ 1 | qbbs 2, r30
+   | ^^^^^^^^^^^ the default code origin is used
+

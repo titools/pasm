@@ -1,0 +1,12 @@
+error[E029]: Three operand mode may not use .T field
+  --> three_no_t.p:1:1
+   |
+ 1 | qbbs 2, r30.t1, 3
+   | ^^^^ the three-operand form compares against an immediate — no `.T` field here
+
+warning[default_origin]: Using default code origin of 8
+  --> three_no_t.p:1:1
+   |
+ 1 | qbbs 2, r30.t1, 3
+   | ^^^^^^^^^^^^^^^^^ the default code origin is used
+

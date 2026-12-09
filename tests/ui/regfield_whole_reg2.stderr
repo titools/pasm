@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> regfield_whole_reg2.p:1:1
+   |
+ 1 | xor r1.b0, r2, r3
+   | ^^^^^^^^^^^^^^^^^ the default code origin is used
+

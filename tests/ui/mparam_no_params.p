@@ -1,0 +1,3 @@
+m .macro
+.mparam
+.endm

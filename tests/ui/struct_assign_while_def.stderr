@@ -1,0 +1,6 @@
+error[E114]: Cannot assign while defining a structure
+  --> struct_assign_while_def.p:3:1
+   |
+ 3 | .assign A, r0, r1, q
+   | ^^^^^^^^^^^^^^^^^^^^ an assignment while a structure is still being defined
+

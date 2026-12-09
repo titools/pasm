@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> regfield_whole_reg1.p:1:1
+   |
+ 1 | ldi r1.b0, 5
+   | ^^^^^^^^^^^^ the default code origin is used
+

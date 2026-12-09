@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> probe_e080.p:1:1
+   |
+ 1 | nop
+   | ^^^ the default code origin is used
+

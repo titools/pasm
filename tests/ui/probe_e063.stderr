@@ -1,0 +1,14 @@
+error[E063]: .entrypoint illegal with specified core version
+  --> probe_e063.p:1:1
+   |
+ 1 | .entrypoint main
+   | ^^^^^^^^^^^ `.entrypoint` needs core version 1 or newer, `-V0` was passed
+
+error[E020]: Instruction illegal with specified core version
+  --> probe_e063.p:2:7
+   |
+ 2 | main: nop
+   |       ^^^ this instruction needs core version 3 (ICSSG)
+   |
+   = help: `-V0` was passed; select `-V3`
+

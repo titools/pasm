@@ -1,0 +1,16 @@
+error[E054]: Set requires a label: name .set value
+  --> name_already_equate.p:1:1
+   |
+ 1 | .set q 1
+   | ^^^^ the equate name comes from the line's label
+   |
+   = help: syntax: `name .set value`
+
+error[E054]: Set requires a label: name .set value
+  --> name_already_equate.p:2:1
+   |
+ 2 | .set q 2
+   | ^^^^ the equate name comes from the line's label
+   |
+   = help: syntax: `name .set value`
+

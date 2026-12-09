@@ -1,0 +1,12 @@
+error[E040]: Expected 4 operands
+  --> need_4_ops.p:1:1
+   |
+ 1 | lbbo r1, r2, 0
+   | ^^^^ four operands expected
+
+warning[default_origin]: Using default code origin of 8
+  --> need_4_ops.p:1:1
+   |
+ 1 | lbbo r1, r2, 0
+   | ^^^^^^^^^^^^^^ the default code origin is used
+

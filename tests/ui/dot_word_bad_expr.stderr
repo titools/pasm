@@ -1,0 +1,15 @@
+warning[default_origin]: Using default code origin of 8
+  --> dot_word_bad_expr.p:1:1
+   |
+ 1 | .word nosuchlbl
+   | ^^^^^^^^^^^^^^^ the default code origin is used
+
+error[E051]: Error in processing .word value
+  --> dot_word_bad_expr.p:1:7
+   |
+ 1 | .word nosuchlbl
+   |       ^^^^^^^^^ Not found: 'nosuchlbl'
+   |
+   = help: labels are case-sensitive; define it before or after this line
+
+Error: Offset changed between pass 1 and pass 2

@@ -1,0 +1,18 @@
+error[E008]: Open Quotes
+  --> str_open_quote.p:1:1
+   |
+ 1 | .byte "abc
+   | ^^^^^^^^^^ a string literal without its closing quote
+
+error[E010]: Non-terminated string
+  --> str_open_quote.p:1:1
+   |
+ 1 | .byte "abc
+   | ^^^^^^^^^^ a string literal left open at end of file
+
+error[E048]: Unrecognized dot command
+  --> str_open_quote.p:1:1
+   |
+ 1 | .byte "abc
+   | ^^^^^ `.byte` is not a dot command
+

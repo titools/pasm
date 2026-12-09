@@ -1,0 +1,8 @@
+error[E054]: Set requires a label: name .set value
+  --> name_is_reserved.p:1:1
+   |
+ 1 | .set loop 1
+   | ^^^^ the equate name comes from the line's label
+   |
+   = help: syntax: `name .set value`
+

@@ -1,0 +1,8 @@
+error[E075]: Illegal name
+  --> hash_illegal_name.p:1:1
+   |
+ 1 | #undef a-b
+   | ^^^^^^^^^^ an illegal character inside a name
+   |
+   = help: names continue with letters, digits or `_`
+

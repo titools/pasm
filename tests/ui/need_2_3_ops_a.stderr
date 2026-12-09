@@ -1,0 +1,12 @@
+error[E045]: Expected 2 to 3 operands
+  --> need_2_3_ops_a.p:1:9
+   |
+ 1 | qbbs 8, r1, r2, r3, r4
+   |         ^^ this instruction takes 2 to 3 operands
+
+warning[default_origin]: Using default code origin of 8
+  --> need_2_3_ops_a.p:1:1
+   |
+ 1 | qbbs 8, r1, r2, r3, r4
+   | ^^^^^^^^^^^^^^^^^^^^^^ the default code origin is used
+

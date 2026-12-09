@@ -1,0 +1,6 @@
+error[E133]: Expected EOL after './inc1.p'
+  --> include_eol_text.p:1:1
+   |
+ 1 | #include "inc1.p" extra
+   | ^^^^^^^^^^^^^^^^^^^^^^^ text after the `#include` file name
+

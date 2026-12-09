@@ -1,4 +1,4 @@
-error[E091]: Missing .endm on macro
+error[E086]: Missing .endm on macro
   --> macro_missing_endm.p:3:1
    |
  3 | mov r1, r2

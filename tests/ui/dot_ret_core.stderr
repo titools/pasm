@@ -1,0 +1,6 @@
+error[E041]: Expected no operands
+  --> dot_ret_core.p:1:1
+   |
+ 1 | .ret r30.w0
+   | ^^^^ `.ret` takes no operands
+

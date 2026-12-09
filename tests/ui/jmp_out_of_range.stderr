@@ -1,0 +1,9 @@
+error[E014]: Operand 1 relative jump out of range
+  --> jmp_out_of_range.p:2:6
+   |
+ 2 | qbbs fwd, r30.t1
+   |      ^^^ this branch target is more than ±512 words away
+   |
+   = help: move the label closer, or jump through a register (`jmp rN.b0`)
+
+Error: Offset changed between pass 1 and pass 2

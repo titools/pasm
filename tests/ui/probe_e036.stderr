@@ -1,0 +1,12 @@
+error[E018]: Operand 2 invalid constant table entry 'r2'
+  --> probe_e036.p:1:10
+   |
+ 1 | lbco r1, r2, 0, 200
+   |          ^^ a reserved word used where an operand is expected
+
+warning[default_origin]: Using default code origin of 8
+  --> probe_e036.p:1:1
+   |
+ 1 | lbco r1, r2, 0, 200
+   | ^^^^^^^^^^^^^^^^^^^ the default code origin is used
+

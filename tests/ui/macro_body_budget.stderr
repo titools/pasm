@@ -1,0 +1,151 @@
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:130:1
+     |
+ 130 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:131:1
+     |
+ 131 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:132:1
+     |
+ 132 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:133:1
+     |
+ 133 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:134:1
+     |
+ 134 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:135:1
+     |
+ 135 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:136:1
+     |
+ 136 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:137:1
+     |
+ 137 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:138:1
+     |
+ 138 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:139:1
+     |
+ 139 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:140:1
+     |
+ 140 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:141:1
+     |
+ 141 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:142:1
+     |
+ 142 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:143:1
+     |
+ 143 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:144:1
+     |
+ 144 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:145:1
+     |
+ 145 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:146:1
+     |
+ 146 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:147:1
+     |
+ 147 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:148:1
+     |
+ 148 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:149:1
+     |
+ 149 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:150:1
+     |
+ 150 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:151:1
+     |
+ 151 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:152:1
+     |
+ 152 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:153:1
+     |
+ 153 | nop
+     | ^^^ a macro body beyond the line budget
+
+error[E091]: Macro line count exceeded
+    --> macro_body_budget.p:154:1
+     |
+ 154 | nop
+     | ^^^ a macro body beyond the line budget
+
+Aborting...

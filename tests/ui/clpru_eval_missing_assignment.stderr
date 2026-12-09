@@ -1,4 +1,4 @@
-error[E060]: Expected 'name = expression'
+error[E055]: Expected 'name = expression'
   --> clpru_eval_missing_assignment.p:2:7
    |
  2 | .eval broken

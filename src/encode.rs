@@ -165,7 +165,7 @@ pub fn process_op(
     if op == 0 {
         let word = term(terms, 0);
         fail_labelled(
-            DiagCode::E024,
+            DiagCode::E019,
             diags,
             env.pass,
             location,
@@ -186,7 +186,7 @@ pub fn process_op(
     match op {
         OP_NOT => {
             if !(3..=4).contains(&term_cnt) {
-                fail_ops(DiagCode::E052, diags, pass, loc, "2 or 3 operands on NOT");
+                fail_ops(DiagCode::E047, diags, pass, loc, "2 or 3 operands on NOT");
                 return false;
             }
             if !parse_arithmetic(env, terms, term_cnt, &mut inst, 255, &mut cx) {
@@ -199,7 +199,7 @@ pub fn process_op(
         1..=14 | OP_LMBD | OP_NOP0..=OP_NOPF | isa::OP_NOP => {
             if op == OP_LMBD && env.core < 1 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -214,7 +214,7 @@ pub fn process_op(
             }
             if ((OP_NOP0..=OP_NOPF).contains(&op) || op == isa::OP_NOP) && env.core < 3 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -226,7 +226,7 @@ pub fn process_op(
             }
             if (OP_NOP0..=OP_NOPF).contains(&op) && env.core < 3 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -239,14 +239,14 @@ pub fn process_op(
             // The bare clpru `NOP` is a one-word no-op.
             if op == isa::OP_NOP {
                 if term_cnt != 1 {
-                    fail_ops(DiagCode::E046, diags, pass, loc, "no operands");
+                    fail_ops(DiagCode::E041, diags, pass, loc, "no operands");
                     return false;
                 }
                 code_arithmetic(env, OP_NOP0, &[PruArg::default(); 4], emit);
                 return true;
             }
             if term_cnt != 4 {
-                fail_ops(DiagCode::E044, diags, pass, loc, "3 operands");
+                fail_ops(DiagCode::E039, diags, pass, loc, "3 operands");
                 return false;
             }
             // D1: the guide gives LSL/LSR `OP(31)`; pasm 0.87 accepts
@@ -266,7 +266,7 @@ pub fn process_op(
             // CLR/SET keep their own opcode; only the operand layout is
             // "arithmetic".
             if !(2..=4).contains(&term_cnt) {
-                fail_ops(DiagCode::E049, diags, pass, loc, "1 to 3 operands");
+                fail_ops(DiagCode::E044, diags, pass, loc, "1 to 3 operands");
                 return false;
             }
             if term_cnt == 4 {
@@ -281,7 +281,7 @@ pub fn process_op(
                 };
                 if inst[0].ty != ArgType::RegisterBit {
                     fail_labelled(
-                        DiagCode::E032,
+                        DiagCode::E027,
                         diags,
                         pass,
                         loc,
@@ -339,7 +339,7 @@ pub fn process_op(
         17 => {
             // OP_LDI
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -354,7 +354,7 @@ pub fn process_op(
             // `ldi32 rX, imm` (`clpru-dialect`): one LDI when the immediate
             // fits 16 bits, otherwise the upper half first, then the low half.
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -371,7 +371,7 @@ pub fn process_op(
         }
         OP_MOV => {
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             // If the second term is not reg, treat similar to LDI.
@@ -413,7 +413,7 @@ pub fn process_op(
         OP_SCAN => {
             if env.core != 1 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -424,7 +424,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             inst[0] = match isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx) {
@@ -433,7 +433,7 @@ pub fn process_op(
             };
             if inst[0].field != Field::Full {
                 fail_labelled(
-                    DiagCode::E028,
+                    DiagCode::E023,
                     diags,
                     pass,
                     loc,
@@ -464,7 +464,7 @@ pub fn process_op(
             // OP_HALT
             if env.core < 1 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -475,7 +475,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 1 {
-                fail_ops(DiagCode::E046, diags, pass, loc, "no operands");
+                fail_ops(DiagCode::E041, diags, pass, loc, "no operands");
                 return false;
             }
             emit(0x15u32 << 25);
@@ -484,7 +484,7 @@ pub fn process_op(
         OP_SLP => {
             if env.core < 1 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -495,7 +495,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 2 {
-                fail_ops(DiagCode::E042, diags, pass, loc, "1 operand");
+                fail_ops(DiagCode::E037, diags, pass, loc, "1 operand");
                 return false;
             }
             let imm = isa::get_im_value(&term(terms, 1), 1, 0, 1, &mut cx);
@@ -521,7 +521,7 @@ pub fn process_op(
             // The Sx forms are V3-gated on top of the shared V2 gate.
             if matches!(op, OP_SXIN | OP_SXOUT | OP_SXCHG) && env.core < 3 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -533,7 +533,7 @@ pub fn process_op(
             }
             if env.core < 2 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -544,7 +544,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 4 {
-                fail_ops(DiagCode::E044, diags, pass, loc, "3 operands");
+                fail_ops(DiagCode::E039, diags, pass, loc, "3 operands");
                 return false;
             }
             let id = isa::get_im_value(&term(terms, 1), 1, 0, 253, &mut cx);
@@ -555,7 +555,7 @@ pub fn process_op(
                 let Some(arg) = arg else { return false };
                 if arg.value == 31 {
                     fail_labelled(
-                        DiagCode::E040,
+                        DiagCode::E035,
                         diags,
                         pass,
                         loc,
@@ -603,7 +603,7 @@ pub fn process_op(
             // OP_LFC — V0 only.
             if env.core != 0 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -614,7 +614,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -628,7 +628,7 @@ pub fn process_op(
             // OP_STC — V0 only.
             if env.core != 0 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -639,7 +639,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 && term_cnt != 4 {
-                fail_ops(DiagCode::E051, diags, pass, loc, "2 or 3 operands");
+                fail_ops(DiagCode::E046, diags, pass, loc, "2 or 3 operands");
                 return false;
             }
             let src = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -680,7 +680,7 @@ pub fn process_op(
         24 => {
             // OP_JAL
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             let dst = isa::get_register(&term(terms, 1), 1, false, 0, env.core, &mut cx);
@@ -700,7 +700,7 @@ pub fn process_op(
         }
         OP_RET => {
             if term_cnt != 1 {
-                fail_ops(DiagCode::E046, diags, pass, loc, "no operands");
+                fail_ops(DiagCode::E041, diags, pass, loc, "no operands");
                 return false;
             }
             inst[1] = PruArg {
@@ -715,7 +715,7 @@ pub fn process_op(
         25 | 36 => {
             // OP_JMP | OP_CALL
             if term_cnt != 2 {
-                fail_ops(DiagCode::E042, diags, pass, loc, "1 operand");
+                fail_ops(DiagCode::E037, diags, pass, loc, "1 operand");
                 return false;
             }
             if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
@@ -748,7 +748,7 @@ pub fn process_op(
             }
             if env.core < 3 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -759,7 +759,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             let off = isa::get_loop_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -774,7 +774,7 @@ pub fn process_op(
                 let Some(arg) = arg else { return false };
                 if arg.value == 0 {
                     fail_labelled(
-                        DiagCode::E035,
+                        DiagCode::E030,
                         diags,
                         pass,
                         loc,
@@ -806,7 +806,7 @@ pub fn process_op(
                 _ => 0xDu32 << 27,  // QBNE
             };
             if term_cnt != 4 {
-                fail_ops(DiagCode::E044, diags, pass, loc, "3 operands");
+                fail_ops(DiagCode::E039, diags, pass, loc, "3 operands");
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -830,7 +830,7 @@ pub fn process_op(
         32 => {
             // OP_QBA
             if term_cnt != 2 {
-                fail_ops(DiagCode::E042, diags, pass, loc, "1 operand");
+                fail_ops(DiagCode::E037, diags, pass, loc, "1 operand");
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -851,7 +851,7 @@ pub fn process_op(
                 0x19u32 << 27
             };
             if term_cnt != 3 && term_cnt != 4 {
-                fail_ops(DiagCode::E050, diags, pass, loc, "2 to 3 operands");
+                fail_ops(DiagCode::E045, diags, pass, loc, "2 to 3 operands");
                 return false;
             }
             let off = isa::get_jmp_offset(&term(terms, 1), 1, env.code_offset, &mut cx);
@@ -874,7 +874,7 @@ pub fn process_op(
                 0x19u32 << 27
             };
             if !(2..=3).contains(&term_cnt) {
-                fail_ops(DiagCode::E048, diags, pass, loc, "1 to 2 operands");
+                fail_ops(DiagCode::E043, diags, pass, loc, "1 to 2 operands");
                 return false;
             }
             // WBC/WBS force a zero offset.
@@ -896,7 +896,7 @@ pub fn process_op(
         OP_FILL => {
             if env.core < 2 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -907,7 +907,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
@@ -916,7 +916,7 @@ pub fn process_op(
             let Some(len) = len else { return false };
             if start.value + len.value > 124 {
                 fail_labelled(
-                    DiagCode::E038,
+                    DiagCode::E033,
                     diags,
                     pass,
                     loc,
@@ -928,7 +928,7 @@ pub fn process_op(
             }
             if len.value == 0 {
                 fail_labelled(
-                    DiagCode::E036,
+                    DiagCode::E031,
                     diags,
                     pass,
                     loc,
@@ -951,7 +951,7 @@ pub fn process_op(
         OP_ZERO => {
             if env.core < 1 {
                 fail_labelled(
-                    DiagCode::E025,
+                    DiagCode::E020,
                     diags,
                     pass,
                     loc,
@@ -962,7 +962,7 @@ pub fn process_op(
                 return false;
             }
             if term_cnt != 3 {
-                fail_ops(DiagCode::E043, diags, pass, loc, "2 operands");
+                fail_ops(DiagCode::E038, diags, pass, loc, "2 operands");
                 return false;
             }
             let start = isa::get_im_value(&term(terms, 1), 1, 0, 123, &mut cx);
@@ -971,7 +971,7 @@ pub fn process_op(
             let Some(len) = len else { return false };
             if start.value + len.value > 124 {
                 fail_labelled(
-                    DiagCode::E039,
+                    DiagCode::E034,
                     diags,
                     pass,
                     loc,
@@ -983,7 +983,7 @@ pub fn process_op(
             }
             if len.value == 0 {
                 fail_labelled(
-                    DiagCode::E037,
+                    DiagCode::E032,
                     diags,
                     pass,
                     loc,
@@ -1019,7 +1019,7 @@ pub fn process_op(
         _ => {
             let word = term(terms, 0);
             fail_labelled(
-                DiagCode::E024,
+                DiagCode::E019,
                 diags,
                 pass,
                 loc,
@@ -1113,7 +1113,7 @@ fn code_mvi(
     };
     if env.core < 1 {
         fail_labelled(
-            DiagCode::E025,
+            DiagCode::E020,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1125,7 +1125,7 @@ fn code_mvi(
     }
     if term_cnt == 4 {
         fail(
-            DiagCode::E027,
+            DiagCode::E022,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1135,7 +1135,7 @@ fn code_mvi(
     }
     if term_cnt != 3 {
         fail(
-            DiagCode::E043,
+            DiagCode::E038,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1188,7 +1188,7 @@ fn code_mvi(
     // CODE_MVI_PLUS.
     if env.core < 2 {
         fail(
-            DiagCode::E026,
+            DiagCode::E021,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1261,7 +1261,7 @@ fn code_mvi(
             && (inst[1].value != 1 || inst[1].field.bits() > Field::B3.bits()))
     {
         fail(
-            DiagCode::E030,
+            DiagCode::E025,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1271,7 +1271,7 @@ fn code_mvi(
     }
     if itype == 0 {
         fail_labelled(
-            DiagCode::E031,
+            DiagCode::E026,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1313,7 +1313,7 @@ fn code_burst(
     };
     if term_cnt != 5 {
         fail(
-            DiagCode::E045,
+            DiagCode::E040,
             cx.diags,
             cx.pass,
             cx.location,
@@ -1336,7 +1336,7 @@ fn code_burst(
         let Some(arg) = arg else { return false };
         if arg.field != Field::Full {
             fail(
-                DiagCode::E029,
+                DiagCode::E024,
                 cx.diags,
                 cx.pass,
                 cx.location,
@@ -1466,7 +1466,7 @@ fn bittest_tail(
         // "OPCODE …, Rtest.Tnn"
         if inst[1].ty != ArgType::RegisterBit {
             fail_labelled(
-                DiagCode::E033,
+                DiagCode::E028,
                 cx.diags,
                 cx.pass,
                 cx.location,
@@ -1488,7 +1488,7 @@ fn bittest_tail(
         // "OPCODE …, Rtest, OP(255)"
         if inst[1].ty != ArgType::Register {
             fail_labelled(
-                DiagCode::E034,
+                DiagCode::E029,
                 cx.diags,
                 cx.pass,
                 cx.location,

@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> artifact_open_fail.p:1:1
+   |
+ 1 | nop
+   | ^^^ the default code origin is used
+

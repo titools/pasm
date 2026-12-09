@@ -1,0 +1,8 @@
+error[E097]: Optional macro arguments must be listed last
+  --> macro_optional_first.p:1:1
+   |
+ 1 | m .macro p=1, q
+   | ^^^^^^^^^^^^^^^ this `?` parameter is followed by a required one
+   |
+   = help: list the optional `?` parameters after the required ones
+

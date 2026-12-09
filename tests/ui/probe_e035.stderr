@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> probe_e035.p:1:1
+   |
+ 1 | xor r1, r31, r3
+   | ^^^^^^^^^^^^^^^ the default code origin is used
+

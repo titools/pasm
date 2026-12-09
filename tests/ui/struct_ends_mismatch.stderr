@@ -1,0 +1,12 @@
+error[E108]: Can not add element - missing .struct
+  --> struct_ends_mismatch.p:1:1
+   |
+ 1 | .u32 nostruct
+   | ^^^^^^^^^^^^^ an element added without an open `.struct`
+
+error[E105]: Structure .struct/.ends mismatch
+  --> struct_ends_mismatch.p:2:1
+   |
+ 2 | .ends
+   | ^^^^^ a `.ends` that does not match the open `.struct`
+

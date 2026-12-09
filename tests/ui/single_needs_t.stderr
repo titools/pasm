@@ -1,0 +1,14 @@
+error[E027]: Single operand mode must specify .T field
+  --> single_needs_t.p:1:1
+   |
+ 1 | clr r30
+   | ^^^ this instruction operates on a single bit — name it with a `.T` field
+   |
+   = help: append the bit number, e.g. `r5.t3`
+
+warning[default_origin]: Using default code origin of 8
+  --> single_needs_t.p:1:1
+   |
+ 1 | clr r30
+   | ^^^^^^^ the default code origin is used
+

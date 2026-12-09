@@ -1,0 +1,6 @@
+error[E135]: Expected " or < after #include
+  --> file_too_many_open.p:1:1
+   |
+ 1 | #include r1.p
+   | ^^^^^^^^^^^^^ an `#include` operand that cannot be parsed
+

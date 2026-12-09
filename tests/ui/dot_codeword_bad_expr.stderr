@@ -1,0 +1,15 @@
+warning[default_origin]: Using default code origin of 8
+  --> dot_codeword_bad_expr.p:1:1
+   |
+ 1 | .codeword nosuchlbl
+   | ^^^^^^^^^^^^^^^^^^^ the default code origin is used
+
+error[E053]: Error in processing .codeword value
+  --> dot_codeword_bad_expr.p:1:11
+   |
+ 1 | .codeword nosuchlbl
+   |           ^^^^^^^^^ Not found: 'nosuchlbl'
+   |
+   = help: labels are case-sensitive; define it before or after this line
+
+Error: Offset changed between pass 1 and pass 2

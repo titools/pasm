@@ -1,0 +1,12 @@
+error[E037]: Expected 1 operand
+  --> need_1_op.p:1:1
+   |
+ 1 | jmp
+   | ^^^ this instruction takes 1 operand
+
+warning[default_origin]: Using default code origin of 8
+  --> need_1_op.p:1:1
+   |
+ 1 | jmp
+   | ^^^ the default code origin is used
+

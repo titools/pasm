@@ -1,0 +1,6 @@
+error[E112]: Register alignment error on element 3
+  --> struct_alignment.p:6:1
+   |
+ 6 | .assign st3, r12, r14.b1, w3
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an element field alignment that crosses a boundary
+

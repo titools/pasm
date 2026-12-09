@@ -1,0 +1,6 @@
+warning[E141]: careful
+  --> warn_directive_text.p:1:1
+   |
+ 1 | #warn careful
+   | ^^^^^^^^^^^^^ the text raised by a `#error`/`#warn`/`#note` directive
+

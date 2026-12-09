@@ -1,0 +1,8 @@
+error[E050]: Error in processing .entrypoint value
+  --> dot_entrypoint_bad_expr.p:1:13
+   |
+ 1 | .entrypoint nosuchlbl
+   |             ^^^^^^^^^ Not found: 'nosuchlbl'
+   |
+   = help: labels are case-sensitive; define it before or after this line
+

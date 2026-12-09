@@ -1,0 +1,6 @@
+error[E141]: something went wrong
+  --> error_directive_text.p:1:1
+   |
+ 1 | #error something went wrong
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ the text raised by a `#error`/`#warn`/`#note` directive
+

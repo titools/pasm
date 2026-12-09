@@ -1,0 +1,12 @@
+error[E094]: Illegal recursive use of macro 'm'
+  --> macro_recursive.p:4:1
+   |
+ 4 | m
+   | ^ a recursive macro invocation
+
+error[E139]: (While expanding line 2 in macro 'm': ``m'')
+  --> macro_recursive.p:4:1
+   |
+ 4 | m
+   | ^ an error inside a macro expansion (context and definition)
+

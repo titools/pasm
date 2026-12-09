@@ -1,0 +1,6 @@
+error[E106]: Structure must have at least 1 element
+  --> struct_no_elements.p:2:1
+   |
+ 2 | .ends
+   | ^^^^^ a structure without at least one element
+

@@ -1,0 +1,6 @@
+error[E090]: Expected at least 1 parameter on .mparam
+  --> mparam_no_params.p:2:1
+   |
+ 2 | .mparam
+   | ^^^^^^^ a `.mparam` without parameters
+

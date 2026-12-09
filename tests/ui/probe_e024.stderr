@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> probe_e024.p:1:1
+   |
+ 1 | sbbo r1.b0, r2, 0, 4
+   | ^^^^^^^^^^^^^^^^^^^^ the default code origin is used
+

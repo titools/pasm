@@ -1,0 +1,8 @@
+error[E052]: Error in processing .eval value
+  --> dot_eval_bad_expr.p:2:7
+   |
+ 2 | .eval i = nosuchlbl
+   |       ^^^^^^^^^^^^^ Not found: 'nosuchlbl'
+   |
+   = help: labels are case-sensitive; define it before or after this line
+

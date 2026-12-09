@@ -1,0 +1,14 @@
+error[E020]: Instruction illegal with specified core version
+  --> core_illegal.p:1:1
+   |
+ 1 | loop 5, 2
+   | ^^^^ this instruction needs core version 3 (ICSSG)
+   |
+   = help: `-V1` was passed; select `-V3`
+
+warning[default_origin]: Using default code origin of 8
+  --> core_illegal.p:1:1
+   |
+ 1 | loop 5, 2
+   | ^^^^^^^^^ the default code origin is used
+

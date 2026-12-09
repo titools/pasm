@@ -1,0 +1,12 @@
+error[E020]: Instruction illegal with specified core version
+  --> need_2_3_ops_b.p:1:1
+   |
+ 1 | stc r1
+   | ^^^ this instruction is not available on the passed core version
+
+warning[default_origin]: Using default code origin of 8
+  --> need_2_3_ops_b.p:1:1
+   |
+ 1 | stc r1
+   | ^^^^^^ the default code origin is used
+

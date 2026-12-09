@@ -1,0 +1,9 @@
+error[E049]: Error in processing .origin value
+  --> dot_origin_bad_expr.p:1:9
+   |
+ 1 | .origin nosuchlbl
+   |         ^^^^^^^^^ Not found: 'nosuchlbl'
+   |
+   = help: labels are case-sensitive; define it before or after this line
+
+Error: Offset changed between pass 1 and pass 2

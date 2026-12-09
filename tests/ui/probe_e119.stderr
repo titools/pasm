@@ -1,0 +1,6 @@
+error[E117]: Scope name undefined
+  --> probe_e119.p:1:1
+   |
+ 1 | .leave nosuch
+   | ^^^^^^^^^^^^^ an unknown scope name
+

@@ -323,7 +323,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
-                DiagCode::E090,
+                DiagCode::E085,
                 format!("Illegal use of reserved word '{name}'"),
             );
             return false;
@@ -333,7 +333,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
-                DiagCode::E086,
+                DiagCode::E081,
                 format!("'{name}' is already a label"),
             );
             return false;
@@ -343,7 +343,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
-                DiagCode::E087,
+                DiagCode::E082,
                 format!("'{name}' is already an equate"),
             );
             return false;
@@ -353,7 +353,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
-                DiagCode::E088,
+                DiagCode::E083,
                 format!("'{name}' is already a structure or scope"),
             );
             return false;
@@ -363,7 +363,7 @@ impl Assembler {
                 &mut self.diags,
                 pass,
                 location,
-                DiagCode::E089,
+                DiagCode::E084,
                 format!("'{name}' is already a macro"),
             );
             return false;
@@ -377,7 +377,7 @@ impl Assembler {
         let pass = self.pass;
         if name.len() >= LABEL_STORE_LEN {
             self.diags.report(
-                DiagCode::E083,
+                DiagCode::E078,
                 pass,
                 Level::Error,
                 Some(location.clone()),
@@ -431,7 +431,7 @@ impl Assembler {
         }
         if self.dot.code_offset as usize >= MAX_PROGRAM {
             self.diags.report(
-                DiagCode::E136,
+                DiagCode::E130,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -515,7 +515,7 @@ impl Assembler {
                             line: reader.current_line(),
                         };
                         self.diags.report(
-                            DiagCode::E142,
+                            DiagCode::E136,
                             self.pass,
                             Level::Error,
                             Some(location),
@@ -611,7 +611,7 @@ impl Assembler {
         let pass = self.pass;
         if self.open_files == OPEN_FILES_MAX {
             self.diags.report(
-                DiagCode::E138,
+                DiagCode::E132,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -623,27 +623,25 @@ impl Assembler {
         let resolved = match include::resolve_source(&name, spec, &self.config.include_dirs) {
             Ok(resolved) => resolved,
             Err(error) => {
-                let message = match error {
-                    ResolveError::NotFound(name) => {
-                        format!("Could not find '{name}' in include paths")
-                    }
-                    ResolveError::IncludePathTooLong(name) => {
-                        format!("Absolute pathname too long in [include-dirs]/'{name}'")
-                    }
+                let (code, message) = match error {
+                    ResolveError::NotFound(name) => (
+                        DiagCode::E126,
+                        format!("Could not find '{name}' in include paths"),
+                    ),
+                    ResolveError::IncludePathTooLong(name) => (
+                        DiagCode::E127,
+                        format!("Absolute pathname too long in [include-dirs]/'{name}'"),
+                    ),
                     ResolveError::DirnameTooLong(name) => {
-                        format!("Dirname too long in '{name}'")
+                        (DiagCode::E128, format!("Dirname too long in '{name}'"))
                     }
-                    ResolveError::BasenameTooLong(name) => {
-                        format!("base filename too long in '{name}'")
-                    }
+                    ResolveError::BasenameTooLong(name) => (
+                        DiagCode::E129,
+                        format!("base filename too long in '{name}'"),
+                    ),
                 };
-                self.diags.report(
-                    DiagCode::E132,
-                    pass,
-                    Level::Fatal,
-                    Some(location.clone()),
-                    message,
-                );
+                self.diags
+                    .report(code, pass, Level::Fatal, Some(location.clone()), message);
                 self.diags.annotate_last_help(
                     "quoted forms resolve against the including file's directory first, then the `-I` paths",
                 );
@@ -654,7 +652,7 @@ impl Assembler {
             SourceReader::from_path(&resolved.basename, Path::new(&resolved.open_path))
         else {
             self.diags.report(
-                DiagCode::E131,
+                DiagCode::E125,
                 pass,
                 Level::Fatal,
                 Some(location.clone()),
@@ -684,7 +682,7 @@ impl Assembler {
         } else {
             if self.sources.len() == SOURCEFILE_MAX {
                 self.diags.report(
-                    DiagCode::E137,
+                    DiagCode::E131,
                     pass,
                     Level::Fatal,
                     Some(location.clone()),
@@ -698,7 +696,7 @@ impl Assembler {
         self.open_files += 1;
         if self.open_files > OPEN_FILES_WARN {
             self.diags.report(
-                DiagCode::E138,
+                DiagCode::E132,
                 pass,
                 Level::Warning,
                 Some(location.clone()),
@@ -808,7 +806,7 @@ impl Assembler {
                     } else {
                         let pass = self.pass;
                         self.diags.report(
-                            DiagCode::E140,
+                            DiagCode::E134,
                             pass,
                             Level::Error,
                             Some(location.clone()),
@@ -1257,7 +1255,7 @@ impl Assembler {
                         line: reader.current_line(),
                     };
                     self.diags.report(
-                        DiagCode::E091,
+                        DiagCode::E086,
                         self.pass,
                         Level::Error,
                         Some(eof_location),

@@ -1,0 +1,2 @@
+.entrypoint start
+start: nop

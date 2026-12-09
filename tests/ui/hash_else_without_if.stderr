@@ -1,0 +1,6 @@
+error[E071]: Multiple #else or use without corresponding #if
+  --> hash_else_without_if.p:1:1
+   |
+ 1 | #else
+   | ^^^^^ a `#else` without an open `#if`
+

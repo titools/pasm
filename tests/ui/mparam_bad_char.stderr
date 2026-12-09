@@ -1,0 +1,6 @@
+error[E093]: Illegal character in macro argument name
+  --> mparam_bad_char.p:2:1
+   |
+ 2 | .mparam p-q
+   | ^^^^^^^^^^^ an illegal character in a macro parameter name
+

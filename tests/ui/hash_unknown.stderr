@@ -1,0 +1,8 @@
+error[E070]: Unknown # directive
+  --> hash_unknown.p:1:2
+   |
+ 1 | #wat x
+   |  ^^^ `#wat` is not one of the `#` commands
+   |
+   = help: the `#` commands are `#define`, `#undef`, `#ifdef`, `#ifndef`, `#else`, `#endif`, `#error`, `#warn`, `#note`
+

@@ -1,0 +1,8 @@
+error[E077]: Unexpected additional characters on line
+  --> hash_extra_text.p:1:1
+   |
+ 1 | #undef a b
+   | ^^^^^^^^^^ text after a directive that takes only a name
+   |
+   = help: this directive takes only the name
+

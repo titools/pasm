@@ -1,0 +1,12 @@
+error[E002]: Cmd/Opcode too long
+  --> macro_name_too_long.p:1:1
+   |
+ 1 | mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm .macro
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the command word exceeds the length limit
+
+error[E138]: .endm can not be used outside of macro
+  --> macro_name_too_long.p:2:1
+   |
+ 2 | .endm
+   | ^^^^^ this directive is only valid inside a `.macro` body
+

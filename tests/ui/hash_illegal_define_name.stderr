@@ -1,0 +1,8 @@
+error[E076]: Illegal #define
+  --> hash_illegal_define_name.p:1:1
+   |
+ 1 | #define a-b y
+   | ^^^^^^^^^^^^^ an illegal `#define` name
+   |
+   = help: names continue with letters, digits or `_`
+

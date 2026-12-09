@@ -1,0 +1,14 @@
+error[E062]: .origin illegal with specified core version
+  --> probe_e062.p:1:1
+   |
+ 1 | .origin 8
+   | ^^^^^^^ `.origin` needs core version 1 or newer, `-V0` was passed
+
+error[E020]: Instruction illegal with specified core version
+  --> probe_e062.p:2:1
+   |
+ 2 | nop
+   | ^^^ this instruction needs core version 3 (ICSSG)
+   |
+   = help: `-V0` was passed; select `-V3`
+

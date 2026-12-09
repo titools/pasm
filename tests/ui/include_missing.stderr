@@ -1,4 +1,4 @@
-error[E131]: Can't open source file './no_such_inc.p'
+error[E125]: Can't open source file './no_such_inc.p'
   --> include_missing.p:2:1
    |
  2 | #include "no_such_inc.p"

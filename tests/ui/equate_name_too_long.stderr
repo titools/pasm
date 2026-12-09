@@ -1,0 +1,8 @@
+warning[default_origin]: Using default code origin of 8
+  --> equate_name_too_long.p:1:1
+   |
+ 1 | nop
+   | ^^^ the default code origin is used
+
+error[E079]: Equate name 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd' too long
+

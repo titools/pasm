@@ -1,0 +1,14 @@
+error[E011]: Operand 1 'r31.b7' invalid register or register mode
+  --> field_past_regfile.p:1:5
+   |
+ 1 | mov r31.b7, r2
+   |     ^^^^^^ expected a register, optionally with a field
+   |
+   = help: registers are `r0`–`r31`, optionally followed by `.wN`, `.bN` or `.T`
+
+warning[default_origin]: Using default code origin of 8
+  --> field_past_regfile.p:1:1
+   |
+ 1 | mov r31.b7, r2
+   | ^^^^^^^^^^^^^^ the default code origin is used
+

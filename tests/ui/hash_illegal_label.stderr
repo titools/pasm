@@ -1,0 +1,8 @@
+error[E074]: Illegal label
+  --> hash_illegal_label.p:1:1
+   |
+ 1 | #define 9x y
+   | ^^^^^^^^^^^^ `9` cannot start a name — names begin with a letter or `_`
+   |
+   = help: the name must start with a letter or `_`
+

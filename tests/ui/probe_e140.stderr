@@ -1,0 +1,6 @@
+error[E140]: 'm' is already a macro
+  --> probe_e140.p:3:1
+   |
+ 3 | m .set 1
+   | ^^^^^^^^ this name is taken by an existing macro
+

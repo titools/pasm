@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> field_alignment.p:1:1
+   |
+ 1 | mov r2.b3, r1.w2
+   | ^^^^^^^^^^^^^^^^ the default code origin is used
+

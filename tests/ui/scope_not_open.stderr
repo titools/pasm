@@ -1,0 +1,6 @@
+error[E117]: Scope name undefined
+  --> scope_not_open.p:1:1
+   |
+ 1 | .leave nosuch
+   | ^^^^^^^^^^^^^ an unknown scope name
+

@@ -1,0 +1,18 @@
+error[E008]: Open Quotes
+  --> dot_main_quotes.p:1:1
+   |
+ 1 | .main "fw
+   | ^^^^^^^^^ a string literal without its closing quote
+
+error[E010]: Non-terminated string
+  --> dot_main_quotes.p:1:1
+   |
+ 1 | .main "fw
+   | ^^^^^^^^^ a string literal left open at end of file
+
+warning[main_mismatch]: .main name '"fw' doesn't match 'dot_main_quotes.p'
+  --> dot_main_quotes.p:1:1
+   |
+ 1 | .main "fw
+   | ^^^^^^^^^ the `.main` name does not match the source file
+

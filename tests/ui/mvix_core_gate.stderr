@@ -1,0 +1,14 @@
+error[E019]: Invalid opcode
+  --> mvix_core_gate.p:1:1
+   |
+ 1 | mvi r2, 5
+   | ^^^ this mnemonic is not in the instruction table
+   |
+   = help: a mnemonic with a similar name exists: `MVIB`
+
+warning[default_origin]: Using default code origin of 8
+  --> mvix_core_gate.p:1:1
+   |
+ 1 | mvi r2, 5
+   | ^^^^^^^^^ the default code origin is used
+

@@ -16,145 +16,139 @@ never reused or renumbered. Generated from
 - `E008` — a string literal without its closing quote
 - `E009` — a block comment left open at end of file
 - `E010` — a string literal left open at end of file
-- `E011` — a division by zero
-- `E012` — a modulo by zero
-- `E013` — a label that is never defined
-- `E014` — the expression exceeds the term budget
-- `E015` — an internal expression-evaluator state
-- `E016` — an operand is not a valid register or register mode
-- `E017` — a `.T` bit field where the operand does not allow one
-- `E018` — an immediate outside the field's range
-- `E019` — a branch target beyond the ±512-word window
-- `E020` — a register field that runs past the register file
-- `E021` — a field alignment the operand does not support
-- `E022` — an operand expression that does not evaluate
-- `E023` — a reserved word used where an operand is expected
-- `E024` — the mnemonic is not in the instruction table
-- `E025` — the instruction is illegal on the selected core version
-- `E026` — an MVIx addressing form gated by core version
-- `E027` — a three-operand form gated by core version
-- `E028` — a register field where the instruction reads the whole register
-- `E029` — a register field where the instruction reads the whole register
-- `E030` — an indirect pointer outside `r1.b0`–`r1.b3`
-- `E031` — a `mov`-style operand without the required indirection
-- `E032` — a single-operand form without the required `.T` field
-- `E033` — a two-operand form without the required `.T` field
-- `E034` — a `.T` field where the three-operand form takes an immediate
-- `E035` — a zero LOOP back-edge count
-- `E036` — a zero-length `XIN`-family transfer
-- `E037` — a zero-length clear
-- `E038` — a transfer that runs past the end of the register file
-- `E039` — a clear that runs past the end of the register file
-- `E040` — r31 (the program counter) used as a writable register
-- `E041` — an invalid byte count
-- `E042` — one operand expected
-- `E043` — two operands expected
-- `E044` — three operands expected
-- `E045` — four operands expected
-- `E046` — no operands expected
-- `E047` — at least one operand expected
-- `E048` — one or two operands expected
-- `E049` — one to three operands expected
-- `E050` — two or three operands expected
-- `E051` — two or three operands expected
-- `E052` — two or three operands expected on `NOT`
-- `E053` — an unrecognized dot command
-- `E054` — a `.origin` operand that does not evaluate
-- `E055` — an `.entrypoint` operand that does not evaluate
-- `E056` — a `.word` operand that does not evaluate
-- `E057` — an `.eval` value that does not evaluate
-- `E058` — a `.codeword` operand that does not evaluate
-- `E059` — a `.set` without the line label
-- `E060` — an `.eval` operand without `name = expression`
-- `E061` — an `.origin` below the already-emitted offset
-- `E062` — a second `.origin` after code generation started
-- `E063` — a `.setcallreg` gated by core version
-- `E064` — a second `.setcallreg`
-- `E065` — a `.setcallreg` after code generation started
-- `E066` — a return register that is not `rN.w0`–`rN.w2`
-- `E067` — a `.origin` gated by core version
-- `E068` — an `.entrypoint` gated by core version
-- `E069` — a second `.entrypoint`
-- `E070` — a `.ret` after `.setcallreg`
-- `E071` — a `.ret` gated by core version
-- `E072` — text after the `.main` name
-- `E073` — unbalanced quotes in the `.main` name
-- `E074` — a character that cannot follow `#`
-- `E075` — an unknown `#` directive
-- `E076` — a `#else` without an open `#if`
-- `E077` — a `#endif` without an open `#if`
-- `E078` — conditional nesting beyond the limit
-- `E079` — a name that cannot start with that character
-- `E080` — an illegal character inside a name
-- `E081` — an illegal `#define` name
-- `E082` — text after a directive that takes only a name
-- `E083` — a `#define` name beyond the length limit
-- `E084` — an equate name beyond the length limit
-- `E085` — an equate value beyond the length limit
-- `E086` — a name already used as a label
-- `E087` — a name already used as an equate
-- `E088` — a name already used by a structure or scope
-- `E089` — a name already used as a macro
-- `E090` — a reserved word used as a name
-- `E091` — a macro body never closed with `.endm`
-- `E092` — a `.macro` inside a macro body
-- `E093` — a macro name beyond the length limit
-- `E094` — a macro with too many labels
-- `E095` — a `.mparam` without parameters
-- `E096` — a macro body beyond the line budget
-- `E097` — a macro parameter name beyond the length limit
-- `E098` — an illegal character in a macro parameter name
-- `E099` — a recursive macro invocation
-- `E100` — a duplicate macro parameter name
-- `E101` — a macro argument value beyond the length limit
-- `E102` — an optional parameter followed by a required one
-- `E103` — more invocation arguments than parameters
-- `E104` — a malformed macro argument assignment
-- `E105` — macro assembly text beyond the length limit
-- `E106` — an expansion beyond the length limit
-- `E107` — more invocation arguments than the macro takes
-- `E108` — a `.struct` inside a structure body
-- `E109` — a structure name beyond the length limit
-- `E110` — a `.ends` that does not match the open `.struct`
-- `E111` — a structure without at least one element
-- `E112` — an assignment to an undefined structure
-- `E113` — an element added without an open `.struct`
-- `E114` — an element name beyond the length limit
-- `E115` — a duplicate element name
-- `E116` — a structure with more than 64 elements
-- `E117` — an element field alignment that crosses a boundary
-- `E118` — an element that does not match the range constraint
-- `E119` — an assignment while a structure is still being defined
-- `E120` — an assignment outside any scope
-- `E121` — a scope name beyond the length limit
-- `E122` — an unknown scope name
-- `E123` — a `.enter` on an already-open scope
-- `E124` — a `.leave` on a scope that is not open
-- `E125` — a scope instance name beyond the length limit
-- `E126` — a `(` missing on a SIZE/OFFSET operand
-- `E127` — a `)` missing on a SIZE/OFFSET operand
-- `E128` — a malformed SIZE/OFFSET operand
-- `E129` — an illegal SIZE/OFFSET operand
-- `E130` — a scope instance name beyond the length limit
-- `E131` — a source or include file cannot be opened
-- `E132` — an include target missing from the include paths
-- `E133` — an include path longer than the engine accepts
-- `E134` — an include directory name longer than the engine accepts
-- `E135` — an include base name longer than the engine accepts
-- `E136` — the program image beyond the size limit
-- `E137` — more source files than the engine accepts
-- `E138` — more simultaneously open files than the engine accepts
-- `E139` — text after a quoted `#include` file name
-- `E140` — a struct-parse parameter error forwarded from the line
-- `E141` — an `#include` operand that cannot be parsed
-- `E142` — a `#endif` count mismatch when the file ends
-- `E143` — an output artifact cannot be written
-- `E144` — a macro-body directive outside a macro body
-- `E145` — an error inside a macro expansion (context and definition)
-- `E146` — a name collision (label/equate/macro/struct)
-- `E147` — the text raised by a `#error`/`#warn`/`#note` directive
+- `E011` — an operand is not a valid register or register mode
+- `E012` — a `.T` bit field where the operand does not allow one
+- `E013` — an immediate outside the field's range
+- `E014` — a branch target beyond the ±512-word window
+- `E015` — a register field that runs past the register file
+- `E016` — a field alignment the operand does not support
+- `E017` — an operand expression that does not evaluate
+- `E018` — a reserved word used where an operand is expected
+- `E019` — the mnemonic is not in the instruction table
+- `E020` — the instruction is illegal on the selected core version
+- `E021` — an MVIx addressing form gated by core version
+- `E022` — a three-operand form gated by core version
+- `E023` — a register field where the instruction reads the whole register
+- `E024` — a register field where the instruction reads the whole register
+- `E025` — an indirect pointer outside `r1.b0`–`r1.b3`
+- `E026` — a `mov`-style operand without the required indirection
+- `E027` — a single-operand form without the required `.T` field
+- `E028` — a two-operand form without the required `.T` field
+- `E029` — a `.T` field where the three-operand form takes an immediate
+- `E030` — a zero LOOP back-edge count
+- `E031` — a zero-length `XIN`-family transfer
+- `E032` — a zero-length clear
+- `E033` — a transfer that runs past the end of the register file
+- `E034` — a clear that runs past the end of the register file
+- `E035` — r31 (the program counter) used as a writable register
+- `E036` — an invalid byte count
+- `E037` — one operand expected
+- `E038` — two operands expected
+- `E039` — three operands expected
+- `E040` — four operands expected
+- `E041` — no operands expected
+- `E042` — at least one operand expected
+- `E043` — one or two operands expected
+- `E044` — one to three operands expected
+- `E045` — two or three operands expected
+- `E046` — two or three operands expected
+- `E047` — two or three operands expected on `NOT`
+- `E048` — an unrecognized dot command
+- `E049` — a `.origin` operand that does not evaluate
+- `E050` — an `.entrypoint` operand that does not evaluate
+- `E051` — a `.word` operand that does not evaluate
+- `E052` — an `.eval` value that does not evaluate
+- `E053` — a `.codeword` operand that does not evaluate
+- `E054` — a `.set` without the line label
+- `E055` — an `.eval` operand without `name = expression`
+- `E056` — an `.origin` below the already-emitted offset
+- `E057` — a second `.origin` after code generation started
+- `E058` — a `.setcallreg` gated by core version
+- `E059` — a second `.setcallreg`
+- `E060` — a `.setcallreg` after code generation started
+- `E061` — a return register that is not `rN.w0`–`rN.w2`
+- `E062` — a `.origin` gated by core version
+- `E063` — an `.entrypoint` gated by core version
+- `E064` — a second `.entrypoint`
+- `E065` — a `.ret` after `.setcallreg`
+- `E066` — a `.ret` gated by core version
+- `E067` — text after the `.main` name
+- `E068` — unbalanced quotes in the `.main` name
+- `E069` — a character that cannot follow `#`
+- `E070` — an unknown `#` directive
+- `E071` — a `#else` without an open `#if`
+- `E072` — a `#endif` without an open `#if`
+- `E073` — conditional nesting beyond the limit
+- `E074` — a name that cannot start with that character
+- `E075` — an illegal character inside a name
+- `E076` — an illegal `#define` name
+- `E077` — text after a directive that takes only a name
+- `E078` — a name beyond the length limit (`Label too long`)
+- `E079` — an equate name beyond the length limit
+- `E080` — an equate value beyond the length limit
+- `E081` — a name already used as a label
+- `E082` — a name already used as an equate
+- `E083` — a name already used by a structure or scope
+- `E084` — a name already used as a macro
+- `E085` — a reserved word used as a name
+- `E086` — a macro body never closed with `.endm`
+- `E087` — a `.macro` inside a macro body
+- `E088` — a macro name beyond the length limit
+- `E089` — a macro with too many labels
+- `E090` — a `.mparam` without parameters
+- `E091` — a macro body beyond the line budget
+- `E092` — a macro parameter name beyond the length limit
+- `E093` — an illegal character in a macro parameter name
+- `E094` — a recursive macro invocation
+- `E095` — a duplicate macro parameter name
+- `E096` — a macro argument value beyond the length limit
+- `E097` — an optional parameter followed by a required one
+- `E098` — more invocation arguments than parameters
+- `E099` — a malformed macro argument assignment
+- `E100` — macro assembly text beyond the length limit
+- `E101` — an expansion beyond the length limit
+- `E102` — more invocation arguments than the macro takes
+- `E103` — a `.struct` inside a structure body
+- `E104` — a structure name beyond the length limit
+- `E105` — a `.ends` that does not match the open `.struct`
+- `E106` — a structure without at least one element
+- `E107` — an assignment to an undefined structure
+- `E108` — an element added without an open `.struct`
+- `E109` — an element name beyond the length limit
+- `E110` — a duplicate element name
+- `E111` — a structure with more than 64 elements
+- `E112` — an element field alignment that crosses a boundary
+- `E113` — an element that does not match the range constraint
+- `E114` — an assignment while a structure is still being defined
+- `E115` — an assignment outside any scope
+- `E116` — a scope name beyond the length limit
+- `E117` — an unknown scope name
+- `E118` — a `.enter` on an already-open scope
+- `E119` — a `.leave` on a scope that is not open
+- `E120` — a struct-parameter name beyond the length limit
+- `E121` — a `(` missing on a SIZE/OFFSET operand
+- `E122` — a `)` missing on a SIZE/OFFSET operand
+- `E123` — a malformed SIZE/OFFSET operand
+- `E124` — an illegal SIZE/OFFSET operand
+- `E125` — a source or include file cannot be opened
+- `E126` — an include target missing from the include paths
+- `E127` — an include path longer than the engine accepts
+- `E128` — an include directory name longer than the engine accepts
+- `E129` — an include base name longer than the engine accepts
+- `E130` — the program image beyond the size limit
+- `E131` — more source files than the engine accepts
+- `E132` — more simultaneously open files than the engine accepts
+- `E133` — text after the `#include` file name
+- `E134` — a struct-parse parameter error forwarded from the line
+- `E135` — an `#include` operand that cannot be parsed
+- `E136` — a `#endif` count mismatch when the file ends
+- `E137` — an output artifact cannot be written
+- `E138` — a macro-body directive outside a macro body
+- `E139` — an error inside a macro expansion (context and definition)
+- `E140` — a name collision (label/equate/macro/struct)
+- `E141` — the text raised by a `#error`/`#warn`/`#note` directive
+- `E142` — a LOOP termination point outside the 2..=255 window
 
 - `warning[default_origin]` — the default code origin is used
 - `warning[undef_typo]` — `#undef` on a name that is not defined
 - `warning[main_mismatch]` — the `.main` name does not match the source file
-- `warning[listing]` — a listing-related warning

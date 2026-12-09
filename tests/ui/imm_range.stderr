@@ -1,6 +1,12 @@
-error[E018]: Operand 3 immediate value out of range (0-31)
-  --> imm_range.p:2:13
+error[E013]: Operand 2 immediate value out of range (0-65535)
+  --> imm_range.p:1:9
    |
- 2 | lsl r3, r3, 32
-   |             ^^ this value evaluates to 32
+ 1 | ldi r1, 66000
+   |         ^^^^^ this value evaluates to 66000
+
+warning[default_origin]: Using default code origin of 8
+  --> imm_range.p:1:1
+   |
+ 1 | ldi r1, 66000
+   | ^^^^^^^^^^^^^ the default code origin is used
 

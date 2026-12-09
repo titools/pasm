@@ -1,0 +1,6 @@
+warning[E057]: Resetting .origin value after use
+  --> dot_origin_reset.p:3:1
+   |
+ 3 | .origin 4
+   | ^^^^^^^^^ a second `.origin` after code generation started
+

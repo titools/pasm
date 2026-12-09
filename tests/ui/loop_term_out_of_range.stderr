@@ -1,0 +1,6 @@
+error[E142]: Operand 1 invalid loop termination point
+  --> loop_term_out_of_range.p:2:6
+   |
+ 2 | loop 999, 2
+   |      ^^^ a LOOP termination point outside the 2..=255 window
+

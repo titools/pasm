@@ -1,0 +1,12 @@
+error[E047]: Expected 2 or 3 operands on NOT
+  --> need_2_3_not.p:1:1
+   |
+ 1 | not r1
+   | ^^^ this instruction takes 2 or 3 operands on NOT
+
+warning[default_origin]: Using default code origin of 8
+  --> need_2_3_not.p:1:1
+   |
+ 1 | not r1
+   | ^^^^^^ the default code origin is used
+

@@ -1,0 +1,6 @@
+error[E069]: Expected {a-z} after #
+  --> hash_bad_char.p:1:2
+   |
+ 1 | #1 x
+   |  ^ this character cannot follow `#`
+

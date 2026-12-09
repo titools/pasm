@@ -1,0 +1,12 @@
+error[E018]: Operand 2 invalid constant table entry 'r2'
+  --> bad_byte_count.p:1:10
+   |
+ 1 | lbco r1, r2, "x", zz
+   |          ^^ a reserved word used where an operand is expected
+
+warning[default_origin]: Using default code origin of 8
+  --> bad_byte_count.p:1:1
+   |
+ 1 | lbco r1, r2, "x", zz
+   | ^^^^^^^^^^^^^^^^^^^^ the default code origin is used
+

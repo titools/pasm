@@ -1,0 +1,9 @@
+error[E129]: base filename too long in './bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.p'
+  --> probe_e129.p:1:1
+   |
+ 1 | #include <bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.p>
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ an include base name longer than the engine accepts
+   |
+   = help: quoted forms resolve against the including file's directory first, then the `-I` paths
+
+Aborting...

@@ -1,0 +1,9 @@
+error[E126]: Could not find 'x.p' in include paths
+  --> file_include_path_too_long.p:1:1
+   |
+ 1 | #include <x.p>
+   | ^^^^^^^^^^^^^^ an include target missing from the include paths
+   |
+   = help: quoted forms resolve against the including file's directory first, then the `-I` paths
+
+Aborting...

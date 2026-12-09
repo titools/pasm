@@ -1,0 +1,12 @@
+error[E037]: Expected 1 operand
+  --> need_at_least_1.p:1:1
+   |
+ 1 | qba
+   | ^^^ this instruction takes 1 operand
+
+warning[default_origin]: Using default code origin of 8
+  --> need_at_least_1.p:1:1
+   |
+ 1 | qba
+   | ^^^ the default code origin is used
+

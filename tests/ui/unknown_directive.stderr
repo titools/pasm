@@ -1,4 +1,4 @@
-error[E079]: Unknown # directive
+error[E070]: Unknown # directive
   --> unknown_directive.p:1:2
    |
  1 | #foo bar

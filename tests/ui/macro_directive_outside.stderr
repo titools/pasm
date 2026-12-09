@@ -1,0 +1,6 @@
+error[E138]: .mparam can not be used outside of macro
+  --> macro_directive_outside.p:1:1
+   |
+ 1 | .mparam p
+   | ^^^^^^^ this directive is only valid inside a `.macro` body
+

@@ -1,0 +1,14 @@
+error[E058]: .setcallreg illegal with specified core version
+  --> probe_e058.p:1:1
+   |
+ 1 | .setcallreg r30.w0
+   | ^^^^^^^^^^^ `.setcallreg` needs core version 1 or newer, `-V0` was passed
+
+error[E020]: Instruction illegal with specified core version
+  --> probe_e058.p:2:1
+   |
+ 2 | nop
+   | ^^^ this instruction needs core version 3 (ICSSG)
+   |
+   = help: `-V0` was passed; select `-V3`
+

@@ -1,0 +1,18 @@
+error[E008]: Open Quotes
+  --> string_open_eof.p:1:1
+   |
+ 1 | .cstring "abc
+   | ^^^^^^^^^^^^^ a string literal without its closing quote
+
+error[E010]: Non-terminated string
+  --> string_open_eof.p:1:1
+   |
+ 1 | .cstring "abc
+   | ^^^^^^^^^^^^^ a string literal left open at end of file
+
+error[E048]: Unrecognized dot command
+  --> string_open_eof.p:1:1
+   |
+ 1 | .cstring "abc
+   | ^^^^^^^^ `.cstring` is not a dot command
+

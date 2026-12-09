@@ -175,23 +175,38 @@ fn rendered(item: &Diagnostic, diagnostics: &Diagnostics, colors: Colors) -> Vec
     );
 
     // The underline: carets over the span, the label text — the explanation
-    // of what is wrong at that exact range — or the level word when none.
+    // of what is wrong at that exact range. Without an annotated label the
+    // carets stand alone — rustc does not repeat the level word here.
     let carets = "^".repeat((span_end - span_start).max(1));
-    let label = item
-        .label
-        .clone()
-        .unwrap_or_else(|| plain_kind(item.level).to_owned());
     let pad = " ".repeat(span_start);
+    // Without an annotated label the code's catalog line (`about`) stands
+    // in — one description, reused, so the underline always explains the
+    // range.
+    let fallback_label = item
+        .code
+        .as_ref()
+        .map_or(String::new(), |code| code.about.to_owned());
     let (carets, label) = if colors == Colors::On {
         let color = ansi_color(item.level);
         (
             format!("{}{carets}{}", color, "\x1b[0m"),
-            format!("{}{}{}", "\x1b[1m", label, "\x1b[0m"),
+            match &item.label {
+                Some(label) => format!("{}{}{}", "\x1b[1m", label, "\x1b[0m"),
+                None if fallback_label.is_empty() => String::new(),
+                None => format!("{}{}{}", "\x1b[1m", fallback_label, "\x1b[0m"),
+            },
         )
     } else {
-        (carets, label)
+        match &item.label {
+            Some(label) => (carets, label.clone()),
+            None => (carets, fallback_label),
+        }
     };
-    out.extend_from_slice(format!("{margin_bar} {pad}{carets} {label}\n").as_bytes());
+    let underline = match label.is_empty() {
+        true => format!("{margin_bar} {pad}{carets}\n"),
+        false => format!("{margin_bar} {pad}{carets} {label}\n"),
+    };
+    out.extend_from_slice(underline.as_bytes());
 
     // A follow-up suggestion: the closing bar line, then `= help:` — with
     // the `=` on the bar's column, exactly the rustc footer layout.

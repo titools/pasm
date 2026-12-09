@@ -1,0 +1,8 @@
+error[E086]: Missing .endm on macro
+  --> macro_no_endm.p:2:1
+   |
+ 2 | nop
+   | ^^^ the file ends before the macro body is closed
+   |
+   = help: close the macro body with `.endm`
+

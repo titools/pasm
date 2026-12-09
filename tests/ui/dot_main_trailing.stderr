@@ -1,0 +1,6 @@
+warning[main_mismatch]: .main name 'fw extra' doesn't match 'dot_main_trailing.p'
+  --> dot_main_trailing.p:1:1
+   |
+ 1 | .main fw extra
+   | ^^^^^^^^^^^^^^ the `.main` name does not match the source file
+

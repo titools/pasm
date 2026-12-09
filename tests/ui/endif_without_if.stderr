@@ -1,4 +1,4 @@
-error[E077]: #endif without corresponding #if
+error[E072]: #endif without corresponding #if
   --> endif_without_if.p:1:1
    |
  1 | #endif

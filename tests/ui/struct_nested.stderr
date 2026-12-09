@@ -1,0 +1,6 @@
+error[E103]: Structure can not be nested
+  --> struct_nested.p:2:1
+   |
+ 2 | .struct B
+   | ^^^^^^^^^ a `.struct` inside a structure body
+

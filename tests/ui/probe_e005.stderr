@@ -1,0 +1,6 @@
+error[E039]: Expected 3 operands
+  --> probe_e005.p:2:13
+   |
+ 2 | add r1, r2, r3, r4, r5, r6
+   |             ^^ this instruction takes 3 operands
+

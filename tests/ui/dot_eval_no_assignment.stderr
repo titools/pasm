@@ -1,0 +1,8 @@
+error[E055]: Expected 'name = expression'
+  --> dot_eval_no_assignment.p:2:7
+   |
+ 2 | .eval i
+   |       ^ this operand is missing the `=` and the expression
+   |
+   = help: syntax: `.eval name = expression`
+

@@ -1,0 +1,12 @@
+error[E025]: RegFile pointers must be R1.b0 through R1.b3
+  --> indirect_bad_pointer.p:1:1
+   |
+ 1 | mvib *r5, r2
+   | ^^^^ an indirect pointer outside `r1.b0`–`r1.b3`
+
+warning[default_origin]: Using default code origin of 8
+  --> indirect_bad_pointer.p:1:1
+   |
+ 1 | mvib *r5, r2
+   | ^^^^^^^^^^^^ the default code origin is used
+

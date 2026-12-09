@@ -1,0 +1,12 @@
+error[E041]: Expected no operands
+  --> need_no_ops.p:1:1
+   |
+ 1 | halt r1
+   | ^^^^ this instruction takes no operands
+
+warning[default_origin]: Using default code origin of 8
+  --> need_no_ops.p:1:1
+   |
+ 1 | halt r1
+   | ^^^^^^^ the default code origin is used
+

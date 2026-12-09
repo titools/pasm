@@ -1,0 +1,8 @@
+error[E072]: #endif without corresponding #if
+  --> hash_endif_without_if.p:1:1
+   |
+ 1 | #endif
+   | ^^^^^^ this `#endif` does not close any conditional
+   |
+   = help: remove this `#endif`, or open a conditional with `#if` above it
+

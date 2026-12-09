@@ -1,0 +1,18 @@
+error[E113]: Range error, parameter 3 should be 'R5.w0'
+  --> size_offset_illegal.p:4:1
+   |
+ 4 | .assign A, r5, r6.b1, w
+   | ^^^^^^^^^^^^^^^^^^^^^^^ an element that does not match the range constraint
+
+error[E121]: Missing '(' on SIZE/OFFSET
+  --> size_offset_illegal.p:5:1
+   |
+ 5 | .set o SIZE nosuch.x
+   | ^^^^^^^^^^^^^^^^^^^^ a `(` missing on a SIZE/OFFSET operand
+
+error[E134]: Error in struct parsing parameter 1
+  --> size_offset_illegal.p:5:1
+   |
+ 5 | .set o SIZE nosuch.x
+   | ^^^^^^^^^^^^^^^^^^^^ a struct-parse parameter error forwarded from the line
+

@@ -1,4 +1,4 @@
-error[E053]: Unrecognized dot command
+error[E048]: Unrecognized dot command
   --> unrecognized_dot.p:2:1
    |
  2 | .org 4

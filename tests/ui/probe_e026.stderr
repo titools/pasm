@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> probe_e026.p:1:1
+   |
+ 1 | mvid r1, r2
+   | ^^^^^^^^^^^ the default code origin is used
+

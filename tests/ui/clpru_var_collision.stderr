@@ -1,4 +1,4 @@
-error[E087]: 'x' is already an equate
+error[E082]: 'x' is already an equate
   --> clpru_var_collision.p:3:1
    |
  3 | .var x

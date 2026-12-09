@@ -91,7 +91,7 @@ with a caret span and an explanation of what exactly is wrong at that range, a `
 suggestion where one applies, and colors on a terminal (plain when piped):
 
 ```text
-error[E016]: Operand 1 'zz' invalid register or register mode
+error[E011]: Operand 1 'zz' invalid register or register mode
   --> demo.p:2:5
    |
  2 | add zz, r2, 1
@@ -104,7 +104,7 @@ Unknown names suggest the closest real one, and a failed operand names the reaso
 under the span:
 
 ```text
-error[E024]: Invalid opcode
+error[E019]: Invalid opcode
   --> demo.p:3:1
    |
  3 | mvo r2, r3
@@ -112,7 +112,7 @@ error[E024]: Invalid opcode
    |
    = help: a mnemonic with a similar name exists: `MOV`
 
-error[E058]: Error in processing .codeword value
+error[E053]: Error in processing .codeword value
   --> demo.p:4:11
    |
  4 | .codeword nosuch

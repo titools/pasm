@@ -360,7 +360,7 @@ mod tests {
                 file: file.to_owned(),
                 line,
             }),
-            code: Some(DiagCode::E022),
+            code: Some(DiagCode::E017),
             message: message.to_owned(),
             pass: 1,
             raw: false,
@@ -380,7 +380,7 @@ mod tests {
         );
         assert_eq!(
             d.rendered(),
-            "prog.p:12: Error[E022]: Illegal use of reserved word 'LOOP'\n"
+            "prog.p:12: Error[E017]: Illegal use of reserved word 'LOOP'\n"
         );
     }
 
@@ -427,9 +427,9 @@ mod tests {
     #[test]
     fn counters_are_cumulative_and_fatal_sets_the_flag() {
         let mut d = Diagnostics::new();
-        d.report(DiagCode::W_LISTING, 1, Level::Warning, None, "w");
-        d.report(DiagCode::E022, 1, Level::Error, None, "e");
-        d.report(DiagCode::E131, 2, Level::Fatal, None, "f");
+        d.report(DiagCode::W_UNDEF_TYPO, 1, Level::Warning, None, "w");
+        d.report(DiagCode::E017, 1, Level::Error, None, "e");
+        d.report(DiagCode::E125, 2, Level::Fatal, None, "f");
         assert_eq!(d.errors(), 2);
         assert_eq!(d.warnings(), 1);
         assert!(d.fatal);
@@ -440,18 +440,18 @@ mod tests {
     fn twenty_five_errors_trigger_the_abort() {
         let mut d = Diagnostics::new();
         for _ in 0..24 {
-            d.report(DiagCode::E022, 1, Level::Error, None, "e");
+            d.report(DiagCode::E017, 1, Level::Error, None, "e");
         }
         assert!(!d.must_abort());
-        d.report(DiagCode::E022, 1, Level::Error, None, "e");
+        d.report(DiagCode::E017, 1, Level::Error, None, "e");
         assert!(d.must_abort());
     }
 
     #[test]
     fn info_goes_to_stdout_and_warn_to_stderr() {
         let mut d = Diagnostics::new();
-        d.report(DiagCode::W_LISTING, 1, Level::Info, None, "note text");
-        d.report(DiagCode::W_LISTING, 1, Level::Warning, None, "warn text");
+        d.report(DiagCode::W_UNDEF_TYPO, 1, Level::Info, None, "note text");
+        d.report(DiagCode::W_UNDEF_TYPO, 1, Level::Warning, None, "warn text");
         let (stdout, stderr) = d.rendered_for_pass(1);
         assert_eq!(String::from_utf8(stdout).unwrap(), "Note: note text\n\n");
         assert_eq!(String::from_utf8(stderr).unwrap(), "Warning: warn text\n\n");
@@ -462,8 +462,8 @@ mod tests {
         let mut d = Diagnostics::new();
         // The preprocessor re-runs in pass 2 and reports the same warning
         // again; only the pass-1 instance prints.
-        d.report(DiagCode::W_LISTING, 1, Level::Warning, None, "w1");
-        d.report(DiagCode::W_LISTING, 2, Level::Warning, None, "w1-in-2");
+        d.report(DiagCode::W_UNDEF_TYPO, 1, Level::Warning, None, "w1");
+        d.report(DiagCode::W_UNDEF_TYPO, 2, Level::Warning, None, "w1-in-2");
 
         let (out1, err1) = d.rendered_for_pass(1);
         assert_eq!(String::from_utf8(out1).unwrap(), "");
@@ -475,7 +475,7 @@ mod tests {
     #[test]
     fn summary_line_matches_the_reference_framing() {
         let mut d = Diagnostics::new();
-        d.report(DiagCode::E022, 1, Level::Error, None, "e");
+        d.report(DiagCode::E017, 1, Level::Error, None, "e");
         assert_eq!(
             String::from_utf8(d.pass_summary(1)).unwrap(),
             "\nPass 1 : 1 Error(s), 0 Warning(s)\n\n"

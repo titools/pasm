@@ -1,0 +1,8 @@
+error[E054]: Set requires a label: name .set value
+  --> name_already_macro.p:3:1
+   |
+ 3 | .set m 1
+   | ^^^^ the equate name comes from the line's label
+   |
+   = help: syntax: `name .set value`
+

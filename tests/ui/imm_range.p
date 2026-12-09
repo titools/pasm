@@ -1,2 +1,1 @@
-.origin 0
-lsl r3, r3, 32
+ldi r1, 66000

@@ -1,0 +1,6 @@
+error[E041]: Expected no operands
+  --> dot_ret_after_setcallreg.p:2:1
+   |
+ 2 | .ret r30.w0
+   | ^^^^ `.ret` takes no operands
+

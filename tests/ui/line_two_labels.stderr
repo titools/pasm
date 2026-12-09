@@ -1,0 +1,8 @@
+error[E006]: Two labels found on the same line
+  --> line_two_labels.p:1:4
+   |
+ 1 | a: b: nop
+   |    ^ a second label on the same line
+   |
+   = help: define the second label on its own line
+

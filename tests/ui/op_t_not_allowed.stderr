@@ -1,0 +1,12 @@
+error[E012]: Operand 1 use of .T field not allowed here
+  --> op_t_not_allowed.p:1:5
+   |
+ 1 | mov r1.t1, r2
+   |     ^^^^^ this operand cannot take a `.T` (bit) field
+
+warning[default_origin]: Using default code origin of 8
+  --> op_t_not_allowed.p:1:1
+   |
+ 1 | mov r1.t1, r2
+   | ^^^^^^^^^^^^^ the default code origin is used
+

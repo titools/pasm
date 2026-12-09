@@ -1,0 +1,6 @@
+warning[default_origin]: Using default code origin of 8
+  --> r31_writable.p:1:1
+   |
+ 1 | ldi r31, 5
+   | ^^^^^^^^^^ the default code origin is used
+

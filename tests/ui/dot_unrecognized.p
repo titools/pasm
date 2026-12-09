@@ -1,0 +1,1 @@
+.nosuchcmd 1

@@ -1,0 +1,6 @@
+error[E048]: Unrecognized dot command
+  --> dot_unrecognized.p:1:1
+   |
+ 1 | .nosuchcmd 1
+   | ^^^^^^^^^^ `.nosuchcmd` is not a dot command
+

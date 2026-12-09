@@ -1,0 +1,6 @@
+error[E135]: Expected " or < after #include
+  --> file_open_fail.p:1:1
+   |
+ 1 | #include nosuch_real_file.p
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^ an `#include` operand that cannot be parsed
+

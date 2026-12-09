@@ -1,0 +1,6 @@
+error[E056]: .origin value is less than current offset
+  --> dot_origin_below.p:3:9
+   |
+ 3 | .origin 2
+   |         ^ code words are already emitted up to offset 5
+

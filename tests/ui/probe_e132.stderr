@@ -1,0 +1,30 @@
+warning[E132]: 11 open files - possible #include recursion
+  --> r9.p:1:1
+   |
+ 1 | #include <r10.p>
+   | ^^^^^^^^^^^^^^^^ more simultaneously open files than the engine accepts
+
+warning[E132]: 12 open files - possible #include recursion
+  --> r10.p:1:1
+   |
+ 1 | #include <r11.p>
+   | ^^^^^^^^^^^^^^^^ more simultaneously open files than the engine accepts
+
+warning[E132]: 13 open files - possible #include recursion
+  --> r11.p:1:1
+   |
+ 1 | #include <r12.p>
+   | ^^^^^^^^^^^^^^^^ more simultaneously open files than the engine accepts
+
+warning[E132]: 14 open files - possible #include recursion
+  --> r12.p:1:1
+   |
+ 1 | #include <r13.p>
+   | ^^^^^^^^^^^^^^^^ more simultaneously open files than the engine accepts
+
+warning[default_origin]: Using default code origin of 8
+  --> r13.p:1:1
+   |
+ 1 | nop
+   | ^^^ the default code origin is used
+

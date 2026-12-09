@@ -1,0 +1,12 @@
+error[E013]: Operand 3 immediate value out of range (1-124)
+  --> xin_zero_len.p:1:12
+   |
+ 1 | xin 5, r1, 0
+   |            ^ this value evaluates to 0
+
+warning[default_origin]: Using default code origin of 8
+  --> xin_zero_len.p:1:1
+   |
+ 1 | xin 5, r1, 0
+   | ^^^^^^^^^^^^ the default code origin is used
+

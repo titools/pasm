@@ -1,0 +1,6 @@
+error[E102]: Expected no more than 2 arguments on 'm'
+  --> probe_e098.p:3:1
+   |
+ 3 | m 1, 2, 3
+   | ^^^^^^^^^ this invocation passes 3
+

@@ -1,0 +1,12 @@
+warning[default_origin]: Using default code origin of 8
+  --> dot_entrypoint_twice.p:2:1
+   |
+ 2 | a: nop
+   | ^^^^^^ the default code origin is used
+
+error[E064]: Multiple .entrypoint declarations
+  --> dot_entrypoint_twice.p:3:1
+   |
+ 3 | .entrypoint b
+   | ^^^^^^^^^^^ the entry point was already declared earlier in the program
+

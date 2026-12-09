@@ -1,0 +1,6 @@
+error[E095]: Duplicate macro argument name 'p'
+  --> macro_dup_param.p:1:1
+   |
+ 1 | m .macro p, p
+   | ^^^^^^^^^^^^^ a duplicate macro parameter name
+

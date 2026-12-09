@@ -1,0 +1,6 @@
+error[E049]: Error in processing .origin value
+  --> expr_bad_operand.p:1:9
+   |
+ 1 | .origin 1+2*
+   |         ^^^^ malformed expression
+

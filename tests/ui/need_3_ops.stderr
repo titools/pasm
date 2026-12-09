@@ -1,0 +1,12 @@
+error[E039]: Expected 3 operands
+  --> need_3_ops.p:1:1
+   |
+ 1 | add r1, r2
+   | ^^^ this instruction takes 3 operands
+
+warning[default_origin]: Using default code origin of 8
+  --> need_3_ops.p:1:1
+   |
+ 1 | add r1, r2
+   | ^^^^^^^^^^ the default code origin is used
+

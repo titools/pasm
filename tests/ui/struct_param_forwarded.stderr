@@ -1,0 +1,12 @@
+error[E040]: Expected 4 operands
+  --> struct_param_forwarded.p:4:1
+   |
+ 4 | .assign A, r5
+   | ^^^^^^^ `.assign` takes four operands — template, start, end, instance
+
+error[E019]: Invalid opcode
+  --> struct_param_forwarded.p:6:1
+   |
+ 6 | zzzz 1
+   | ^^^^ this mnemonic is not in the instruction table
+
