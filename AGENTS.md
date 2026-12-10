@@ -29,15 +29,16 @@ pasm 0.87 binary today.
 
 Implementation is complete and the first change is archived.
 
-- Eight changes are implemented and archived: the port itself, then
+- Nine changes are implemented and archived: the port itself, then
   [`diagnostics-rework`](openspec/changes/archive/2026-12-08-diagnostics-rework/),
   `elf-output`, `lexer-rework`, `clpru-dialect`, `academy-corpus`, `clpru-include-bss`,
   [`clpru-conditional`](openspec/changes/archive/2026-12-08-clpru-conditional/),
-  [`clap-cli`](openspec/changes/archive/2026-12-08-clap-cli/) and
-  [`clpru-eval-fragments`](openspec/changes/archive/2026-12-09-clpru-eval-fragments/) — rustc-style
+  [`clap-cli`](openspec/changes/archive/2026-12-08-clap-cli/),
+  [`clpru-eval-fragments`](openspec/changes/archive/2026-12-09-clpru-eval-fragments/) and
+  [`elf-global-symbols`](openspec/changes/archive/2026-12-10-elf-global-symbols/) — rustc-style
   diagnostics, ELF objects (`-e`), the logos tokenizer, the TI `clpru` dialect with
-  conditional assembly, substitution symbols and string functions, the academy corpus, and the
-  clap-based CLI. Console gating is reduced
+  conditional assembly, substitution symbols and string functions, the academy corpus, the
+  clap-based CLI, and `.global`/`.def` symbol binding in the ELF object. Console gating is reduced
   to artifacts/exit/file set; oracle harnesses are removed; `tests/ui/` pins every diagnostic.
 - All 39 tasks in
   [`tasks.md`](openspec/changes/archive/2026-12-08-rust-pru-assembler/tasks.md) are done; the
@@ -413,18 +414,16 @@ with versions and rationale, is in
 
 ## Roadmap
 
-All four planned changes landed in 0.2 (`elf-output`, `lexer-rework`, `clpru-dialect`,
-`academy-corpus`), plus the follow-ups `clpru-include-bss` and `clpru-conditional` (clpru
-conditional assembly: `.if`/`$defined`/comparisons, `name .macro params`, `?` labels, the
-limits the TI `icss_*.inc` macros need), and `clpru-eval-fragments` (`.var`/`.eval`,
-`$symcmp`/`$symlen`, `&&`/`||` — the clpru dialect is now complete). The remaining ideas,
-none scheduled:
+All planned changes have landed and are archived: the port itself, `diagnostics-rework`,
+`elf-output`, `lexer-rework`, `clpru-dialect`, `academy-corpus`, `clpru-include-bss`,
+`clpru-conditional`, `clap-cli`, `clpru-eval-fragments` and `elf-global-symbols` — the
+crates.io releases 0.1.0 through 0.6.1. Nothing is scheduled beyond keeping the corpus and
+the diagnostics pinned as behaviour changes come in.
 
-| Change | What                                           | Notes                                                                                                                                        |
-| ------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| —      | Token-view rewrite of the deep operand parsers | The lexer-rework candidate that only landed at the line level; recorded in README as a follow-up                                             |
-| —      | Richer symbol model for the ELF object         | Recorded in README                                                                                                                           |
-| —      | `lasso` (name interning)                       | Rejected: names are materialized into every message and rewritten into source text by struct parameter processing, so interning buys nothing |
+Considered and rejected: `lasso` (name interning) — names are materialized into every
+message and rewritten into source text by struct parameter processing, so interning buys
+nothing; a token-view rewrite of the deep operand parsers — the byte scans are the
+oracle-faithful behavior and nothing downstream asked for operand-internal spans.
 
 `proptest` stays: extend the generators whenever behaviour changes (the byte-soup fuzzer is
 part of `diagnostics-rework`).

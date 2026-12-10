@@ -647,25 +647,30 @@ fn get_register_offset(rest: &str, endianness: Endianness) -> Option<u32> {
             return None;
         }
         if kind == b'W' {
-            if val * 8 + 16 > width {
+            // `val` wrapped while accumulating the digits: keep the
+            // wrap-through arithmetic so a giant run cannot panic — it just
+            // fails the width check like any out-of-range field.
+            if val.wrapping_mul(8).wrapping_add(16) > width {
                 return None;
             }
             width = 16;
-            offset += val;
+            offset = offset.wrapping_add(val);
         } else {
-            if val * 8 + 8 > width {
+            if val.wrapping_mul(8).wrapping_add(8) > width {
                 return None;
             }
             width = 8;
-            offset += val;
+            offset = offset.wrapping_add(val);
         }
     }
 
     if endianness == Endianness::Big {
         width /= 8;
-        offset = 4 - offset - width;
+        offset = 4u32.wrapping_sub(offset).wrapping_sub(width);
     }
-    Some(reg * 4 + offset)
+    // `offset` carries wrapped field values; the final address add wraps
+    // through like every other register-file computation.
+    Some(reg.wrapping_mul(4).wrapping_add(offset))
 }
 
 #[cfg(test)]

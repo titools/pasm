@@ -541,7 +541,8 @@ flags and source file contents MUST give byte-identical artifacts.
 `-e` SHALL write `<base>.elf`: a 64-bit little-endian ELF relocatable object
 (`ET_REL`) with `e_machine` `EM_TI_PRU` (144), a `.text` section, and
 `.symtab`/`.strtab`/`.shstrtab`. The object SHALL be deterministic across
-runs.
+runs. A label the source declares with `.global` or `.def` SHALL carry the
+`STB_GLOBAL` binding in `.symtab`; every other label stays `STB_LOCAL`.
 
 #### Scenario: Header pins the machine
 
@@ -561,6 +562,33 @@ runs.
 - **THEN** `.symtab` contains LOCAL `start` at address 8 and GLOBAL `__start`
   at the entry point, with `.symtab`'s `sh_info` pointing at the first global;
   no relocations are emitted
+
+#### Scenario: Declared labels bind GLOBAL
+
+- **WHEN** a program defines the label `main` and declares it with
+  `.global main` or `.def main`, in either order, and is assembled with `-e`
+- **THEN** the `main` symbol in `.symtab` carries `STB_GLOBAL` (`STT_NOTYPE`,
+  the `.text` section index, its label address), and `.symtab`'s `sh_info`
+  points at the first global symbol
+
+#### Scenario: Undeclared labels stay LOCAL
+
+- **WHEN** a program declares `main` with `.global main` but leaves another
+  label `helper` undeclared, and is assembled with `-e`
+- **THEN** `helper` stays `STB_LOCAL` and only `main` and `__start` are global
+
+#### Scenario: Declarations without a label have no effect
+
+- **WHEN** a program declares `.global nosuch` where no label `nosuch` exists,
+  and is assembled with `-e`
+- **THEN** the assembly succeeds, the object carries no `nosuch` symbol, and
+  the artifacts are identical to the same source without the declaration
+
+#### Scenario: `.ref` stays acceptance-only
+
+- **WHEN** a program declares `.ref external` with no label `external`, and is
+  assembled with `-e`
+- **THEN** the assembly succeeds and the object carries no `external` symbol
 
 #### Scenario: Determinism
 

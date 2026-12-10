@@ -8,6 +8,7 @@ use libfuzzer_sys::fuzz_target;
 // mapping — the corpus keeps covering it.
 fuzz_target!(|data: &[u8]| {
     use pasm::diag::{Diagnostics, Level, Location};
+    use pasm::diag_code::DiagCode;
     use pasm::render::{Colors, render_for_pass};
 
     if data.is_empty() {
@@ -21,6 +22,7 @@ fuzz_target!(|data: &[u8]| {
     let mut diags = Diagnostics::new();
     diags.note_source_line("fuzz.p", 7, line.as_bytes());
     diags.report(
+        DiagCode::E001,
         2,
         Level::Error,
         Some(Location {
