@@ -198,3 +198,61 @@ fn clpru_eval_self_reference_counts() {
         0x10e2e2e1
     );
 }
+
+/// The 16 TAP FSM transition words of `examples/tap/tap.asm`, recorded from
+/// the assembled binary: low byte = next state on TMS=0, high byte = next
+/// state on TMS=1. The example walks this table at run time; a wrong entry
+/// derails the JTAG driver on real silicon, while the simulator demo (whose
+/// path never enters the Pause/Exit2 states) still reports `condition_met`.
+const TAP_TABLE_WORDS: [u16; 16] = [
+    0x0602, // Exit2-DR: 0 → Shift-DR, 1 → Update-DR
+    0x0603, // Exit1-DR: 0 → Pause-DR, 1 → Update-DR
+    0x0102, // Shift-DR: 0 → self, 1 → Exit1-DR
+    0x0003, // Pause-DR: 0 → self, 1 → Exit2-DR
+    0x0705, // Select-DR: 0 → Capture-DR, 1 → Select-IR
+    0x0102, // Capture-DR: 0 → Shift-DR, 1 → Exit1-DR
+    0x040e, // Update-DR: 0 → Run-Test/Idle, 1 → Select-DR
+    0x0f08, // Select-IR: 0 → Capture-IR, 1 → Test-Logic-Reset
+    0x0c09, // Capture-IR: 0 → Shift-IR, 1 → Exit1-IR
+    0x0c09, // Shift-IR: 0 → self, 1 → Exit1-IR
+    0x0b0a, // Pause-IR: 0 → self, 1 → Exit2-IR
+    0x0d09, // Exit2-IR: 0 → Shift-IR, 1 → Update-IR
+    0x0d0a, // Exit1-IR: 0 → Pause-IR, 1 → Update-IR
+    0x040e, // Update-IR: 0 → Run-Test/Idle, 1 → Select-DR
+    0x040e, // Run-Test/Idle: 0 → self, 1 → Select-DR
+    0x0e0f, // Test-Logic-Reset: 0 → self, 1 → Run-Test/Idle
+];
+
+#[test]
+fn the_tap_example_assembles_and_builds_the_ieee_transition_table() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/tap/tap.asm");
+    let base = dir.path().join("tap");
+
+    let assembly = Options::new(&source)
+        .output_base(&base)
+        .core(CoreVersion::V3)
+        .define("PASM", "1")
+        .binary(true)
+        .assemble()
+        .unwrap();
+
+    assert_eq!(assembly.artifacts, vec![base.with_extension("bin")]);
+    assert_eq!(assembly.word_count, 238);
+    assert_eq!(
+        assembly.warning_count(),
+        0,
+        "the .if PASM guard selects .origin 0: no default-origin warning"
+    );
+
+    // The table builder is three words per state (ldi r0, ldi r1, sbbo);
+    // the `ldi r1.w0, <entry>` immediate sits in bits 23–8 of the second.
+    let bin = fs::read(base.with_extension("bin")).unwrap();
+    let word = |i: usize| -> u32 {
+        u32::from_le_bytes([bin[i * 4], bin[i * 4 + 1], bin[i * 4 + 2], bin[i * 4 + 3]])
+    };
+    for (state, expected) in TAP_TABLE_WORDS.iter().enumerate() {
+        let entry = (word(state * 3 + 1) >> 8) & 0xffff;
+        assert_eq!(entry, *expected as u32, "TAP table entry {state}");
+    }
+}

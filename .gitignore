@@ -24,3 +24,9 @@ rustc-ice-*.txt
 #.idea/
 /fuzz/target
 /fuzz/Cargo.lock
+
+# tap example build artifacts
+examples/tap/tap.bin
+examples/tap/tap.dbg
+examples/tap/tap.lst
+examples/tap/tap_bin.h
