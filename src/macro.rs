@@ -234,7 +234,7 @@ impl Macros {
                 diags,
                 pass,
                 invocation_location,
-                ".macro illegal with specified core version".to_owned(),
+                ".macro is illegal with the specified core version".to_owned(),
             );
             return Err(MacroError);
         }
@@ -1030,7 +1030,7 @@ mod tests {
         let _ = macros.macro_start("M", flags(), &loc(), 1, 0, &mut diags);
         assert_eq!(
             diags.items()[0].message,
-            ".macro illegal with specified core version"
+            ".macro is illegal with the specified core version"
         );
     }
 

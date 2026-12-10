@@ -1,8 +1,0 @@
-error[E066]: .ret illegal with specified core version, use ret
-  --> probe_e066.p:1:1
-   |
- 1 | .ret
-   | ^^^^ the `.ret` pseudo-instruction needs core version 1 or newer, `-V2` was passed
-   |
-   = help: assemble the bare `ret` mnemonic here instead
-

@@ -1,0 +1,14 @@
+warning[default_origin]: Using default code origin of 8
+  --> ret_setcallreg_conflict.p:2:1
+   |
+ 2 | nop
+   | ^^^ the default code origin is used
+
+error[E065]: .ret incompatible with .setcallreg, use ret
+  --> ret_setcallreg_conflict.p:3:1
+   |
+ 3 | .ret
+   | ^^^^ .setcallreg replaced the default return register
+   |
+   = help: assemble the bare `ret` mnemonic here instead
+

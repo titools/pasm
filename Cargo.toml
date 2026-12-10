@@ -7,7 +7,7 @@ description = "Assembler for the TI PRU (Programmable Real-time Unit), a Rust re
 license = "MIT"
 repository = "https://github.com/titools/pasm"
 keywords = ["pru", "assembler", "embedded"]
-include = ["src/", "README.md", "LICENSE"]
+include = ["src/", "docs/", "README.md", "LICENSE"]
 
 [features]
 default = ["cli"]

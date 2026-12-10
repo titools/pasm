@@ -1,3 +1,0 @@
-m .macro
-.mparam pppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppppp
-.endm

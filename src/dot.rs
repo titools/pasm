@@ -433,7 +433,7 @@ pub fn dot_command(
                     diags,
                     pass,
                     loc,
-                    ".ret illegal with specified core version, use ret",
+                    ".ret is illegal with the specified core version, use ret",
                 );
                 annotate(
                     env,
@@ -484,7 +484,7 @@ pub fn dot_command(
                     diags,
                     pass,
                     loc,
-                    ".origin illegal with specified core version".to_owned(),
+                    ".origin is illegal with the specified core version".to_owned(),
                 );
                 annotate(
                     env,
@@ -572,7 +572,7 @@ pub fn dot_command(
                     diags,
                     pass,
                     loc,
-                    ".entrypoint illegal with specified core version".to_owned(),
+                    ".entrypoint is illegal with the specified core version".to_owned(),
                 );
                 annotate(
                     env,
@@ -712,7 +712,7 @@ pub fn dot_command(
                     diags,
                     pass,
                     loc,
-                    ".setcallreg illegal with specified core version".to_owned(),
+                    ".setcallreg is illegal with the specified core version".to_owned(),
                 );
                 annotate(
                     env,
@@ -745,7 +745,7 @@ pub fn dot_command(
                     diags,
                     pass,
                     loc,
-                    "Can not use .setcallreg after code generation".to_owned(),
+                    "Cannot use .setcallreg after code generation".to_owned(),
                 );
                 annotate(
                     env,
@@ -867,7 +867,7 @@ pub fn dot_command(
                 diags,
                 pass,
                 loc,
-                format!("{command} can not be used outside of macro"),
+                format!("{command} cannot be used outside of macro"),
             );
             annotate(
                 env,
@@ -1562,7 +1562,7 @@ mod tests {
         let (_, messages) = run(&mut state, &mut structs, &[".ret"], "t.p", 2, 1);
         assert_eq!(
             messages,
-            vec![".ret illegal with specified core version, use ret".to_owned()]
+            vec![".ret is illegal with the specified core version, use ret".to_owned()]
         );
         let mut state = DotState {
             ret_reg_set: true,
@@ -1606,7 +1606,7 @@ mod tests {
         let (_, messages) = run(&mut state, &mut structs, &[".origin", "0"], "t.p", 0, 1);
         assert_eq!(
             messages,
-            vec![".origin illegal with specified core version".to_owned()]
+            vec![".origin is illegal with the specified core version".to_owned()]
         );
     }
 
@@ -1642,7 +1642,7 @@ mod tests {
         let (_, messages) = run(&mut state, &mut structs, &[".entrypoint", "5"], "t.p", 0, 1);
         assert_eq!(
             messages,
-            vec![".entrypoint illegal with specified core version".to_owned()]
+            vec![".entrypoint is illegal with the specified core version".to_owned()]
         );
     }
 
@@ -1791,7 +1791,7 @@ mod tests {
         );
         assert_eq!(
             messages,
-            vec!["Can not use .setcallreg after code generation".to_owned()]
+            vec!["Cannot use .setcallreg after code generation".to_owned()]
         );
         // V0 gate.
         let (_, messages) = run(
@@ -1804,7 +1804,7 @@ mod tests {
         );
         assert_eq!(
             messages,
-            vec![".setcallreg illegal with specified core version".to_owned()]
+            vec![".setcallreg is illegal with the specified core version".to_owned()]
         );
     }
 
@@ -1831,7 +1831,7 @@ mod tests {
         let (_, messages) = run(&mut state, &mut v0_structs, &[".enter", "S"], "t.p", 0, 1);
         assert_eq!(
             messages,
-            vec![".enter illegal with specified core version".to_owned()]
+            vec![".enter is illegal with the specified core version".to_owned()]
         );
     }
 
@@ -1873,17 +1873,17 @@ mod tests {
         let (_, messages) = run(&mut state, &mut structs, &[".mparam", "a"], "t.p", 1, 1);
         assert_eq!(
             messages,
-            vec![".mparam can not be used outside of macro".to_owned()]
+            vec![".mparam cannot be used outside of macro".to_owned()]
         );
         let (_, messages) = run(&mut state, &mut structs, &[".Endm"], "t.p", 1, 1);
         assert_eq!(
             messages,
-            vec![".Endm can not be used outside of macro".to_owned()]
+            vec![".Endm cannot be used outside of macro".to_owned()]
         );
         let (_, messages) = run(&mut state, &mut structs, &[".MPARAM"], "t.p", 1, 1);
         assert_eq!(
             messages,
-            vec![".MPARAM can not be used outside of macro".to_owned()]
+            vec![".MPARAM cannot be used outside of macro".to_owned()]
         );
     }
 

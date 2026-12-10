@@ -203,7 +203,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 1 or newer",
                     Some(&format!(
                         "`-V{}` was passed; select a later core with `-V1` or higher",
@@ -218,7 +218,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 3 (ICSSG)",
                     Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
@@ -230,7 +230,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 3 (ICSSG)",
                     Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
@@ -417,7 +417,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction is not available on the passed core version",
                     None,
                 );
@@ -468,7 +468,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 1 or newer",
                     Some(&format!("`-V{}` was passed; select `-V1`", env.core)),
                 );
@@ -488,7 +488,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 1 or newer",
                     Some(&format!("`-V{}` was passed; select `-V1`", env.core)),
                 );
@@ -525,7 +525,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 3 (ICSSG)",
                     Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
@@ -537,7 +537,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 2 or newer",
                     Some(&format!("`-V{}` was passed; select `-V2`", env.core)),
                 );
@@ -607,7 +607,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction is not available on the passed core version",
                     None,
                 );
@@ -632,7 +632,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction is not available on the passed core version",
                     None,
                 );
@@ -752,7 +752,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 3 (ICSSG)",
                     Some(&format!("`-V{}` was passed; select `-V3`", env.core)),
                 );
@@ -900,7 +900,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 2 or newer",
                     Some(&format!("`-V{}` was passed; select `-V2`", env.core)),
                 );
@@ -955,7 +955,7 @@ pub fn process_op(
                     diags,
                     pass,
                     loc,
-                    "Instruction illegal with specified core version",
+                    "Instruction is illegal with the specified core version",
                     "this instruction needs core version 1 or newer",
                     Some(&format!("`-V{}` was passed; select `-V1`", env.core)),
                 );
@@ -1117,7 +1117,7 @@ fn code_mvi(
             cx.diags,
             cx.pass,
             cx.location,
-            "Instruction illegal with specified core version",
+            "Instruction is illegal with the specified core version",
             "this instruction needs a newer core version",
             Some("select a later core with `-V`"),
         );
@@ -1192,7 +1192,7 @@ fn code_mvi(
             cx.diags,
             cx.pass,
             cx.location,
-            "This form of MVIx illegal with specified core version".to_owned(),
+            "This form of MVIx is illegal with the specified core version".to_owned(),
         );
         return false;
     }
@@ -1312,13 +1312,7 @@ fn code_burst(
         _ => 0x9u32 << 28,  // LBCO
     };
     if term_cnt != 5 {
-        fail(
-            DiagCode::E040,
-            cx.diags,
-            cx.pass,
-            cx.location,
-            "Expected 4 operands".to_owned(),
-        );
+        fail_ops(DiagCode::E040, cx.diags, cx.pass, cx.location, "4 operands");
         return false;
     }
     if isa::check_token_type(&term(terms, 1)).contains(TokenType::REG_BASE) {
@@ -1937,14 +1931,14 @@ mod tests {
         ] {
             assert_eq!(
                 err(core, line),
-                "Instruction illegal with specified core version",
+                "Instruction is illegal with the specified core version",
                 "{line}"
             );
         }
         // The indirect MVIx form has its own wording.
         assert_eq!(
             err(V1, "mvib *r1.b0, r2"),
-            "This form of MVIx illegal with specified core version"
+            "This form of MVIx is illegal with the specified core version"
         );
         assert_eq!(one(V2, "mvib *r1.b0, *r1.b1"), 0x2ca02101);
     }

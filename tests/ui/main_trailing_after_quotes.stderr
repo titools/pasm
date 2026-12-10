@@ -1,0 +1,12 @@
+error[E067]: Trailing characters on name
+  --> main_trailing_after_quotes.p:1:7
+   |
+ 1 | .main "main_trailing_after_quotes" extra
+   |       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ nothing may follow the source name
+
+warning[default_origin]: Using default code origin of 8
+  --> main_trailing_after_quotes.p:2:1
+   |
+ 2 | nop
+   | ^^^ the default code origin is used
+

@@ -226,8 +226,11 @@ fn source_opens(name: &str) -> bool {
 }
 
 /// Installs the `-z` subscriber: `tracing` on stdout, deterministic format.
+/// The library traces at DEBUG; without this level bump the default INFO
+/// filter silences every event and `-z` prints nothing but the banner.
 fn install_trace() {
     let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
         .with_writer(io::stdout)
         .with_ansi(false)
         .without_time()

@@ -18,7 +18,7 @@ use crate::diag::Level;
 /// catalog line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DiagCode {
-    /// The numeric identifier (`1`–`147` for errors; warnings number from
+    /// The numeric identifier (`1`–`142` for errors; warnings number from
     /// 1000).
     pub num: u16,
     /// The severity the diagnostic reports at. Also the family: `Error` for
@@ -258,8 +258,10 @@ mod tests {
         \n\
         The assembler stamps every diagnostic with a stable code: errors\
         \nare numbered (`E001`…), warnings carry readable names\
-        \n(`default_origin`). The codes are assigned chronologically and are\
-        \nnever reused or renumbered. Generated from\
+        \n(`default_origin`). Codes are appended chronologically and stay\
+        \nstable between releases; when a condition disappears, its code is\
+        \nremoved and the rest shift down (dense numbering, owner decision\
+        \nat 0.5.4). Generated from\
         \n`src/diag_code.rs` — do not edit by hand.\n";
 
     /// One catalog line: the identifier exactly as a rendered header shows

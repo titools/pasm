@@ -1,6 +1,0 @@
-warning[main_mismatch]: .main name 'case extra' doesn't match 'probe_e067.p'
-  --> probe_e067.p:1:1
-   |
- 1 | .main case extra
-   | ^^^^^^^^^^^^^^^^ the `.main` name does not match the source file
-

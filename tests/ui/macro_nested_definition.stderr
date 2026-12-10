@@ -1,0 +1,14 @@
+error[E087]: Macro definitions may not be nested
+  --> macro_nested_definition.p:2:1
+   |
+ 2 | .macro n
+   | ^^^^^^^^ a `.macro` inside a macro body
+   |
+   = help: close the outer macro with `.endm` first
+
+error[E138]: .endm cannot be used outside of macro
+  --> macro_nested_definition.p:4:1
+   |
+ 4 | .endm
+   | ^^^^^ this directive is only valid inside a `.macro` body
+

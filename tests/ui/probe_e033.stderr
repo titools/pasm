@@ -1,6 +1,0 @@
-warning[default_origin]: Using default code origin of 8
-  --> probe_e033.p:1:1
-   |
- 1 | xin 5, r1, 124
-   | ^^^^^^^^^^^^^^ the default code origin is used
-

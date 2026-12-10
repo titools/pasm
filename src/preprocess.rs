@@ -795,9 +795,8 @@ impl Preprocessor {
         Ok(String::from_utf8_lossy(&name).into_owned())
     }
 
-    /// `#undef` (962–1008): removes the equate. An undefined name is a WARN1
-    /// (with the legacy typo `undfined`) and the directive still
-    /// succeeds.
+    /// `#undef` (962–1008): removes the equate. An undefined name is a warning
+    /// and the directive still succeeds.
     pub fn undef(&mut self, args: &[u8], location: &Location, pass: u8, diags: &mut Diagnostics) {
         let Ok(name) = Self::name_operand(args, location, pass, diags) else {
             return;
@@ -808,7 +807,7 @@ impl Preprocessor {
                 pass,
                 Level::Warning,
                 Some(location.clone()),
-                format!("Undef attempt on undfined '{name}'"),
+                format!("Undef attempt on undefined '{name}'"),
             );
             return;
         };
@@ -1500,11 +1499,14 @@ mod tests {
     }
 
     #[test]
-    fn undef_warns_with_the_legacy_typo() {
+    fn undef_warns_on_an_undefined_name() {
         let mut pp = Preprocessor::new();
         let mut diags = Diagnostics::new();
         pp.undef(b"GONE", &loc(), 1, &mut diags);
-        assert_eq!(diags.items()[0].message, "Undef attempt on undfined 'GONE'");
+        assert_eq!(
+            diags.items()[0].message,
+            "Undef attempt on undefined 'GONE'"
+        );
         pp.define(b"A 1", &loc(), 1, &mut Diagnostics::new(), &checks(), false);
         pp.undef(b"A", &loc(), 1, &mut diags);
         assert_eq!(expand(&mut pp, "A"), Some("A".to_owned()));

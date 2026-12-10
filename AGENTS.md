@@ -76,7 +76,10 @@ Implementation is complete and the first change is archived.
 │           └── pasm-compat/spec.md
 ├── Cargo.toml                        # the pasm package: lib + bin, 0.6.0
 ├── src/                              # lib.rs, main.rs (thin wrapper)
+├── docs/                             # diagnostics.md — the generated code catalog
 ├── tests/                            # conformance, property, library, ui
+├── examples/                         # record.rs — records corpus expectations
+├── .github/workflows/                # ci.yml, release.yml
 ├── AGENTS.md
 ├── LICENSE                           # MIT
 └── README.md

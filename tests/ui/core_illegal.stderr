@@ -1,4 +1,4 @@
-error[E020]: Instruction illegal with specified core version
+error[E020]: Instruction is illegal with the specified core version
   --> core_illegal.p:1:1
    |
  1 | loop 5, 2

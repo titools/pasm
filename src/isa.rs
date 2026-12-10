@@ -1066,7 +1066,7 @@ pub fn check_token_type(word: &str) -> TokenType {
                 } else if c == 0 || c == b' ' || c == 0x09 {
                     return flags;
                 } else if c == b'+' {
-                    // Can not be an address or predec.
+                    // Cannot be an address or predec.
                     if flags.contains(TokenType::REG_ADDR) || flags.contains(TokenType::REG_PREDEC)
                     {
                         return TokenType::UNRESERVED;

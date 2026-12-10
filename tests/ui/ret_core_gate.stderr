@@ -1,0 +1,8 @@
+error[E066]: .ret is illegal with the specified core version, use ret
+  --> ret_core_gate.p:1:1
+   |
+ 1 | .ret
+   | ^^^^ the `.ret` pseudo-instruction needs core version 1 or newer, `-V2` was passed
+   |
+   = help: assemble the bare `ret` mnemonic here instead
+

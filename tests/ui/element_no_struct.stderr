@@ -1,4 +1,4 @@
-error[E108]: Can not add element - missing .struct
+error[E108]: Cannot add element - missing .struct
   --> element_no_struct.p:1:1
    |
  1 | .u32 f

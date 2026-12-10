@@ -2,8 +2,10 @@
 
 The assembler stamps every diagnostic with a stable code: errors
 are numbered (`E001`…), warnings carry readable names
-(`default_origin`). The codes are assigned chronologically and are
-never reused or renumbered. Generated from
+(`default_origin`). Codes are appended chronologically and stay
+stable between releases; when a condition disappears, its code is
+removed and the rest shift down (dense numbering, owner decision
+at 0.5.4). Generated from
 `src/diag_code.rs` — do not edit by hand.
 
 - `E001` — the line cannot be parsed as a statement

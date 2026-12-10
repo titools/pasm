@@ -1,4 +1,4 @@
-error[E020]: Instruction illegal with specified core version
+error[E020]: Instruction is illegal with the specified core version
   --> need_2_3_ops_b.p:1:1
    |
  1 | stc r1

@@ -419,7 +419,7 @@ impl Structs {
                 diags,
                 pass,
                 location,
-                "Structure can not be nested".to_owned(),
+                "Structure cannot be nested".to_owned(),
             );
             return Err(StructError);
         }
@@ -429,7 +429,7 @@ impl Structs {
                 diags,
                 pass,
                 location,
-                ".struct illegal with specified core version".to_owned(),
+                ".struct is illegal with the specified core version".to_owned(),
             );
             return Err(StructError);
         }
@@ -513,7 +513,7 @@ impl Structs {
                 diags,
                 pass,
                 location,
-                "Can not add element - missing .struct".to_owned(),
+                "Cannot add element - missing .struct".to_owned(),
             );
             return Err(StructError);
         };
@@ -557,6 +557,7 @@ impl Structs {
                 location,
                 "Duplicate element name",
             );
+            diags.annotate_last_label(format!("`{name}` is already an element of this structure"));
             return Err(StructError);
         }
         let offset = template.total_size;
@@ -732,7 +733,7 @@ impl Structs {
                 diags,
                 pass,
                 location,
-                ".enter illegal with specified core version".to_owned(),
+                ".enter is illegal with the specified core version".to_owned(),
             );
             return Err(StructError);
         }
@@ -1273,7 +1274,7 @@ mod tests {
             .unwrap();
         st.struct_new("U", NameFlags::default(), 1, &loc, &mut diags)
             .unwrap_err();
-        assert_eq!(last(&diags), "Structure can not be nested");
+        assert_eq!(last(&diags), "Structure cannot be nested");
         // The outer template is still open: elements land in it.
         st.add_element("a", 4, false, 1, &loc, &mut diags).unwrap();
         st.struct_end(1, &loc, &mut diags).unwrap();
@@ -1288,7 +1289,10 @@ mod tests {
         let mut diags = Diagnostics::new();
         st.struct_new("T", NameFlags::default(), 1, &loc, &mut diags)
             .unwrap_err();
-        assert_eq!(last(&diags), ".struct illegal with specified core version");
+        assert_eq!(
+            last(&diags),
+            ".struct is illegal with the specified core version"
+        );
     }
 
     #[test]
@@ -1382,7 +1386,7 @@ mod tests {
         let mut diags = Diagnostics::new();
         st.add_element("a", 4, false, 1, &loc, &mut diags)
             .unwrap_err();
-        assert_eq!(last(&diags), "Can not add element - missing .struct");
+        assert_eq!(last(&diags), "Cannot add element - missing .struct");
     }
 
     #[test]
@@ -2066,7 +2070,10 @@ mod tests {
         let mut diags = Diagnostics::new();
         st.enter("S", NameFlags::default(), 1, &loc, &mut diags)
             .unwrap_err();
-        assert_eq!(last(&diags), ".enter illegal with specified core version");
+        assert_eq!(
+            last(&diags),
+            ".enter is illegal with the specified core version"
+        );
         st.leave("_ROOT_", 1, &loc, &mut diags).unwrap();
         st.using("_ROOT_", 1, &loc, &mut diags).unwrap();
     }

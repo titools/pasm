@@ -1,7 +1,0 @@
-error[E130]: Max program size exceeded
-      --> probe_e130.p:16386:1
-       |
- 16386 | nop
-       | ^^^ the program image beyond the size limit
-
-Aborting...

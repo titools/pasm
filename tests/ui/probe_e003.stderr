@@ -1,8 +1,0 @@
-error[E011]: Operand 2 '(' invalid register or register mode
-  --> probe_e003.p:2:9
-   |
- 2 | add r1, (, r3
-   |         ^ expected a register, optionally with a field
-   |
-   = help: registers are `r0`–`r31`, optionally followed by `.wN`, `.bN` or `.T`
-

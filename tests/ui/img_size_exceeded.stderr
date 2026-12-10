@@ -1,0 +1,7 @@
+error[E130]: Max program size exceeded
+      --> img_size_exceeded.p:16386:1
+       |
+ 16386 | nop
+       | ^^^ the program image beyond the size limit
+
+Aborting...

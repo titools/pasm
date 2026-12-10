@@ -1,0 +1,24 @@
+error[E008]: Open Quotes
+  --> main_unbalanced_quotes.p:1:1
+   |
+ 1 | .main "main_unbalanced_quotes
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a string literal without its closing quote
+
+error[E010]: Non-terminated string
+  --> main_unbalanced_quotes.p:1:1
+   |
+ 1 | .main "main_unbalanced_quotes
+   | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ a string literal left open at end of file
+
+error[E068]: Unbalanced quotes on name
+  --> main_unbalanced_quotes.p:1:7
+   |
+ 1 | .main "main_unbalanced_quotes
+   |       ^^^^^^^^^^^^^^^^^^^^^^^ this string is missing its closing quote
+
+warning[default_origin]: Using default code origin of 8
+  --> main_unbalanced_quotes.p:2:1
+   |
+ 2 | nop
+   | ^^^ the default code origin is used
+

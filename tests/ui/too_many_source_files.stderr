@@ -1,0 +1,7 @@
+error[E131]: Max source files exceeded
+   --> too_many_source_files.p:64:1
+    |
+ 64 | #include <i63.p>
+    | ^^^^^^^^^^^^^^^^ more source files than the engine accepts
+
+Aborting...

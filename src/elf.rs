@@ -564,9 +564,13 @@ mod tests {
 
     #[test]
     fn declarations_without_labels_have_no_effect() {
-        let plain = Assembler::new(EngineConfig::default()).run("m.p", b".origin 0\nnop\n");
-        let declared = Assembler::new(EngineConfig::default())
-            .run("m.p", b".origin 0\n.global nosuch\n.ref external\nnop\n");
+        let config = EngineConfig {
+            core: 3,
+            ..EngineConfig::default()
+        };
+        let plain = Assembler::new(config.clone()).run("m.p", b".origin 0\nnop\n");
+        let declared =
+            Assembler::new(config).run("m.p", b".origin 0\n.global nosuch\n.ref external\nnop\n");
         assert!(declared.declared_global.contains(&"nosuch".to_owned()));
 
         let dir = tempfile::tempdir().unwrap();
@@ -579,5 +583,26 @@ mod tests {
         assert!(!syms.iter().any(|(name, _, _, _)| name == "external"));
         // The undecorated symbol tables are identical.
         assert_eq!(symtab(&fs::read(&a).unwrap()), syms);
+        // Unknown names are silent: no diagnostics on the declared run.
+        assert_eq!(declared.diags.errors(), 0);
+    }
+
+    #[test]
+    fn duplicate_declarations_collapse() {
+        let summary = Assembler::new(EngineConfig::default()).run(
+            "m.p",
+            b".origin 0\n.global main\n.def main\n.global main\nmain:\nnop\n",
+        );
+        assert_eq!(summary.declared_global, ["main"]);
+    }
+
+    #[test]
+    fn declared_output_stays_deterministic() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.elf");
+        let b = dir.path().join("b.elf");
+        write_elf(&summary_with_global(), &a).unwrap();
+        write_elf(&summary_with_global(), &b).unwrap();
+        assert_eq!(fs::read(a).unwrap(), fs::read(b).unwrap());
     }
 }

@@ -4,7 +4,7 @@ error[E002]: Cmd/Opcode too long
  1 | mmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmmm .macro
    | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ the command word exceeds the length limit
 
-error[E138]: .endm can not be used outside of macro
+error[E138]: .endm cannot be used outside of macro
   --> macro_name_too_long.p:2:1
    |
  2 | .endm
