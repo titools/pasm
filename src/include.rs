@@ -518,7 +518,9 @@ mod tests {
         dirs.add(&format!("{}/", inc.to_string_lossy()));
         dirs.add(&dir.path().join("lib2").to_string_lossy());
         let found = dirs.find("defs.p", SOURCE_BASE_DIR).unwrap();
-        assert_eq!(found, inc.join("defs.p").to_string_lossy().into_owned());
+        // The join is the oracle's string concatenation (`{dir}/{name}`), so
+        // on Windows the separators mix; compare paths, not strings.
+        assert_eq!(Path::new(&found), inc.join("defs.p"));
         assert_eq!(dirs.find("missing.p", SOURCE_BASE_DIR), Err(None));
     }
 
@@ -534,11 +536,11 @@ mod tests {
         fs::create_dir_all(&inc).unwrap();
         fs::write(inc.join("defs.p"), b"").unwrap();
         let resolved = resolve_source("defs.p", &spec_angle(), &dirs).unwrap();
-        assert_eq!(
-            resolved.open_path,
-            inc.join("defs.p").to_string_lossy().into_owned()
-        );
-        assert_eq!(resolved.base_dir, inc.to_string_lossy().into_owned());
+        // `open_path` carries the oracle's string-joined path — mixed
+        // separators on Windows; `base_dir` is the POSIX dirname of it.
+        // Both compare as paths, not as strings.
+        assert_eq!(Path::new(&resolved.open_path), inc.join("defs.p"));
+        assert_eq!(Path::new(&resolved.base_dir), inc.as_path());
         assert_eq!(resolved.basename, "defs.p");
     }
 

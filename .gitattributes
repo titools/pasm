@@ -1,0 +1,7 @@
+# Everything textual is LF everywhere, Windows runners included: golden
+# fixtures and checked-in diagnostics are compared byte-for-byte.
+* text=auto eol=lf
+
+# The golden trees are compared by exact bytes; git must never convert them.
+tests/fixtures/** -text eol=unset
+tests/ui/** -text eol=unset
