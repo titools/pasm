@@ -47,7 +47,7 @@ Implementation is complete and the first change is archived.
 - `openspec/specs/pru-assembler/` holds the five capability specs, merged on archive.
 - The planning artifacts, the parity contract, the porting notes and `AUDIT.md` are under
   [`openspec/changes/archive/2026-12-08-rust-pru-assembler/`](openspec/changes/archive/2026-12-08-rust-pru-assembler/).
-- The crate is at **0.6.0**; 0.4.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
+- The crate is at **0.6.1**; 0.4.0 shipped in 2026-12, 0.1.0 was published on crates.io on 2026-12-08. A change that
   alters the package bumps the version; registry publishing stays the owner's step.
 - New behavior goes through a new OpenSpec change.
 
@@ -74,7 +74,7 @@ Implementation is complete and the first change is archived.
 │           ├── isa-encoding/spec.md
 │           ├── output-artifacts/spec.md
 │           └── pasm-compat/spec.md
-├── Cargo.toml                        # the pasm package: lib + bin, 0.6.0
+├── Cargo.toml                        # the pasm package: lib + bin, 0.6.1
 ├── src/                              # lib.rs, main.rs (thin wrapper)
 ├── docs/                             # diagnostics.md — the generated code catalog
 ├── tests/                            # conformance, property, library, ui
